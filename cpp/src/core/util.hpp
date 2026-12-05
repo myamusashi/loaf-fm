@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -77,6 +78,8 @@ namespace loaf {
     // Separate pools prevent multi-GiB transfers/archives/lsblk from starving interactive scans.
     [[nodiscard]] QThreadPool* interactiveThreadPool();
     [[nodiscard]] QThreadPool* bulkThreadPool();
+    void                       runInteractive(std::move_only_function<void()> task);
+    void                       runBulk(std::move_only_function<void()> task);
     void                       shutdownThreadPools(int timeoutMs = 5000);
 
     // Return freed heap arenas back to the OS on glibc (no-op elsewhere).
