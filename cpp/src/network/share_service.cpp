@@ -101,14 +101,14 @@ namespace loaf {
     }
 
     bool CShareService::constantTimeEqual(std::string_view a, std::string_view b) {
-        const std::size_t     maxLen = std::max(a.size(), b.size());
-        volatile unsigned int diff   = static_cast<unsigned int>(a.size() ^ b.size());
-        for (std::size_t i = 0; i < maxLen; ++i) {
-            const unsigned char ca = i < a.size() ? static_cast<unsigned char>(a[i]) : 0U;
-            const unsigned char cb = i < b.size() ? static_cast<unsigned char>(b[i]) : 0U;
-            diff |= static_cast<unsigned int>(ca ^ cb);
-        }
-        return diff == 0U;
+        if (a.size() != b.size())
+            return false;
+        unsigned int diff = 0U;
+        for (std::size_t i = 0; i < a.size(); ++i)
+            diff |= static_cast<unsigned int>(static_cast<unsigned char>(a[i]) ^ static_cast<unsigned char>(b[i]));
+        // Volatile sink keeps the loop constant-time without C++20-deprecated volatile compound assignment.
+        const volatile unsigned int sink = diff;
+        return sink == 0U;
     }
 
     std::string CShareService::sanitizeDispositionFilename(std::string_view rawName) {
