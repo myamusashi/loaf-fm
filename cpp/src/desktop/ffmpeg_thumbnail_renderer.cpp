@@ -268,14 +268,6 @@ namespace loaf {
         if (!frame || !packet)
             return {EThumbnailRenderStatus::TransientError, {}};
 
-        struct SPacketUnrefGuard {
-            AVPacket* packet = nullptr;
-            ~SPacketUnrefGuard() {
-                if (packet != nullptr)
-                    av_packet_unref(packet);
-            }
-        };
-
         auto decodeOneAt = [&](double fraction, bool keyframeOnly) -> QImage {
             if (formatContext->duration > 0 && fraction > 0.0) {
                 const std::int64_t seekTarget = static_cast<std::int64_t>(static_cast<double>(formatContext->duration) * fraction);
@@ -286,14 +278,17 @@ namespace loaf {
 
             int packetsRead = 0;
             while (packetsRead < kMaxPacketsPerProbe && av_read_frame(formatContext.get(), packet.get()) >= 0) {
-                const SPacketUnrefGuard packetGuard{packet.get()};
-                if (cancelled.load(std::memory_order_relaxed) || interruptContext.timedOut)
+                const bool stopNow       = cancelled.load(std::memory_order_relaxed) || interruptContext.timedOut;
+                const bool isVideoPacket = !stopNow && packet->stream_index == videoIndex;
+                int        sendResult    = AVERROR(EAGAIN);
+                if (isVideoPacket) {
+                    ++packetsRead;
+                    sendResult = avcodec_send_packet(codecContext.get(), packet.get());
+                }
+                av_packet_unref(packet.get());
+                if (stopNow)
                     return {};
-                if (packet->stream_index != videoIndex)
-                    continue;
-                ++packetsRead;
-                const int sendResult = avcodec_send_packet(codecContext.get(), packet.get());
-                if (sendResult < 0 && sendResult != AVERROR(EAGAIN))
+                if (!isVideoPacket || (sendResult < 0 && sendResult != AVERROR(EAGAIN)))
                     continue;
                 if (avcodec_receive_frame(codecContext.get(), frame.get()) == 0) {
                     QImage image = frameToScaledImage(frame.get(), videoStream, targetSize);
