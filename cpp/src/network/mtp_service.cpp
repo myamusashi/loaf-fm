@@ -19,6 +19,7 @@
 
 #include <array>
 #include <cctype>
+#include <cmath>
 #include <format>
 #include <unordered_set>
 
