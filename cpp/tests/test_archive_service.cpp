@@ -195,10 +195,13 @@ namespace loaf {
         QVERIFY(colonList.has_value());
         QVERIFY(!colonList->empty());
 
-        // extractMember must reject absolute paths and '..' traversal.
+        // extractMember must reject absolute paths, '..' traversal, and unresolvable destination roots.
         QVERIFY(!CArchiveService::extractMember(colonArch, "/etc/passwd", d / "out1", "").has_value());
         QVERIFY(!CArchiveService::extractMember(colonArch, "../escape.txt", d / "out1", "").has_value());
         QVERIFY(!CArchiveService::extractMember(colonArch, "a/../../b", d / "out1", "").has_value());
+        std::filesystem::create_symlink(d / "missing_parent/target", d / "brokenDest");
+        QVERIFY(!CArchiveService::extractMember(colonArch, "ok.txt", d / "brokenDest", "").has_value());
+        QVERIFY(CArchiveService::extractMember(colonArch, "ok.txt", d / "validOut", "").has_value());
 
         // extractSafely must reject archives containing symlinks escaping extraction root.
         std::filesystem::create_directories(d / "evil");

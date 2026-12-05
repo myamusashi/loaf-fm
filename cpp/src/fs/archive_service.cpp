@@ -475,10 +475,12 @@ namespace loaf {
         std::filesystem::create_directories(destDir, ec);
         if (ec)
             return std::unexpected(SError{EErrorCode::IoError, ec.message()});
-        const auto    canonDest = std::filesystem::canonical(destDir, ec);
-        const QString qArchive  = QString::fromStdString(archivePath.string());
-        const QString qDest     = QString::fromStdString(destDir.string());
-        auto          never     = []() { return false; };
+        const auto canonDest = std::filesystem::canonical(destDir, ec);
+        if (ec)
+            return std::unexpected(SError{EErrorCode::IoError, ec.message()});
+        const QString qArchive = QString::fromStdString(archivePath.string());
+        const QString qDest    = QString::fromStdString(destDir.string());
+        auto          never    = []() { return false; };
 
         auto          verifyOutput = [&](const std::filesystem::path& outPath) -> TResult<std::filesystem::path> {
             struct stat st{};
@@ -488,7 +490,7 @@ namespace loaf {
                 return std::unexpected(SError{EErrorCode::InvalidArgument, "archive member is a symlink"});
             std::error_code checkEc;
             const auto      canonOut = std::filesystem::canonical(outPath, checkEc);
-            if (checkEc || (!ec && !isLexicallyInside(canonOut, canonDest)))
+            if (checkEc || !isLexicallyInside(canonOut, canonDest))
                 return std::unexpected(SError{EErrorCode::InvalidArgument, "extracted member escapes destination"});
             return outPath;
         };
