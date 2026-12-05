@@ -31,10 +31,8 @@
 #include "qpointer.h"
 #include "qprocess.h"
 #include "qstandardpaths.h"
-#include "qthreadpool.h"
 #include "qurl.h"
 
-#include "qtconcurrentrun.h"
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
@@ -211,7 +209,7 @@ namespace loaf {
 
         // Defer subprocess/PATH startup probes off the GUI thread.
         const auto token = mDispatcher.token();
-        (void)QtConcurrent::run(interactiveThreadPool(), [this, token]() {
+        runInteractive([this, token]() {
             const bool    dark       = CThemeEngine::detectSystemDarkMode();
             const QString iconTheme  = QString::fromStdString(CIconResolver::systemTheme());
             const bool    cloudReady = !QStandardPaths::findExecutable(QStringLiteral("cloudflared")).isEmpty();
@@ -537,7 +535,7 @@ namespace loaf {
         const auto    profiles   = mNetworkProfiles;
         const auto    token      = mDispatcher.token();
 
-        (void)QtConcurrent::run(interactiveThreadPool(), [this, token, hiddenIds, pcName, hostname, deviceType, profiles]() {
+        runInteractive([this, token, hiddenIds, pcName, hostname, deviceType, profiles]() {
             auto       items = buildStandardAndBookmarkPlaces(pcName, hostname, deviceType, hiddenIds, false);
             QJsonArray arr;
             for (const auto& o : items)
@@ -680,7 +678,7 @@ namespace loaf {
 
     void CLoafCore::refresh_frequent_dirs() {
         const auto token = mDispatcher.token();
-        (void)QtConcurrent::run(interactiveThreadPool(), [this, token]() {
+        runInteractive([this, token]() {
             QJsonArray arr;
             for (const auto& dir : CSettingsStore::frequent(12)) {
                 const std::filesystem::path p(dir);
@@ -706,7 +704,7 @@ namespace loaf {
 
     void CLoafCore::load_drives() {
         const auto token = mDispatcher.token();
-        (void)QtConcurrent::run(interactiveThreadPool(), [this, token]() {
+        runInteractive([this, token]() {
             auto       drives = CDriveManager::list();
             QJsonArray arr;
             for (const auto& d : drives)
@@ -725,7 +723,7 @@ namespace loaf {
     void CLoafCore::mount_drive(const QString& device) {
         const auto        token = mDispatcher.token();
         const std::string dev   = device.toStdString();
-        (void)QtConcurrent::run(bulkThreadPool(), [this, token, dev, device]() {
+        runBulk([this, token, dev, device]() {
             const auto res = CDriveManager::mount(dev);
             CGuiDispatcher::post(token, [this, res, device]() {
                 QJsonObject out;
@@ -746,7 +744,7 @@ namespace loaf {
     void CLoafCore::unmount_drive(const QString& device) {
         const auto        token = mDispatcher.token();
         const std::string dev   = device.toStdString();
-        (void)QtConcurrent::run(bulkThreadPool(), [this, token, dev, device]() {
+        runBulk([this, token, dev, device]() {
             const auto res = CDriveManager::unmount(dev);
             CGuiDispatcher::post(token, [this, res, device]() {
                 QJsonObject out;
@@ -764,7 +762,7 @@ namespace loaf {
         const auto        token  = mDispatcher.token();
         const std::string d      = disk.toStdString();
         const auto        drives = mDrives;
-        (void)QtConcurrent::run(bulkThreadPool(), [this, token, d, drives]() {
+        runBulk([this, token, d, drives]() {
             const auto res = CDriveManager::eject(d, drives);
             CGuiDispatcher::post(token, [this, res]() {
                 QJsonObject out;
@@ -788,7 +786,7 @@ namespace loaf {
         const auto        token = mDispatcher.token();
         const std::string dev   = device.toStdString();
         const std::string pw    = password.toStdString();
-        (void)QtConcurrent::run(bulkThreadPool(), [this, token, dev, pw, device]() {
+        runBulk([this, token, dev, pw, device]() {
             const auto res = CDriveManager::unlock(dev, pw);
             CGuiDispatcher::post(token, [this, res, device]() {
                 QJsonObject out;
@@ -809,7 +807,7 @@ namespace loaf {
     void CLoafCore::lock_drive(const QString& cryptDevice) {
         const auto        token = mDispatcher.token();
         const std::string dev   = cryptDevice.toStdString();
-        (void)QtConcurrent::run(bulkThreadPool(), [this, token, dev]() {
+        runBulk([this, token, dev]() {
             const auto res = CDriveManager::lock(dev);
             CGuiDispatcher::post(token, [this, res]() {
                 QJsonObject out;
@@ -826,7 +824,7 @@ namespace loaf {
         const auto        token = mDispatcher.token();
         const std::string dev   = device.toStdString();
         const std::string lbl   = label.toStdString();
-        (void)QtConcurrent::run(bulkThreadPool(), [this, token, dev, lbl]() {
+        runBulk([this, token, dev, lbl]() {
             const auto res = CDriveManager::setLabel(dev, lbl);
             CGuiDispatcher::post(token, [this, res]() {
                 if (!res.has_value())
@@ -848,7 +846,7 @@ namespace loaf {
         const std::int64_t                 opId  = beginOp(title, cancelFlag);
         const auto                         token = mDispatcher.token();
 
-        (void)QtConcurrent::run(bulkThreadPool(), [this, token, paths, dest, isMove, isLink, resolution, opId, cancelFlag]() {
+        runBulk([this, token, paths, dest, isMove, isLink, resolution, opId, cancelFlag]() {
             std::uint64_t totalBytes = 0;
             if (!isLink) {
                 const auto measured = measureDetailed(paths, [&]() { return cancelFlag->load(std::memory_order_relaxed); });
@@ -957,7 +955,7 @@ namespace loaf {
         const std::int64_t                 opId  = beginOp(QStringLiteral("Moving to Trash…"), cancelFlag);
         const auto                         token = mDispatcher.token();
 
-        (void)QtConcurrent::run(bulkThreadPool(), [this, token, paths, opId, cancelFlag]() {
+        runBulk([this, token, paths, opId, cancelFlag]() {
             std::vector<STrashedItem> trashed;
             QJsonArray                failed;
             for (const auto& p : paths) {
@@ -990,7 +988,7 @@ namespace loaf {
         const std::int64_t                 opId  = beginOp(QStringLiteral("Deleting items…"), cancelFlag);
         const auto                         token = mDispatcher.token();
 
-        (void)QtConcurrent::run(bulkThreadPool(), [this, token, paths, opId, cancelFlag]() {
+        runBulk([this, token, paths, opId, cancelFlag]() {
             QString firstError;
             for (const auto& p : paths) {
                 if (cancelFlag->load(std::memory_order_relaxed))
@@ -1022,7 +1020,7 @@ namespace loaf {
         if (paths.empty())
             return;
         const auto token = mDispatcher.token();
-        (void)QtConcurrent::run(bulkThreadPool(), [this, token, paths]() {
+        runBulk([this, token, paths]() {
             std::size_t restored = 0;
             std::size_t renamed  = 0;
             std::string singleName;
@@ -1054,7 +1052,7 @@ namespace loaf {
 
     void CLoafCore::empty_trash() {
         const auto token = mDispatcher.token();
-        (void)QtConcurrent::run(bulkThreadPool(), [this, token]() {
+        runBulk([this, token]() {
             const auto res = CTrashService::emptyAll();
             CGuiDispatcher::post(token, [this, res]() {
                 refreshTrashEmpty();
@@ -1113,7 +1111,7 @@ namespace loaf {
         const std::filesystem::path src(templatePath.toStdString());
         const std::filesystem::path dstDir(destDir.toStdString());
         const auto                  token = mDispatcher.token();
-        (void)QtConcurrent::run(bulkThreadPool(), [this, token, src, dstDir, destDir]() {
+        runBulk([this, token, src, dstDir, destDir]() {
             const std::filesystem::path dst = CFileOperationRunner::uniqueName(dstDir, src.filename().string());
             CSilentMonitor              monitor;
             const auto                  res = CFileOperationRunner::copyTree(src, dst, monitor);
@@ -1182,7 +1180,7 @@ namespace loaf {
         std::shared_ptr<std::atomic<bool>> cancelFlag;
         const std::int64_t                 opId  = beginOp(QStringLiteral("Undoing…"), cancelFlag);
         const auto                         token = mDispatcher.token();
-        (void)QtConcurrent::run(bulkThreadPool(), [this, token, opId, entry = std::move(*entry)]() mutable {
+        runBulk([this, token, opId, entry = std::move(*entry)]() mutable {
             auto outcome = CUndoStack::executeUndo(std::move(entry));
             CGuiDispatcher::post(token, [this, opId, outcome = std::move(outcome)]() mutable {
                 const auto        err   = outcome.error;
@@ -1212,7 +1210,7 @@ namespace loaf {
         std::shared_ptr<std::atomic<bool>> cancelFlag;
         const std::int64_t                 opId  = beginOp(QStringLiteral("Redoing…"), cancelFlag);
         const auto                         token = mDispatcher.token();
-        (void)QtConcurrent::run(bulkThreadPool(), [this, token, opId, entry = std::move(*entry)]() mutable {
+        runBulk([this, token, opId, entry = std::move(*entry)]() mutable {
             auto outcome = CUndoStack::executeRedo(std::move(entry));
             CGuiDispatcher::post(token, [this, opId, outcome = std::move(outcome)]() mutable {
                 const auto        err   = outcome.error;
@@ -1251,7 +1249,7 @@ namespace loaf {
         const std::int64_t                 opId  = beginOp(QStringLiteral("Compressing…"), cancelFlag);
         const auto                         token = mDispatcher.token();
 
-        (void)QtConcurrent::run(bulkThreadPool(), [this, token, paths, archive, format, password, opId, cancelFlag]() {
+        runBulk([this, token, paths, archive, format, password, opId, cancelFlag]() {
             auto       cancelled = [&]() { return cancelFlag->load(std::memory_order_relaxed); };
             const auto res       = CArchiveService::compress(archive, paths, format.toStdString(), password.toStdString(), cancelled);
             CGuiDispatcher::post(token, [this, opId, res, archive]() {
@@ -1276,7 +1274,7 @@ namespace loaf {
         const std::int64_t                 opId  = beginOp(QStringLiteral("Extracting…"), cancelFlag);
         const auto                         token = mDispatcher.token();
 
-        (void)QtConcurrent::run(bulkThreadPool(), [this, token, archive, targetDir, intoSubfolder, password, opId, cancelFlag]() {
+        runBulk([this, token, archive, targetDir, intoSubfolder, password, opId, cancelFlag]() {
             auto       cancelled = [&]() { return cancelFlag->load(std::memory_order_relaxed); };
             const auto res       = CArchiveService::extractSafely(archive, targetDir, intoSubfolder, password.toStdString(), static_cast<std::uint64_t>(opId), cancelled);
             CGuiDispatcher::post(token, [this, opId, res, archive, intoSubfolder, password]() {
@@ -1319,7 +1317,7 @@ namespace loaf {
 
     void CLoafCore::start_set_permissions(const QString& path, int mode, bool recursive) {
         const auto token = mDispatcher.token();
-        (void)QtConcurrent::run(bulkThreadPool(), [this, token, path, mode, recursive]() {
+        runBulk([this, token, path, mode, recursive]() {
             const auto    res = CFileInfoProvider::setPermissions(std::filesystem::path(path.toStdString()), static_cast<std::uint32_t>(mode), recursive);
             const QString err = res.has_value() ? QString{} : res.error().toQString();
             CGuiDispatcher::post(token, [this, path, err]() { emit permissions_changed(path, err); });
@@ -1350,7 +1348,7 @@ namespace loaf {
 
     void CLoafCore::start_quick_look(const QString& path) {
         const auto token = mDispatcher.token();
-        (void)QtConcurrent::run(interactiveThreadPool(), [this, token, path]() {
+        runInteractive([this, token, path]() {
             const QString json = quick_look(path);
             CGuiDispatcher::post(token, [this, path, json]() { emit quick_look_ready(path, json); });
         });
@@ -1359,7 +1357,7 @@ namespace loaf {
     void CLoafCore::start_dir_size(const QString& key, const QString& pathsJson) {
         const auto paths = parseLocalPaths(pathsJson.toStdString());
         const auto token = mDispatcher.token();
-        (void)QtConcurrent::run(bulkThreadPool(), [this, token, key, paths]() {
+        runBulk([this, token, key, paths]() {
             auto isCancelled = [&]() {
                 std::scoped_lock lock(token->mutex);
                 return token->target == nullptr;
@@ -1377,7 +1375,7 @@ namespace loaf {
     void CLoafCore::start_item_details(const QString& path) {
         const auto        token = mDispatcher.token();
         const std::string p     = path.toStdString();
-        (void)QtConcurrent::run(interactiveThreadPool(), [this, token, path, p]() {
+        runInteractive([this, token, path, p]() {
             const std::vector<std::string> cols = {"dimensions", "duration", "camera", "date_taken", "artist", "album", "title", "bitrate", "codec", "pages"};
             const auto                     map  = CFileInfoProvider::extractBatch({p}, cols);
             QJsonArray                     arr;
@@ -1626,7 +1624,7 @@ namespace loaf {
             return;
         }
         const auto token = mDispatcher.token();
-        (void)QtConcurrent::run(interactiveThreadPool(), [this, token, loc = *parsed]() {
+        runInteractive([this, token, loc = *parsed]() {
             const auto res = CMtpService::downloadToTemp(loc);
             CGuiDispatcher::post(token, [this, res]() {
                 if (res.has_value())
@@ -1688,7 +1686,7 @@ namespace loaf {
             const std::string     pw    = password.toStdString();
             const auto            token = mDispatcher.token();
             emit                  notify(QStringLiteral("info"), QStringLiteral("Connecting to ") + QString::fromStdString(prof.label()));
-            (void)QtConcurrent::run(interactiveThreadPool(), [this, token, prof, pw, remember]() {
+            runInteractive([this, token, prof, pw, remember]() {
                 const auto res = CNetworkService::mountProfile(prof, pw.empty() ? std::nullopt : std::optional<std::string_view>(pw), remember);
                 CGuiDispatcher::post(token, [this, prof, pw, res]() {
                     if (res.ok) {
@@ -1721,7 +1719,7 @@ namespace loaf {
                 continue;
             const SNetworkProfile prof  = p;
             const auto            token = mDispatcher.token();
-            (void)QtConcurrent::run(interactiveThreadPool(), [this, token, prof]() {
+            runInteractive([this, token, prof]() {
                 const auto res = CNetworkService::unmountProfile(prof);
                 CGuiDispatcher::post(token, [this, res]() {
                     loadNetworkProfiles();
@@ -1740,7 +1738,7 @@ namespace loaf {
         mSmbDiscoveryScanning = true;
         emit       smb_discovery_scanningChanged();
         const auto token = mDispatcher.token();
-        (void)QtConcurrent::run(interactiveThreadPool(), [this, token]() {
+        runInteractive([this, token]() {
             const auto            discovered = CNetworkService::discoverSmbServers();
             std::set<std::string> ignored;
             if (const auto raw = CSettingsStore::get("ignoredSmbServers")) {
@@ -2006,7 +2004,7 @@ namespace loaf {
 
     void CLoafCore::refreshTrashEmpty() {
         const auto token = mDispatcher.token();
-        (void)QtConcurrent::run(interactiveThreadPool(), [this, token]() {
+        runInteractive([this, token]() {
             const bool empty = CTrashService::list().empty();
             CGuiDispatcher::post(token, [this, empty]() {
                 if (mTrashEmpty == empty)

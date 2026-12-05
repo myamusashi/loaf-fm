@@ -28,7 +28,6 @@
 #include "qthread.h"
 #include "qwaitcondition.h"
 
-#include "qtconcurrentrun.h"
 #include <png.h>
 
 #include <algorithm>
@@ -874,7 +873,7 @@ namespace loaf {
                     const std::uint64_t count = gThumbnailStoreCount.fetch_add(1, std::memory_order_relaxed) + 1;
                     if (count % kEvictEveryNStores == 0 && !gThumbnailEvictRunning.exchange(true, std::memory_order_acq_rel)) {
                         const QString root = cacheRoot();
-                        (void)QtConcurrent::run(bulkThreadPool(), [root]() {
+                        runBulk([root]() {
                             CThumbnailProvider::evictCache(root);
                             gThumbnailEvictRunning.store(false, std::memory_order_release);
                         });

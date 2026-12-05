@@ -28,12 +28,10 @@
 #include "qqmlengine.h"
 #include "qquickitem.h"
 #include "qquickwindow.h"
-#include "qthreadpool.h"
 #include "qtimer.h"
 #include "qtranslator.h"
 #include "qurl.h"
 
-#include "qtconcurrentrun.h"
 #include <algorithm>
 #include <cerrno>
 #include <cmath>
@@ -673,7 +671,7 @@ namespace loaf {
 
     void CNativeBridge::computeChecksums(const QString& path) {
         const auto token = mDispatcher.token();
-        (void)QtConcurrent::run(bulkThreadPool(), [this, token, path]() {
+        runBulk([this, token, path]() {
             const QByteArray rawPath = path.toUtf8();
             CScopedFd        fd(::open(rawPath.constData(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC));
             if (!fd.isValid()) {

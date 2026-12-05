@@ -2,9 +2,6 @@
 
 #include "../core/util.hpp"
 
-#include "qthreadpool.h"
-
-#include "qtconcurrentrun.h"
 #include <algorithm>
 #include <fstream>
 #include <set>
@@ -249,7 +246,7 @@ namespace loaf {
             return;
 
         auto state = mState;
-        (void)QtConcurrent::run(bulkThreadPool(), [state = std::move(state)]() {
+        runBulk([state = std::move(state)]() {
             struct SInFlightGuard {
                 std::shared_ptr<SState> st;
                 ~SInFlightGuard() {

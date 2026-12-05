@@ -21,7 +21,6 @@
 #include "qtimer.h"
 #include "qurl.h"
 
-#include "qtconcurrentrun.h"
 #include <algorithm>
 #include <filesystem>
 #include <format>
@@ -1697,7 +1696,7 @@ namespace loaf {
         const auto cols   = mExtraColumns;
         auto       genPtr = mMetaGeneration;
         const auto token  = mDispatcher.token();
-        (void)QtConcurrent::run(interactiveThreadPool(), [this, token, metaGen, genPtr, paths = std::move(paths), cols]() {
+        runInteractive([this, token, metaGen, genPtr, paths = std::move(paths), cols]() {
             auto cancelled = [&]() { return genPtr->load(std::memory_order_seq_cst) != metaGen; };
             if (cancelled())
                 return;
@@ -1738,7 +1737,7 @@ namespace loaf {
         mLocation = std::move(next);
         if (mLocation.kind == ELocationKind::Dir) {
             const std::string visitPath = mLocation.path.string();
-            (void)QtConcurrent::run(bulkThreadPool(), [visitPath]() { CSettingsStore::recordVisit(visitPath); });
+            runBulk([visitPath]() { CSettingsStore::recordVisit(visitPath); });
             mWatcher->watch(mLocation.path);
         } else {
             mWatcher->unwatch();
@@ -1875,7 +1874,7 @@ namespace loaf {
                 mSearching = true;
                 emit searchingChanged();
             }
-            (void)QtConcurrent::run(bulkThreadPool(), [this, token, loc, showHidden, gen, genPtr]() {
+            runBulk([this, token, loc, showHidden, gen, genPtr]() {
                 auto                  cancelled = [&]() { return genPtr->load(std::memory_order_seq_cst) != gen; };
                 const auto            customMap = CCustomIconStore::snapshot();
                 std::vector<EntryPtr> collected;
@@ -1915,7 +1914,7 @@ namespace loaf {
             emit searchingChanged();
         }
 
-        (void)QtConcurrent::run(interactiveThreadPool(), [this, token, loc, sortSpec, dateCtx, gen, genPtr, resetModel]() {
+        runInteractive([this, token, loc, sortSpec, dateCtx, gen, genPtr, resetModel]() {
             auto                  cancelled = [&]() { return genPtr->load(std::memory_order_seq_cst) != gen; };
             const auto            customMap = CCustomIconStore::snapshot();
             std::vector<EntryPtr> shared;
@@ -2000,7 +1999,7 @@ namespace loaf {
                     auto oldRows = std::move(mAllRows);
                     mAllRows     = std::move(shared);
                     if (oldRows.size() > kResetLimit) {
-                        (void)QtConcurrent::run(bulkThreadPool(), [rows = std::move(oldRows)]() mutable {
+                        runBulk([rows = std::move(oldRows)]() mutable {
                             rows.clear();
                             rows.shrink_to_fit();
                         });

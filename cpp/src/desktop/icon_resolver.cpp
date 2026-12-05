@@ -9,7 +9,6 @@
 #include "qjsonobject.h"
 #include "qprocess.h"
 #include "qstring.h"
-#include "qtconcurrentrun.h"
 
 #include <algorithm>
 #include <array>
@@ -268,7 +267,7 @@ namespace loaf {
                      << QStringLiteral("metadata::custom-icon-name");
             }
             const QString program = QString::fromStdString(gio->string());
-            (void)QtConcurrent::run(interactiveThreadPool(), [program, args]() {
+            runInteractive([program, args]() {
                 QProcess proc;
                 proc.setProgram(program);
                 proc.setArguments(args);
@@ -292,7 +291,7 @@ namespace loaf {
                      << QStringLiteral("metadata::custom-icon");
             }
             const QString program = QString::fromStdString(gio->string());
-            (void)QtConcurrent::run(interactiveThreadPool(), [program, args]() {
+            runInteractive([program, args]() {
                 QProcess proc;
                 proc.setProgram(program);
                 proc.setArguments(args);
