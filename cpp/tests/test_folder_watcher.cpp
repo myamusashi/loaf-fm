@@ -18,6 +18,7 @@ namespace loaf {
         void noticesChangesAndDebounces();
         void unwatchRemovesKernelInotifyWatch();
         void filenameFilterIgnoresSiblingFiles();
+        void deviceWatcherAndMissingDirStaySafe();
     };
 
     void CFolderWatcherTest::noticesChangesAndDebounces() {
@@ -102,6 +103,20 @@ namespace loaf {
         QVERIFY(writeAtomic(d / "colors.json", std::string_view{"{\"accent\":\"#fff\"}"}).has_value());
         QTest::qWait(500);
         QVERIFY(spy.count() >= 1);
+    }
+
+    void CFolderWatcherTest::deviceWatcherAndMissingDirStaySafe() {
+        QTemporaryDir tmpDir;
+        QVERIFY(tmpDir.isValid());
+        const std::filesystem::path missing = std::filesystem::path(tmpDir.path().toStdString()) / "does-not-exist";
+
+        CFolderWatcher              folderWatcher;
+        folderWatcher.watch(missing);
+        QCOMPARE(folderWatcher.watchDescriptor(), -1);
+        folderWatcher.unwatch();
+
+        CDeviceWatcher deviceWatcher;
+        QCoreApplication::processEvents();
     }
 
 } // namespace loaf
