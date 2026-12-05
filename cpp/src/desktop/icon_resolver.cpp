@@ -117,14 +117,18 @@ namespace loaf {
                 const std::uint32_t dist = CIconResolver::sizeDistance(dir, size);
                 if (best && dist >= best->first)
                     continue;
+                bool matchedDir = false;
                 for (const auto& root : theme.roots) {
                     for (const std::string_view ext : kExtensions) {
                         const auto candidate = root / dir.path / std::format("{}.{}", name, ext);
                         if (std::filesystem::is_regular_file(candidate, ec) && !ec) {
-                            best = std::make_pair(dist, candidate);
+                            best       = std::make_pair(dist, candidate);
+                            matchedDir = true;
                             break;
                         }
                     }
+                    if (matchedDir)
+                        break;
                 }
             }
             if (best)

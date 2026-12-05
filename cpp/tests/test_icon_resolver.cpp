@@ -24,6 +24,7 @@ class CIconResolverTest : public QObject {
     void resolvesOnThisMachine();
     void copiesGetDistinctNames();
     void iconCacheIsBoundedByLru();
+    void passTwoLookupPreservesRootPriority();
     void thumbnailDiskCacheEvictsOldest();
 };
 
@@ -91,6 +92,46 @@ void CIconResolverTest::iconCacheIsBoundedByLru() {
         (void)CIconResolver::resolve("nonexistent-theme-for-lru-test", std::format("missing-icon-{}", i), 48);
     QVERIFY(CIconResolver::cacheSize() <= 2048U);
     QCOMPARE(CIconResolver::cacheSize(), std::size_t{2048});
+}
+
+void CIconResolverTest::passTwoLookupPreservesRootPriority() {
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+    const std::filesystem::path root(tempDir.path().toStdString());
+    const std::filesystem::path highData  = root / "high";
+    const std::filesystem::path lowData   = root / "low";
+    const std::filesystem::path highTheme = highData / "icons" / "priority-test-theme";
+    const std::filesystem::path lowTheme  = lowData / "icons" / "priority-test-theme";
+    std::filesystem::create_directories(highTheme / "32x32/places");
+    std::filesystem::create_directories(lowTheme / "32x32/places");
+
+    const char* indexBody = "[Icon Theme]\nName=PriorityTest\nDirectories=32x32/places\n\n[32x32/places]\nSize=32\nType=Fixed\n";
+    {
+        std::ofstream(highTheme / "index.theme") << indexBody;
+        std::ofstream(lowTheme / "index.theme") << indexBody;
+        std::ofstream(highTheme / "32x32/places/myicon.png") << "hi";
+        std::ofstream(lowTheme / "32x32/places/myicon.png") << "lo";
+    }
+
+    const QByteArray prevDataHome = qgetenv("XDG_DATA_HOME");
+    const QByteArray prevDataDirs = qgetenv("XDG_DATA_DIRS");
+    qputenv("XDG_DATA_HOME", QByteArray::fromStdString(highData.string()));
+    qputenv("XDG_DATA_DIRS", QByteArray::fromStdString(lowData.string()));
+    CIconResolver::clearCache();
+
+    const std::string resolved = CIconResolver::resolve("priority-test-theme", "myicon", 48);
+
+    if (prevDataHome.isEmpty())
+        qunsetenv("XDG_DATA_HOME");
+    else
+        qputenv("XDG_DATA_HOME", prevDataHome);
+    if (prevDataDirs.isEmpty())
+        qunsetenv("XDG_DATA_DIRS");
+    else
+        qputenv("XDG_DATA_DIRS", prevDataDirs);
+    CIconResolver::clearCache();
+
+    QVERIFY2(resolved.find("/high/icons/priority-test-theme/32x32/places/myicon.png") != std::string::npos, resolved.c_str());
 }
 
 void CIconResolverTest::thumbnailDiskCacheEvictsOldest() {
