@@ -94,6 +94,13 @@ namespace loaf {
         }
         QVERIFY(filtered->find("secret") == std::string::npos);
         QVERIFY(filtered->find("password") == std::string::npos);
+
+        // Live CLoafCore sets "pc" place path to "pc://"; admin snapshot filtering must preserve it too.
+        const auto pcUriFiltered = CSettingsStore::filterLocalPlacesJson(R"([{"id":"pc","kind":"pc","path":"pc://"}])");
+        QVERIFY(pcUriFiltered.has_value());
+        const QJsonArray pcArr = QJsonDocument::fromJson(QByteArray::fromStdString(*pcUriFiltered)).array();
+        QCOMPARE(pcArr.size(), 1);
+        QCOMPARE(pcArr.at(0).toObject().value(QStringLiteral("path")).toString(), QStringLiteral("pc://"));
     }
 
     void CSettingsStoreTest::importedFontFactorIsBounded() {
