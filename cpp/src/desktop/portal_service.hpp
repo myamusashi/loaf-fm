@@ -10,6 +10,7 @@
 #include "qlist.h"
 #include "qmap.h"
 #include "qobject.h"
+#include "qpointer.h"
 #include "qstring.h"
 #include "qvariant.h"
 
@@ -112,8 +113,8 @@ namespace loaf {
 
       private:
         struct SPendingRequest {
-            QDBusMessage reply;
-            QObject*     requestObject = nullptr;
+            QDBusMessage      reply;
+            QPointer<QObject> requestObject;
         };
 
         void                                         beginRequest(const QString& handle, const QString& spec);
