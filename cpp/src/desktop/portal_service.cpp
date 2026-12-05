@@ -797,8 +797,9 @@ namespace loaf {
         new CPortalFileChooserAdaptor(host, this);
         QDBusConnection bus = QDBusConnection::sessionBus();
         if (bus.registerService(QStringLiteral("org.freedesktop.impl.portal.desktop.loaf"))) {
-            bus.registerObject(QStringLiteral("/org/freedesktop/portal/desktop"), host, QDBusConnection::ExportAdaptors);
-            return true;
+            if (bus.registerObject(QStringLiteral("/org/freedesktop/portal/desktop"), host, QDBusConnection::ExportAdaptors))
+                return true;
+            bus.unregisterService(QStringLiteral("org.freedesktop.impl.portal.desktop.loaf"));
         }
         host->deleteLater();
         return false;
