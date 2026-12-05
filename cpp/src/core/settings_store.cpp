@@ -406,7 +406,8 @@ namespace loaf {
 
             const QString path      = place.value(QStringLiteral("path")).toString();
             const QString id        = place.value(QStringLiteral("id")).toString();
-            const bool    isBuiltin = (id == QLatin1StringView("pc") && path.isEmpty()) || (id == QLatin1StringView("recent") && path == QLatin1StringView("recent:///")) ||
+            const bool    isBuiltin = (id == QLatin1StringView("pc") && (path.isEmpty() || path == QLatin1StringView("pc://"))) ||
+                (id == QLatin1StringView("recent") && path == QLatin1StringView("recent:///")) ||
                 (id == QLatin1StringView("starred") && path == QLatin1StringView("starred:///")) || (id == QLatin1StringView("trash") && path == QLatin1StringView("trash:///"));
 
             if (!isBuiltin && !(path.startsWith(QLatin1Char('/')) && !path.contains(QLatin1StringView("://"))))
