@@ -209,6 +209,8 @@ namespace loaf {
             .timedOut   = false,
         };
 
+        const QByteArray encodedPath = QFile::encodeName(filePath);
+
         AVFormatContext* rawFormat = avformat_alloc_context();
         if (rawFormat == nullptr)
             return {EThumbnailRenderStatus::TransientError, {}};
@@ -218,7 +220,6 @@ namespace loaf {
         rawFormat->max_analyze_duration        = kAnalyzeDurationUsec;
         rawFormat->flags |= AVFMT_FLAG_NONBLOCK;
 
-        const QByteArray encodedPath = QFile::encodeName(filePath);
         if (avformat_open_input(&rawFormat, encodedPath.constData(), nullptr, nullptr) < 0) {
             if (interruptContext.timedOut)
                 return {EThumbnailRenderStatus::TransientError, {}};
@@ -267,6 +268,14 @@ namespace loaf {
         if (!frame || !packet)
             return {EThumbnailRenderStatus::TransientError, {}};
 
+        struct SPacketUnrefGuard {
+            AVPacket* packet = nullptr;
+            ~SPacketUnrefGuard() {
+                if (packet != nullptr)
+                    av_packet_unref(packet);
+            }
+        };
+
         auto decodeOneAt = [&](double fraction, bool keyframeOnly) -> QImage {
             if (formatContext->duration > 0 && fraction > 0.0) {
                 const std::int64_t seekTarget = static_cast<std::int64_t>(static_cast<double>(formatContext->duration) * fraction);
@@ -277,17 +286,13 @@ namespace loaf {
 
             int packetsRead = 0;
             while (packetsRead < kMaxPacketsPerProbe && av_read_frame(formatContext.get(), packet.get()) >= 0) {
-                if (cancelled.load(std::memory_order_relaxed) || interruptContext.timedOut) {
-                    av_packet_unref(packet.get());
+                const SPacketUnrefGuard packetGuard{packet.get()};
+                if (cancelled.load(std::memory_order_relaxed) || interruptContext.timedOut)
                     return {};
-                }
-                if (packet->stream_index != videoIndex) {
-                    av_packet_unref(packet.get());
+                if (packet->stream_index != videoIndex)
                     continue;
-                }
                 ++packetsRead;
                 const int sendResult = avcodec_send_packet(codecContext.get(), packet.get());
-                av_packet_unref(packet.get());
                 if (sendResult < 0 && sendResult != AVERROR(EAGAIN))
                     continue;
                 if (avcodec_receive_frame(codecContext.get(), frame.get()) == 0) {
@@ -298,26 +303,29 @@ namespace loaf {
                 }
             }
             (void)avcodec_send_packet(codecContext.get(), nullptr);
+            QImage drained;
             if (avcodec_receive_frame(codecContext.get(), frame.get()) == 0) {
-                QImage image = frameToScaledImage(frame.get(), videoStream, targetSize);
+                drained = frameToScaledImage(frame.get(), videoStream, targetSize);
                 av_frame_unref(frame.get());
-                return image;
             }
-            return {};
+            avcodec_flush_buffers(codecContext.get());
+            return drained;
         };
 
         QImage bestImage;
-        for (const double fraction : {0.15, 0.45, 0.70}) {
-            if (cancelled.load(std::memory_order_relaxed))
-                return {EThumbnailRenderStatus::Cancelled, {}};
-            if (interruptContext.timedOut)
-                return {EThumbnailRenderStatus::TransientError, {}};
-            QImage candidate = decodeOneAt(fraction, true);
-            if (candidate.isNull())
-                continue;
-            bestImage = candidate;
-            if (!isNearBlack(candidate))
-                return {EThumbnailRenderStatus::Ok, std::move(candidate)};
+        if (formatContext->duration > 0) {
+            for (const double fraction : {0.15, 0.45, 0.70}) {
+                if (cancelled.load(std::memory_order_relaxed))
+                    return {EThumbnailRenderStatus::Cancelled, {}};
+                if (interruptContext.timedOut)
+                    return {EThumbnailRenderStatus::TransientError, {}};
+                QImage candidate = decodeOneAt(fraction, true);
+                if (candidate.isNull())
+                    continue;
+                if (!isNearBlack(candidate))
+                    return {EThumbnailRenderStatus::Ok, std::move(candidate)};
+                bestImage = std::move(candidate);
+            }
         }
 
         if (bestImage.isNull()) {
