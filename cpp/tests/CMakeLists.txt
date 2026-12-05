@@ -17,6 +17,7 @@ endfunction()
 
 loaf_add_test(CCoreSkeletonTest test_core_skeleton.cpp)
 loaf_add_test(CMessageAndUtilTest test_message_and_util.cpp)
+loaf_add_test(CWorkerThreadTest test_worker_thread.cpp)
 loaf_add_test(CSettingsStoreTest test_settings_store.cpp)
 loaf_add_test(CThemeEngineTest test_theme_engine.cpp)
 loaf_add_test(CApplicationStartupTest test_application_startup.cpp)
