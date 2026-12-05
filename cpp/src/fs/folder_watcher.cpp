@@ -31,7 +31,12 @@ namespace loaf {
             std::array<std::byte, 8192> buf{};
             for (;;) {
                 const ssize_t n = ::read(fd, buf.data(), buf.size());
-                if (n <= 0)
+                if (n < 0) {
+                    if (errno == EINTR)
+                        continue;
+                    break;
+                }
+                if (n == 0)
                     break;
                 std::size_t off = 0;
                 while (off + sizeof(inotify_event) <= static_cast<std::size_t>(n)) {
@@ -62,7 +67,13 @@ namespace loaf {
 
         void drainFd(int fd) {
             std::array<std::byte, 8192> buf{};
-            while (::read(fd, buf.data(), buf.size()) > 0) {}
+            for (;;) {
+                const ssize_t n = ::read(fd, buf.data(), buf.size());
+                if (n < 0 && errno == EINTR)
+                    continue;
+                if (n <= 0)
+                    break;
+            }
         }
 
     } // namespace
@@ -160,12 +171,17 @@ namespace loaf {
         connect(mDebounceTimer, &QTimer::timeout, this, &CDeviceWatcher::devicesChanged);
 
         if (mInotifyFd.isValid()) {
+            bool watched = false;
             for (const char* dir : {"/dev/disk/by-uuid", "/dev/disk/by-id", "/dev"}) {
-                if (::inotify_add_watch(mInotifyFd.get(), dir, IN_CREATE | IN_DELETE | IN_ONLYDIR) >= 0)
+                if (::inotify_add_watch(mInotifyFd.get(), dir, IN_CREATE | IN_DELETE | IN_ONLYDIR) >= 0) {
+                    watched = true;
                     break;
+                }
             }
-            mInotifyNotifier = new QSocketNotifier(mInotifyFd.get(), QSocketNotifier::Read, this);
-            connect(mInotifyNotifier, &QSocketNotifier::activated, this, &CDeviceWatcher::onInotifyReadable);
+            if (watched) {
+                mInotifyNotifier = new QSocketNotifier(mInotifyFd.get(), QSocketNotifier::Read, this);
+                connect(mInotifyNotifier, &QSocketNotifier::activated, this, &CDeviceWatcher::onInotifyReadable);
+            }
         }
 
         if (mMountInfoFd.isValid()) {
