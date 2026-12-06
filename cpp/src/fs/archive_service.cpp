@@ -1,5 +1,6 @@
 #include "archive_service.hpp"
 
+#include "../core/async_process.hpp"
 #include "../core/util.hpp"
 #include "file_operation_runner.hpp"
 
@@ -587,6 +588,308 @@ namespace loaf {
         }
         cleanup();
         return placed;
+    }
+
+    namespace {
+
+        struct SArchiveToolCommand {
+            QString                   program;
+            QStringList               args;
+            QString                   workingDir;
+            std::optional<QByteArray> stdinData;
+            bool                      isTar = false;
+        };
+
+        TResult<std::string> interpretAsyncToolResult(const SAsyncProcessResult& res) {
+            if (res.failedToStart)
+                return std::unexpected(SError{EErrorCode::MissingTool, res.errorString.empty() ? "failed to start archive tool" : res.errorString});
+            if (res.outputOverflow)
+                return std::unexpected(SError{EErrorCode::IoError, "archive tool output exceeded limit"});
+            if (res.cancelled)
+                return std::unexpected(SError{EErrorCode::Cancelled, "cancelled"});
+            if (!res.ok) {
+                const std::string combined = res.stderrText.empty() ? res.stdoutText : res.stderrText;
+                if (looksLikePasswordError(combined) || looksLikePasswordError(res.stdoutText))
+                    return std::unexpected(SError{EErrorCode::NeedPassword, combined});
+                return std::unexpected(SError{EErrorCode::IoError, combined});
+            }
+            return res.stdoutText;
+        }
+
+        SAsyncProcessSpec makeArchiveSpec(SArchiveToolCommand cmd, std::shared_ptr<std::atomic<bool>> cancelFlag, std::function<bool()> cancelCheck) {
+            SAsyncProcessSpec spec;
+            spec.program        = std::move(cmd.program);
+            spec.args           = std::move(cmd.args);
+            spec.workingDir     = std::move(cmd.workingDir);
+            spec.stdinData      = std::move(cmd.stdinData);
+            spec.detachSession  = true;
+            spec.failOnOverflow = true;
+            spec.maxOutputBytes = kMaxStdoutBytes;
+            spec.maxStderrBytes = kMaxStderrBytes;
+            spec.cancelFlag     = std::move(cancelFlag);
+            spec.cancelCheck    = std::move(cancelCheck);
+            return spec;
+        }
+
+        TResult<SArchiveToolCommand> buildCompressCommand(const std::filesystem::path& archivePath, const std::vector<std::filesystem::path>& sources, std::string_view format,
+                                                          std::string_view password) {
+            if (sources.empty())
+                return std::unexpected(SError{EErrorCode::InvalidArgument, "no sources to compress"});
+            const std::filesystem::path baseDir = sources.front().parent_path();
+            QStringList                 members;
+            for (const auto& s : sources)
+                members << QStringLiteral("./") + QString::fromStdString(s.filename().string());
+
+            const QString qArchive = QString::fromStdString(archivePath.string());
+            const QString qBaseDir = QString::fromStdString(baseDir.string());
+
+            if (format == "tar" || format == "tar.gz" || format == "tar.xz" || format == "tar.bz2" || format == "tar.zst") {
+                const auto tarBin = which("tar");
+                if (!tarBin.has_value())
+                    return std::unexpected(SError{EErrorCode::MissingTool, "tar"});
+                QStringList args;
+                args << QStringLiteral("--force-local");
+                if (format == "tar")
+                    args << QStringLiteral("-cf");
+                else if (format == "tar.gz")
+                    args << QStringLiteral("-czf");
+                else if (format == "tar.xz")
+                    args << QStringLiteral("-cJf");
+                else if (format == "tar.bz2")
+                    args << QStringLiteral("-cjf");
+                else
+                    args << QStringLiteral("--zstd") << QStringLiteral("-cf");
+                args << qArchive << QStringLiteral("--") << members;
+                return SArchiveToolCommand{QString::fromStdString(tarBin->string()), std::move(args), qBaseDir, std::nullopt, true};
+            }
+
+            if (format == "7z" || format == "zip_encrypted" || (!password.empty() && format == "zip")) {
+                const auto sz = CArchiveService::sevenZipBinary();
+                if (!sz.has_value())
+                    return std::unexpected(SError{EErrorCode::MissingTool, "7z"});
+                QStringList args;
+                args << QStringLiteral("a") << QStringLiteral("-y") << QStringLiteral("-bd") << (format == "7z" ? QStringLiteral("-t7z") : QStringLiteral("-tzip"));
+                if (format != "7z" && !password.empty())
+                    args << QStringLiteral("-mem=AES256");
+                std::optional<QByteArray> stdinPw;
+                if (!password.empty()) {
+                    args << QStringLiteral("-p");
+                    if (format == "7z")
+                        args << QStringLiteral("-mhe=on");
+                    stdinPw = QByteArray::fromStdString(std::format("{}\n{}\n", password, password));
+                }
+                args << QStringLiteral("--") << qArchive << members;
+                return SArchiveToolCommand{QString::fromStdString(sz->string()), std::move(args), qBaseDir, std::move(stdinPw), false};
+            }
+
+            if (format == "zip") {
+                if (const auto sz = CArchiveService::sevenZipBinary(); sz.has_value()) {
+                    QStringList args;
+                    args << QStringLiteral("a") << QStringLiteral("-tzip") << QStringLiteral("--") << qArchive << members;
+                    return SArchiveToolCommand{QString::fromStdString(sz->string()), std::move(args), qBaseDir, std::nullopt, false};
+                }
+                const auto zipBin = which("zip");
+                if (!zipBin.has_value())
+                    return std::unexpected(SError{EErrorCode::MissingTool, "zip"});
+                const QString safeArchive = qArchive.startsWith(QLatin1Char('-')) ? (QStringLiteral("./") + qArchive) : qArchive;
+                QStringList   args;
+                args << QStringLiteral("-r") << QStringLiteral("-q") << QStringLiteral("-y") << safeArchive << QStringLiteral("--") << members;
+                return SArchiveToolCommand{QString::fromStdString(zipBin->string()), std::move(args), qBaseDir, std::nullopt, false};
+            }
+
+            return std::unexpected(SError{EErrorCode::Unsupported, "unsupported archive format"});
+        }
+
+        TResult<SArchiveToolCommand> buildExtractCommand(const std::filesystem::path& archivePath, const std::filesystem::path& destDir, std::string_view password) {
+            const auto kind = CArchiveService::kindOf(archivePath);
+            if (!kind.has_value())
+                return std::unexpected(SError{EErrorCode::Unsupported, "not an archive"});
+
+            const QString qArchive = QString::fromStdString(archivePath.string());
+            const QString qDest    = QString::fromStdString(destDir.string());
+
+            if (*kind == EArchiveKind::Tar || *kind == EArchiveKind::TarGz || *kind == EArchiveKind::TarXz || *kind == EArchiveKind::TarBz2 || *kind == EArchiveKind::TarZst) {
+                const auto tarBin = which("tar");
+                if (!tarBin.has_value())
+                    return std::unexpected(SError{EErrorCode::MissingTool, "tar"});
+                QStringList args;
+                args << QStringLiteral("--force-local") << QStringLiteral("--no-same-owner") << QStringLiteral("--no-same-permissions");
+                if (*kind == EArchiveKind::TarZst)
+                    args << QStringLiteral("--zstd");
+                args << QStringLiteral("-xf") << qArchive << QStringLiteral("-C") << qDest;
+                return SArchiveToolCommand{QString::fromStdString(tarBin->string()), std::move(args), {}, std::nullopt, true};
+            }
+
+            if (const auto sz = CArchiveService::sevenZipBinary(); sz.has_value()) {
+                QStringList args;
+                args << QStringLiteral("x") << QStringLiteral("-y") << QStringLiteral("-bd") << (QStringLiteral("-o") + qDest);
+                QByteArray stdinPw = password.empty() ? QByteArray("\n") : QByteArray::fromStdString(std::format("{}\n", password));
+                args << QStringLiteral("--") << qArchive;
+                return SArchiveToolCommand{QString::fromStdString(sz->string()), std::move(args), {}, std::move(stdinPw), false};
+            }
+
+            return std::unexpected(SError{EErrorCode::MissingTool, "7z"});
+        }
+
+        TResult<SArchiveToolCommand> buildListCommand(const std::filesystem::path& archivePath, std::string_view password) {
+            const auto kind = CArchiveService::kindOf(archivePath);
+            if (!kind.has_value())
+                return std::unexpected(SError{EErrorCode::Unsupported, "not an archive"});
+
+            const QString qArchive = QString::fromStdString(archivePath.string());
+            if (*kind == EArchiveKind::Tar || *kind == EArchiveKind::TarGz || *kind == EArchiveKind::TarXz || *kind == EArchiveKind::TarBz2 || *kind == EArchiveKind::TarZst) {
+                const auto tarBin = which("tar");
+                if (!tarBin.has_value())
+                    return std::unexpected(SError{EErrorCode::MissingTool, "tar"});
+                QStringList args;
+                args << QStringLiteral("--force-local");
+                if (*kind == EArchiveKind::TarZst)
+                    args << QStringLiteral("--zstd");
+                args << QStringLiteral("-tvf") << qArchive;
+                return SArchiveToolCommand{QString::fromStdString(tarBin->string()), std::move(args), {}, std::nullopt, true};
+            }
+
+            if (const auto sz = CArchiveService::sevenZipBinary(); sz.has_value()) {
+                QStringList args;
+                args << QStringLiteral("l") << QStringLiteral("-slt");
+                QByteArray stdinPw = password.empty() ? QByteArray("\n") : QByteArray::fromStdString(std::format("{}\n", password));
+                args << QStringLiteral("--") << qArchive;
+                return SArchiveToolCommand{QString::fromStdString(sz->string()), std::move(args), {}, std::move(stdinPw), false};
+            }
+
+            return std::unexpected(SError{EErrorCode::MissingTool, "7z"});
+        }
+
+        TResult<std::vector<std::filesystem::path>> finalizeExtractedStaging(const std::filesystem::path& archivePath, const std::filesystem::path& staging,
+                                                                             const std::filesystem::path& targetDir, bool toFolder) {
+            auto cleanup = [&]() { (void)CFileOperationRunner::removeTree(staging); };
+            if (auto audit = auditExtractedTree(staging); !audit.has_value()) {
+                cleanup();
+                return std::unexpected(audit.error());
+            }
+
+            std::vector<std::filesystem::path> topEntries;
+            std::error_code                    ec;
+            auto                               it = std::filesystem::directory_iterator(staging, ec);
+            while (!ec && it != std::filesystem::directory_iterator{}) {
+                topEntries.push_back(it->path());
+                it.increment(ec);
+            }
+
+            std::vector<std::filesystem::path> placed;
+            if (toFolder) {
+                const std::string folderName = CArchiveService::baseName(archivePath);
+                if (topEntries.size() == 1 && std::filesystem::is_directory(topEntries[0], ec)) {
+                    auto p = CFileOperationRunner::placeUnique(topEntries[0], targetDir, topEntries[0].filename().string());
+                    cleanup();
+                    if (!p.has_value())
+                        return std::unexpected(p.error());
+                    placed.push_back(std::move(*p));
+                    return placed;
+                }
+                auto p = CFileOperationRunner::placeUnique(staging, targetDir, folderName);
+                if (!p.has_value()) {
+                    cleanup();
+                    return std::unexpected(p.error());
+                }
+                placed.push_back(std::move(*p));
+                return placed;
+            }
+
+            for (const auto& entry : topEntries) {
+                auto p = CFileOperationRunner::placeUnique(entry, targetDir, entry.filename().string());
+                if (!p.has_value()) {
+                    cleanup();
+                    return std::unexpected(p.error());
+                }
+                placed.push_back(std::move(*p));
+            }
+            cleanup();
+            return placed;
+        }
+
+    } // namespace
+
+    void CArchiveService::startCompress(const std::filesystem::path& archivePath, std::vector<std::filesystem::path> sources, std::string format, std::string password,
+                                        std::shared_ptr<std::atomic<bool>> cancelFlag, std::move_only_function<void(TResult<void>)> onFinished) {
+        auto cmd = buildCompressCommand(archivePath, sources, format, password);
+        if (!cmd.has_value()) {
+            if (onFinished)
+                onFinished(std::unexpected(cmd.error()));
+            return;
+        }
+        SAsyncProcessSpec spec = makeArchiveSpec(std::move(*cmd), std::move(cancelFlag), {});
+        CAsyncProcess::start(std::move(spec), [archivePath, onFinished = std::move(onFinished)](SAsyncProcessResult res) mutable {
+            const auto interpreted = interpretAsyncToolResult(res);
+            if (!interpreted.has_value()) {
+                std::error_code ec;
+                std::filesystem::remove(archivePath, ec);
+                if (onFinished)
+                    onFinished(std::unexpected(interpreted.error()));
+                return;
+            }
+            if (onFinished)
+                onFinished({});
+        });
+    }
+
+    void CArchiveService::startExtractSafely(const std::filesystem::path& archivePath, const std::filesystem::path& targetDir, bool toFolder, std::string password,
+                                             std::uint64_t opId, std::shared_ptr<std::atomic<bool>> cancelFlag,
+                                             std::move_only_function<void(TResult<std::vector<std::filesystem::path>>)> onFinished) {
+        const auto staging = targetDir / std::format(".loaf-extract-{}-{}", ::getpid(), opId);
+        auto       cmd     = buildExtractCommand(archivePath, staging, password);
+        if (!cmd.has_value()) {
+            if (onFinished)
+                onFinished(std::unexpected(cmd.error()));
+            return;
+        }
+        std::error_code ec;
+        std::filesystem::create_directories(staging, ec);
+        if (ec) {
+            if (onFinished)
+                onFinished(std::unexpected(SError{EErrorCode::IoError, ec.message()}));
+            return;
+        }
+
+        SAsyncProcessSpec spec = makeArchiveSpec(std::move(*cmd), std::move(cancelFlag), {});
+        CAsyncProcess::start(std::move(spec), [archivePath, staging, targetDir, toFolder, onFinished = std::move(onFinished)](SAsyncProcessResult res) mutable {
+            const auto interpreted = interpretAsyncToolResult(res);
+            if (!interpreted.has_value()) {
+                runBulk([staging, err = interpreted.error(), onFinished = std::move(onFinished)]() mutable {
+                    (void)CFileOperationRunner::removeTree(staging);
+                    if (onFinished)
+                        onFinished(std::unexpected(std::move(err)));
+                });
+                return;
+            }
+            runBulk([archivePath, staging, targetDir, toFolder, onFinished = std::move(onFinished)]() mutable {
+                auto placed = finalizeExtractedStaging(archivePath, staging, targetDir, toFolder);
+                if (onFinished)
+                    onFinished(std::move(placed));
+            });
+        });
+    }
+
+    void CArchiveService::startList(const std::filesystem::path& archivePath, std::string password, std::function<bool()> cancelled,
+                                    std::move_only_function<void(TResult<std::vector<SArchiveListEntry>>)> onFinished) {
+        auto cmd = buildListCommand(archivePath, password);
+        if (!cmd.has_value()) {
+            if (onFinished)
+                onFinished(std::unexpected(cmd.error()));
+            return;
+        }
+        const bool        isTar = cmd->isTar;
+        SAsyncProcessSpec spec  = makeArchiveSpec(std::move(*cmd), {}, std::move(cancelled));
+        CAsyncProcess::start(std::move(spec), [isTar, onFinished = std::move(onFinished)](SAsyncProcessResult res) mutable {
+            const auto interpreted = interpretAsyncToolResult(res);
+            if (!interpreted.has_value()) {
+                if (onFinished)
+                    onFinished(std::unexpected(interpreted.error()));
+                return;
+            }
+            if (onFinished)
+                onFinished(isTar ? withImpliedArchiveDirs(parseTarListing(*interpreted)) : parse7zListing(*interpreted));
+        });
     }
 
     std::vector<SArchiveListEntry> CArchiveService::parseTarListing(std::string_view output) {

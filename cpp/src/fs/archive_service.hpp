@@ -5,8 +5,10 @@
 
 #include "qstringlist.h"
 
+#include <atomic>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -49,7 +51,14 @@ namespace loaf {
                                                                                        bool toFolder, std::string_view password, std::uint64_t opId,
                                                                                        std::function_ref<bool()> cancelled);
 
-        [[nodiscard]] static std::vector<SArchiveListEntry>              parseTarListing(std::string_view output);
+        static void startCompress(const std::filesystem::path& archivePath, std::vector<std::filesystem::path> sources, std::string format, std::string password,
+                                  std::shared_ptr<std::atomic<bool>> cancelFlag, std::move_only_function<void(TResult<void>)> onFinished);
+        static void startExtractSafely(const std::filesystem::path& archivePath, const std::filesystem::path& targetDir, bool toFolder, std::string password, std::uint64_t opId,
+                                       std::shared_ptr<std::atomic<bool>> cancelFlag, std::move_only_function<void(TResult<std::vector<std::filesystem::path>>)> onFinished);
+        static void startList(const std::filesystem::path& archivePath, std::string password, std::function<bool()> cancelled,
+                              std::move_only_function<void(TResult<std::vector<SArchiveListEntry>>)> onFinished);
+
+        [[nodiscard]] static std::vector<SArchiveListEntry> parseTarListing(std::string_view output);
     };
 
 } // namespace loaf

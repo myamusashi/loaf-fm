@@ -723,9 +723,8 @@ namespace loaf {
     void CLoafCore::mount_drive(const QString& device) {
         const auto        token = mDispatcher.token();
         const std::string dev   = device.toStdString();
-        runBulk([this, token, dev, device]() {
-            const auto res = CDriveManager::mount(dev);
-            CGuiDispatcher::post(token, [this, res, device]() {
+        CDriveManager::startMount(dev, [this, token, device](TResult<std::string> res) mutable {
+            CGuiDispatcher::post(token, [this, res = std::move(res), device]() {
                 QJsonObject out;
                 out.insert(QStringLiteral("action"), QStringLiteral("mount"));
                 out.insert(QStringLiteral("device"), device);
@@ -744,9 +743,8 @@ namespace loaf {
     void CLoafCore::unmount_drive(const QString& device) {
         const auto        token = mDispatcher.token();
         const std::string dev   = device.toStdString();
-        runBulk([this, token, dev, device]() {
-            const auto res = CDriveManager::unmount(dev);
-            CGuiDispatcher::post(token, [this, res, device]() {
+        CDriveManager::startUnmount(dev, [this, token, device](TResult<void> res) mutable {
+            CGuiDispatcher::post(token, [this, res = std::move(res), device]() {
                 QJsonObject out;
                 out.insert(QStringLiteral("action"), QStringLiteral("unmount"));
                 out.insert(QStringLiteral("device"), device);
@@ -762,9 +760,8 @@ namespace loaf {
         const auto        token  = mDispatcher.token();
         const std::string d      = disk.toStdString();
         const auto        drives = mDrives;
-        runBulk([this, token, d, drives]() {
-            const auto res = CDriveManager::eject(d, drives);
-            CGuiDispatcher::post(token, [this, res]() {
+        CDriveManager::startEject(d, drives, [this, token](TResult<void> res) mutable {
+            CGuiDispatcher::post(token, [this, res = std::move(res)]() {
                 QJsonObject out;
                 out.insert(QStringLiteral("action"), QStringLiteral("eject"));
                 out.insert(QStringLiteral("reload_drives"), true);
@@ -786,9 +783,8 @@ namespace loaf {
         const auto        token = mDispatcher.token();
         const std::string dev   = device.toStdString();
         const std::string pw    = password.toStdString();
-        runBulk([this, token, dev, pw, device]() {
-            const auto res = CDriveManager::unlock(dev, pw);
-            CGuiDispatcher::post(token, [this, res, device]() {
+        CDriveManager::startUnlock(dev, pw, [this, token, device](TResult<std::string> res) mutable {
+            CGuiDispatcher::post(token, [this, res = std::move(res), device]() {
                 QJsonObject out;
                 out.insert(QStringLiteral("action"), QStringLiteral("unlock"));
                 out.insert(QStringLiteral("device"), device);
@@ -807,9 +803,8 @@ namespace loaf {
     void CLoafCore::lock_drive(const QString& cryptDevice) {
         const auto        token = mDispatcher.token();
         const std::string dev   = cryptDevice.toStdString();
-        runBulk([this, token, dev]() {
-            const auto res = CDriveManager::lock(dev);
-            CGuiDispatcher::post(token, [this, res]() {
+        CDriveManager::startLock(dev, [this, token](TResult<void> res) mutable {
+            CGuiDispatcher::post(token, [this, res = std::move(res)]() {
                 QJsonObject out;
                 out.insert(QStringLiteral("action"), QStringLiteral("lock"));
                 out.insert(QStringLiteral("reload_drives"), true);
@@ -824,9 +819,8 @@ namespace loaf {
         const auto        token = mDispatcher.token();
         const std::string dev   = device.toStdString();
         const std::string lbl   = label.toStdString();
-        runBulk([this, token, dev, lbl]() {
-            const auto res = CDriveManager::setLabel(dev, lbl);
-            CGuiDispatcher::post(token, [this, res]() {
+        CDriveManager::startSetLabel(dev, lbl, [this, token](TResult<void> res) mutable {
+            CGuiDispatcher::post(token, [this, res = std::move(res)]() {
                 if (!res.has_value())
                     emit notify(QStringLiteral("error"), res.error().toQString());
                 load_drives();
@@ -1249,10 +1243,8 @@ namespace loaf {
         const std::int64_t                 opId  = beginOp(QStringLiteral("Compressing…"), cancelFlag);
         const auto                         token = mDispatcher.token();
 
-        runBulk([this, token, paths, archive, format, password, opId, cancelFlag]() {
-            auto       cancelled = [&]() { return cancelFlag->load(std::memory_order_relaxed); };
-            const auto res       = CArchiveService::compress(archive, paths, format.toStdString(), password.toStdString(), cancelled);
-            CGuiDispatcher::post(token, [this, opId, res, archive]() {
+        CArchiveService::startCompress(archive, paths, format.toStdString(), password.toStdString(), cancelFlag, [this, token, opId, archive](TResult<void> res) mutable {
+            CGuiDispatcher::post(token, [this, opId, res = std::move(res), archive]() {
                 endOp(opId);
                 QJsonObject out;
                 if (res.has_value()) {
@@ -1274,30 +1266,30 @@ namespace loaf {
         const std::int64_t                 opId  = beginOp(QStringLiteral("Extracting…"), cancelFlag);
         const auto                         token = mDispatcher.token();
 
-        runBulk([this, token, archive, targetDir, intoSubfolder, password, opId, cancelFlag]() {
-            auto       cancelled = [&]() { return cancelFlag->load(std::memory_order_relaxed); };
-            const auto res       = CArchiveService::extractSafely(archive, targetDir, intoSubfolder, password.toStdString(), static_cast<std::uint64_t>(opId), cancelled);
-            CGuiDispatcher::post(token, [this, opId, res, archive, intoSubfolder, password]() {
-                endOp(opId);
-                QJsonObject out;
-                if (res.has_value()) {
-                    QJsonArray created;
-                    for (const auto& p : *res)
-                        created.append(QString::fromStdString(p.string()));
-                    out.insert(QStringLiteral("created"), created);
-                } else if (res.error().code == EErrorCode::NeedPassword) {
-                    QJsonObject req;
-                    req.insert(QStringLiteral("kind"), QStringLiteral("archive"));
-                    req.insert(QStringLiteral("archive"), QString::fromStdString(archive.string()));
-                    req.insert(QStringLiteral("into_subfolder"), intoSubfolder);
-                    req.insert(QStringLiteral("error"), !password.isEmpty());
-                    emit password_required(QString::fromUtf8(QJsonDocument(req).toJson(QJsonDocument::Compact)));
-                } else if (res.error().code != EErrorCode::Cancelled) {
-                    emit notify(QStringLiteral("error"), res.error().toQString());
-                }
-                emit operation_finished(QStringLiteral("extract"), res.has_value(), QString::fromUtf8(QJsonDocument(out).toJson(QJsonDocument::Compact)));
-            });
-        });
+        CArchiveService::startExtractSafely(archive, targetDir, intoSubfolder, password.toStdString(), static_cast<std::uint64_t>(opId), cancelFlag,
+                                            [this, token, opId, archive, intoSubfolder, password](TResult<std::vector<std::filesystem::path>> res) mutable {
+                                                CGuiDispatcher::post(token, [this, opId, res = std::move(res), archive, intoSubfolder, password]() {
+                                                    endOp(opId);
+                                                    QJsonObject out;
+                                                    if (res.has_value()) {
+                                                        QJsonArray created;
+                                                        for (const auto& p : *res)
+                                                            created.append(QString::fromStdString(p.string()));
+                                                        out.insert(QStringLiteral("created"), created);
+                                                    } else if (res.error().code == EErrorCode::NeedPassword) {
+                                                        QJsonObject req;
+                                                        req.insert(QStringLiteral("kind"), QStringLiteral("archive"));
+                                                        req.insert(QStringLiteral("archive"), QString::fromStdString(archive.string()));
+                                                        req.insert(QStringLiteral("into_subfolder"), intoSubfolder);
+                                                        req.insert(QStringLiteral("error"), !password.isEmpty());
+                                                        emit password_required(QString::fromUtf8(QJsonDocument(req).toJson(QJsonDocument::Compact)));
+                                                    } else if (res.error().code != EErrorCode::Cancelled) {
+                                                        emit notify(QStringLiteral("error"), res.error().toQString());
+                                                    }
+                                                    emit operation_finished(QStringLiteral("extract"), res.has_value(),
+                                                                            QString::fromUtf8(QJsonDocument(out).toJson(QJsonDocument::Compact)));
+                                                });
+                                            });
     }
 
     bool CLoafCore::is_archive_file(const QString& path) const {
@@ -1624,9 +1616,8 @@ namespace loaf {
             return;
         }
         const auto token = mDispatcher.token();
-        runInteractive([this, token, loc = *parsed]() {
-            const auto res = CMtpService::downloadToTemp(loc);
-            CGuiDispatcher::post(token, [this, res]() {
+        CMtpService::startDownloadToTemp(*parsed, [this, token](TResult<std::filesystem::path> res) mutable {
+            CGuiDispatcher::post(token, [this, res = std::move(res)]() {
                 if (res.has_value())
                     emit mtp_preview_ready(QString::fromStdString(res->string()));
                 else
@@ -1686,9 +1677,8 @@ namespace loaf {
             const std::string     pw    = password.toStdString();
             const auto            token = mDispatcher.token();
             emit                  notify(QStringLiteral("info"), QStringLiteral("Connecting to ") + QString::fromStdString(prof.label()));
-            runInteractive([this, token, prof, pw, remember]() {
-                const auto res = CNetworkService::mountProfile(prof, pw.empty() ? std::nullopt : std::optional<std::string_view>(pw), remember);
-                CGuiDispatcher::post(token, [this, prof, pw, res]() {
+            CNetworkService::startMountProfile(prof, pw.empty() ? std::nullopt : std::optional<std::string>(pw), remember, [this, token, prof, pw](SMountResult res) mutable {
+                CGuiDispatcher::post(token, [this, prof, pw, res = std::move(res)]() {
                     if (res.ok) {
                         loadNetworkProfiles();
                         load_places();
@@ -1719,9 +1709,8 @@ namespace loaf {
                 continue;
             const SNetworkProfile prof  = p;
             const auto            token = mDispatcher.token();
-            runInteractive([this, token, prof]() {
-                const auto res = CNetworkService::unmountProfile(prof);
-                CGuiDispatcher::post(token, [this, res]() {
+            CNetworkService::startUnmountProfile(prof, [this, token](TResult<void> res) mutable {
+                CGuiDispatcher::post(token, [this, res = std::move(res)]() {
                     loadNetworkProfiles();
                     load_places();
                     if (!res.has_value())
@@ -1738,41 +1727,42 @@ namespace loaf {
         mSmbDiscoveryScanning = true;
         emit       smb_discovery_scanningChanged();
         const auto token = mDispatcher.token();
-        runInteractive([this, token]() {
-            const auto            discovered = CNetworkService::discoverSmbServers();
-            std::set<std::string> ignored;
-            if (const auto raw = CSettingsStore::get("ignoredSmbServers")) {
-                const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromStdString(*raw));
-                if (doc.isArray()) {
-                    for (const QJsonValue& v : doc.array()) {
-                        if (v.isString())
-                            ignored.insert(CNetworkService::normalizedServer(v.toString().toStdString()));
+        CNetworkService::startDiscoverSmbServers([this, token](std::vector<SDiscoveredServer> discovered) mutable {
+            runInteractive([this, token, discovered = std::move(discovered)]() {
+                std::set<std::string> ignored;
+                if (const auto raw = CSettingsStore::get("ignoredSmbServers")) {
+                    const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromStdString(*raw));
+                    if (doc.isArray()) {
+                        for (const QJsonValue& v : doc.array()) {
+                            if (v.isString())
+                                ignored.insert(CNetworkService::normalizedServer(v.toString().toStdString()));
+                        }
                     }
                 }
-            }
-            QJsonArray arr;
-            for (const auto& srv : discovered) {
-                if (ignored.contains(CNetworkService::normalizedServer(srv.server)))
-                    continue;
-                QJsonObject o;
-                o.insert(QStringLiteral("server"), QString::fromStdString(srv.server));
-                o.insert(QStringLiteral("name"), QString::fromStdString(srv.name));
-                o.insert(QStringLiteral("address"), QString::fromStdString(srv.address));
-                o.insert(QStringLiteral("source"), QString::fromStdString(srv.source));
-                QJsonArray shares;
-                for (const auto& sh : srv.shares)
-                    shares.append(QString::fromStdString(sh));
-                o.insert(QStringLiteral("shares"), shares);
-                arr.append(o);
-            }
-            const QString json = QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact));
-            CGuiDispatcher::post(token, [this, json]() {
-                mSmbDiscoveryScanning = false;
-                emit smb_discovery_scanningChanged();
-                if (mSmbDiscoveredJson != json) {
-                    mSmbDiscoveredJson = json;
-                    emit smb_discovered_jsonChanged();
+                QJsonArray arr;
+                for (const auto& srv : discovered) {
+                    if (ignored.contains(CNetworkService::normalizedServer(srv.server)))
+                        continue;
+                    QJsonObject o;
+                    o.insert(QStringLiteral("server"), QString::fromStdString(srv.server));
+                    o.insert(QStringLiteral("name"), QString::fromStdString(srv.name));
+                    o.insert(QStringLiteral("address"), QString::fromStdString(srv.address));
+                    o.insert(QStringLiteral("source"), QString::fromStdString(srv.source));
+                    QJsonArray shares;
+                    for (const auto& sh : srv.shares)
+                        shares.append(QString::fromStdString(sh));
+                    o.insert(QStringLiteral("shares"), shares);
+                    arr.append(o);
                 }
+                const QString json = QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact));
+                CGuiDispatcher::post(token, [this, json]() {
+                    mSmbDiscoveryScanning = false;
+                    emit smb_discovery_scanningChanged();
+                    if (mSmbDiscoveredJson != json) {
+                        mSmbDiscoveredJson = json;
+                        emit smb_discovered_jsonChanged();
+                    }
+                });
             });
         });
     }

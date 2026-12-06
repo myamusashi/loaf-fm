@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -65,6 +66,9 @@ namespace loaf {
         [[nodiscard]] static std::vector<SMtpDevice>          listDevices();
         [[nodiscard]] static TResult<std::vector<SFileEntry>> listLocation(const SMtpLocation& location);
         [[nodiscard]] static TResult<std::filesystem::path>   downloadToTemp(const SMtpLocation& location);
+
+        static void                                           startListLocation(SMtpLocation location, std::move_only_function<void(TResult<std::vector<SFileEntry>>)> onFinished);
+        static void                                           startDownloadToTemp(SMtpLocation location, std::move_only_function<void(TResult<std::filesystem::path>)> onFinished);
     };
 
 } // namespace loaf

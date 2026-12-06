@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -103,6 +104,10 @@ namespace loaf {
         [[nodiscard]] static std::vector<SDiscoveredServer>       discoverSmbServers();
         [[nodiscard]] static SMountResult                         mountProfile(const SNetworkProfile& profile, std::optional<std::string_view> password, bool remember);
         [[nodiscard]] static TResult<void>                        unmountProfile(const SNetworkProfile& profile);
+
+        static void                                               startDiscoverSmbServers(std::move_only_function<void(std::vector<SDiscoveredServer>)> onFinished);
+        static void startMountProfile(SNetworkProfile profile, std::optional<std::string> password, bool remember, std::move_only_function<void(SMountResult)> onFinished);
+        static void startUnmountProfile(SNetworkProfile profile, std::move_only_function<void(TResult<void>)> onFinished);
     };
 
 } // namespace loaf

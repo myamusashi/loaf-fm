@@ -3,11 +3,13 @@
 #include "../core/message.hpp"
 #include "../core/util.hpp"
 
+#include "qcoreapplication.h"
 #include "qdbusargument.h"
 #include "qdbusconnection.h"
 #include "qdbusextratypes.h"
 #include "qdbusmessage.h"
 #include "qdbusmetatype.h"
+#include "qdbuspendingcall.h"
 #include "qdbusunixfiledescriptor.h"
 #include "qjsonarray.h"
 #include "qjsondocument.h"
@@ -598,6 +600,325 @@ namespace loaf {
             return std::unexpected(SError::io(reply.errorMessage().isEmpty() ? "MTP download failed" : reply.errorMessage().toStdString()));
         }
         return dest;
+    }
+
+    namespace {
+
+        void asyncDbusCall(const QDBusMessage& msg, int timeoutMs, std::move_only_function<void(const QDBusMessage&)> onReply) {
+            QDBusConnection bus = QDBusConnection::sessionBus();
+            if (!bus.isConnected()) {
+                if (onReply)
+                    onReply(QDBusMessage::createError(QStringLiteral("org.freedesktop.DBus.Error.Disconnected"), QStringLiteral("Session D-Bus unavailable for MTP")));
+                return;
+            }
+            const QDBusPendingCall pending = bus.asyncCall(msg, timeoutMs);
+            auto*                  watcher = new QDBusPendingCallWatcher(pending, QCoreApplication::instance());
+            QObject::connect(watcher, &QDBusPendingCallWatcher::finished, watcher, [onReply = std::move(onReply)](QDBusPendingCallWatcher* self) mutable {
+                const QDBusMessage reply = self->reply();
+                self->deleteLater();
+                if (onReply)
+                    onReply(reply);
+            });
+        }
+
+        void asyncDbusProperty(const QString& service, const QString& path, const QString& iface, const QString& prop, std::move_only_function<void(QVariant)> onValue) {
+            QDBusMessage msg = QDBusMessage::createMethodCall(service, path, QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Get"));
+            msg << iface << prop;
+            asyncDbusCall(msg, 2000, [onValue = std::move(onValue)](const QDBusMessage& reply) mutable {
+                if (!onValue)
+                    return;
+                if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty()) {
+                    onValue({});
+                    return;
+                }
+                onValue(reply.arguments().constFirst().value<QDBusVariant>().variant());
+            });
+        }
+
+        void asyncFindKmtpService(std::size_t idx, std::move_only_function<void(std::optional<SKmtpServiceInfo>, std::vector<QString>)> onFound) {
+            static const std::array<SKmtpServiceInfo, 2> kCandidates = {{
+                {QStringLiteral("org.kde.kiod6"), QStringLiteral("/modules/kmtpd")},
+                {QStringLiteral("org.kde.kiod5"), QStringLiteral("/modules/kmtpd")},
+            }};
+            if (idx >= kCandidates.size()) {
+                if (onFound)
+                    onFound(std::nullopt, {});
+                return;
+            }
+            const SKmtpServiceInfo cand = kCandidates[idx];
+            QDBusMessage           msg  = QDBusMessage::createMethodCall(cand.service, cand.daemonPath, QStringLiteral("org.kde.kmtp.Daemon"), QStringLiteral("listDevices"));
+            asyncDbusCall(msg, 1500, [cand, idx, onFound = std::move(onFound)](const QDBusMessage& reply) mutable {
+                if (reply.type() == QDBusMessage::ReplyMessage) {
+                    if (onFound)
+                        onFound(cand, extractObjectPaths(reply));
+                    return;
+                }
+                asyncFindKmtpService(idx + 1, std::move(onFound));
+            });
+        }
+
+        void asyncMatchDeviceUdi(const SKmtpServiceInfo& svc, std::vector<QString> devPaths, std::size_t idx, std::string targetUdi,
+                                 std::move_only_function<void(std::optional<QString>)> onFound) {
+            if (idx >= devPaths.size()) {
+                if (onFound)
+                    onFound(std::nullopt);
+                return;
+            }
+            const QString devPath = devPaths[idx];
+            asyncDbusProperty(svc.service, devPath, QStringLiteral("org.kde.kmtp.Device"), QStringLiteral("udi"),
+                              [svc, devPaths = std::move(devPaths), idx, targetUdi = std::move(targetUdi), devPath, onFound = std::move(onFound)](QVariant val) mutable {
+                                  if (val.toString().toStdString() == targetUdi) {
+                                      if (onFound)
+                                          onFound(devPath);
+                                      return;
+                                  }
+                                  asyncMatchDeviceUdi(svc, std::move(devPaths), idx + 1, std::move(targetUdi), std::move(onFound));
+                              });
+        }
+
+        void asyncMatchStorageDesc(const SKmtpServiceInfo& svc, std::vector<QString> stPaths, std::size_t idx, std::string storageName,
+                                   std::move_only_function<void(std::optional<QString>)> onFound) {
+            if (idx >= stPaths.size()) {
+                if (onFound)
+                    onFound(std::nullopt);
+                return;
+            }
+            const QString stPath = stPaths[idx];
+            asyncDbusProperty(svc.service, stPath, QStringLiteral("org.kde.kmtp.Storage"), QStringLiteral("description"),
+                              [svc, stPaths = std::move(stPaths), idx, storageName = std::move(storageName), stPath, onFound = std::move(onFound)](QVariant val) mutable {
+                                  if (val.toString().toStdString() == storageName) {
+                                      if (onFound)
+                                          onFound(stPath);
+                                      return;
+                                  }
+                                  asyncMatchStorageDesc(svc, std::move(stPaths), idx + 1, std::move(storageName), std::move(onFound));
+                              });
+        }
+
+        struct SAsyncRootStorageState {
+            SKmtpServiceInfo                                                svc;
+            SMtpLocation                                                    location;
+            std::vector<QString>                                            stPaths;
+            std::size_t                                                     idx = 0;
+            std::vector<SFileEntry>                                         out;
+            std::move_only_function<void(TResult<std::vector<SFileEntry>>)> onFinished;
+        };
+
+        void collectNextRootStorage(std::shared_ptr<SAsyncRootStorageState> state) {
+            if (!state)
+                return;
+            if (state->idx >= state->stPaths.size()) {
+                if (state->onFinished)
+                    state->onFinished(std::move(state->out));
+                return;
+            }
+            const QString stPath = state->stPaths[state->idx++];
+            asyncDbusProperty(state->svc.service, stPath, QStringLiteral("org.kde.kmtp.Storage"), QStringLiteral("description"), [state, stPath](QVariant descVal) mutable {
+                const std::string desc = descVal.toString().toStdString();
+                if (desc.empty()) {
+                    collectNextRootStorage(std::move(state));
+                    return;
+                }
+                const auto childLoc = state->location.child(desc);
+                if (!childLoc) {
+                    collectNextRootStorage(std::move(state));
+                    return;
+                }
+                asyncDbusProperty(state->svc.service, stPath, QStringLiteral("org.kde.kmtp.Storage"), QStringLiteral("maxCapacity"),
+                                  [state, desc, childUrl = childLoc->url()](QVariant capVal) mutable {
+                                      state->out.push_back(SFileEntry{
+                                          .name        = desc,
+                                          .nameLower   = toLowerCopy(desc),
+                                          .path        = childUrl,
+                                          .isDir       = true,
+                                          .isSymlink   = false,
+                                          .isHidden    = false,
+                                          .size        = capVal.toULongLong(),
+                                          .modified    = 0,
+                                          .icon        = "hard-drive",
+                                          .systemIcon  = "drive-harddisk",
+                                          .category    = "folder",
+                                          .thumbable   = false,
+                                          .detail      = "MTP Storage",
+                                          .displayName = desc,
+                                      });
+                                      collectNextRootStorage(std::move(state));
+                                  });
+            });
+        }
+
+    } // namespace
+
+    void CMtpService::startListLocation(SMtpLocation location, std::move_only_function<void(TResult<std::vector<SFileEntry>>)> onFinished) {
+        if (!QDBusConnection::sessionBus().isConnected()) {
+            if (onFinished)
+                onFinished(std::unexpected(SError::io("Session D-Bus unavailable for MTP")));
+            return;
+        }
+        asyncFindKmtpService(0, [location = std::move(location), onFinished = std::move(onFinished)](std::optional<SKmtpServiceInfo> svc, std::vector<QString> devPaths) mutable {
+            if (!svc) {
+                if (onFinished)
+                    onFinished(std::unexpected(SError::notFound("KDE MTP daemon (kmtpd) is not running")));
+                return;
+            }
+            asyncMatchDeviceUdi(
+                *svc, std::move(devPaths), 0, location.udi,
+                [svc = *svc, location = std::move(location), onFinished = std::move(onFinished)](std::optional<QString> devPath) mutable {
+                    if (!devPath) {
+                        if (onFinished)
+                            onFinished(std::unexpected(SError::notFound("MTP device is no longer connected")));
+                        return;
+                    }
+                    QDBusMessage stMsg = QDBusMessage::createMethodCall(svc.service, *devPath, QStringLiteral("org.kde.kmtp.Device"), QStringLiteral("listStorages"));
+                    asyncDbusCall(stMsg, 3000, [svc, location = std::move(location), onFinished = std::move(onFinished)](const QDBusMessage& stReply) mutable {
+                        std::vector<QString> stPaths = extractObjectPaths(stReply);
+                        if (location.isRoot()) {
+                            auto state        = std::make_shared<SAsyncRootStorageState>();
+                            state->svc        = svc;
+                            state->location   = std::move(location);
+                            state->stPaths    = std::move(stPaths);
+                            state->onFinished = std::move(onFinished);
+                            collectNextRootStorage(std::move(state));
+                            return;
+                        }
+                        asyncMatchStorageDesc(
+                            svc, std::move(stPaths), 0, *location.storage,
+                            [svc, location = std::move(location), onFinished = std::move(onFinished)](std::optional<QString> stPath) mutable {
+                                if (!stPath) {
+                                    if (onFinished)
+                                        onFinished(std::unexpected(SError::notFound("MTP storage not found")));
+                                    return;
+                                }
+                                QDBusMessage listMsg =
+                                    QDBusMessage::createMethodCall(svc.service, *stPath, QStringLiteral("org.kde.kmtp.Storage"), QStringLiteral("listFilesAndFolders"));
+                                listMsg << QString::fromStdString(storageRelativePath(location));
+                                asyncDbusCall(listMsg, 10000, [location = std::move(location), onFinished = std::move(onFinished)](const QDBusMessage& reply) mutable {
+                                    if (!onFinished)
+                                        return;
+                                    if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty()) {
+                                        onFinished(
+                                            std::unexpected(SError::io(reply.errorMessage().isEmpty() ? "Failed to list MTP directory" : reply.errorMessage().toStdString())));
+                                        return;
+                                    }
+                                    std::vector<SFileEntry> out;
+                                    const QVariant          first = reply.arguments().constFirst();
+                                    if (first.canConvert<QDBusArgument>()) {
+                                        const QDBusArgument arg = first.value<QDBusArgument>();
+                                        arg.beginArray();
+                                        while (!arg.atEnd()) {
+                                            quint32 itemId    = 0;
+                                            quint32 parentId  = 0;
+                                            quint32 storageId = 0;
+                                            QString filename;
+                                            quint64 filesize = 0;
+                                            qint64  modDate  = 0;
+                                            QString filetype;
+                                            arg.beginStructure();
+                                            arg >> itemId >> parentId >> storageId >> filename >> filesize >> modDate >> filetype;
+                                            arg.endStructure();
+                                            const std::string name = filename.toStdString();
+                                            if (!isValidComponent(name))
+                                                continue;
+                                            const auto childLoc = location.child(name);
+                                            if (!childLoc)
+                                                continue;
+                                            const bool isDir      = (filetype == QLatin1StringView("inode/directory"));
+                                            const auto classified = CDirectoryScanner::classify(name, isDir);
+                                            out.push_back(SFileEntry{
+                                                .name        = name,
+                                                .nameLower   = toLowerCopy(name),
+                                                .path        = childLoc->url(),
+                                                .isDir       = isDir,
+                                                .isSymlink   = false,
+                                                .isHidden    = name.starts_with('.'),
+                                                .size        = filesize,
+                                                .modified    = modDate,
+                                                .icon        = classified.icon,
+                                                .systemIcon  = classified.systemIcon,
+                                                .category    = classified.category,
+                                                .thumbable   = false,
+                                                .detail      = "MTP",
+                                                .displayName = name,
+                                            });
+                                        }
+                                        arg.endArray();
+                                    }
+                                    onFinished(std::move(out));
+                                });
+                            });
+                    });
+                });
+        });
+    }
+
+    void CMtpService::startDownloadToTemp(SMtpLocation location, std::move_only_function<void(TResult<std::filesystem::path>)> onFinished) {
+        if (!location.storage || location.dirs.empty()) {
+            if (onFinished)
+                onFinished(std::unexpected(SError::invalidArgument("Not an MTP file path")));
+            return;
+        }
+        if (!QDBusConnection::sessionBus().isConnected()) {
+            if (onFinished)
+                onFinished(std::unexpected(SError::io("Session D-Bus unavailable for MTP")));
+            return;
+        }
+        asyncFindKmtpService(0, [location = std::move(location), onFinished = std::move(onFinished)](std::optional<SKmtpServiceInfo> svc, std::vector<QString> devPaths) mutable {
+            if (!svc) {
+                if (onFinished)
+                    onFinished(std::unexpected(SError::notFound("KDE MTP daemon (kmtpd) is not running")));
+                return;
+            }
+            asyncMatchDeviceUdi(
+                *svc, std::move(devPaths), 0, location.udi,
+                [svc = *svc, location = std::move(location), onFinished = std::move(onFinished)](std::optional<QString> devPath) mutable {
+                    if (!devPath) {
+                        if (onFinished)
+                            onFinished(std::unexpected(SError::notFound("MTP device disconnected")));
+                        return;
+                    }
+                    QDBusMessage stMsg = QDBusMessage::createMethodCall(svc.service, *devPath, QStringLiteral("org.kde.kmtp.Device"), QStringLiteral("listStorages"));
+                    asyncDbusCall(stMsg, 2000, [svc, location = std::move(location), onFinished = std::move(onFinished)](const QDBusMessage& stReply) mutable {
+                        asyncMatchStorageDesc(
+                            svc, extractObjectPaths(stReply), 0, *location.storage,
+                            [svc, location = std::move(location), onFinished = std::move(onFinished)](std::optional<QString> stPath) mutable {
+                                if (!stPath) {
+                                    if (onFinished)
+                                        onFinished(std::unexpected(SError::notFound("MTP storage not found")));
+                                    return;
+                                }
+                                const auto      cacheDir = cacheHome() / "loaf" / "mtp-preview";
+                                std::error_code ec;
+                                std::filesystem::create_directories(cacheDir, ec);
+                                const std::string safeName = sanitizeFilename(location.dirs.back());
+                                const auto        dest     = cacheDir / findUniqueLocalName(cacheDir, safeName);
+
+                                const int         rawFd = ::open(dest.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+                                if (rawFd < 0) {
+                                    if (onFinished)
+                                        onFinished(std::unexpected(SError::io("Could not create temporary MTP preview file")));
+                                    return;
+                                }
+                                auto                    scopedFd = std::make_shared<CScopedFd>(rawFd);
+                                QDBusUnixFileDescriptor dbusFd(scopedFd->get());
+                                QDBusMessage            msg =
+                                    QDBusMessage::createMethodCall(svc.service, *stPath, QStringLiteral("org.kde.kmtp.Storage"), QStringLiteral("getFileToFileDescriptor"));
+                                msg << QVariant::fromValue(dbusFd) << QString::fromStdString(storageRelativePath(location));
+                                asyncDbusCall(msg, 30000, [dest, scopedFd = std::move(scopedFd), onFinished = std::move(onFinished)](const QDBusMessage& reply) mutable {
+                                    scopedFd.reset();
+                                    if (!onFinished)
+                                        return;
+                                    if (reply.type() != QDBusMessage::ReplyMessage) {
+                                        std::error_code rmEc;
+                                        std::filesystem::remove(dest, rmEc);
+                                        onFinished(std::unexpected(SError::io(reply.errorMessage().isEmpty() ? "MTP download failed" : reply.errorMessage().toStdString())));
+                                        return;
+                                    }
+                                    onFinished(dest);
+                                });
+                            });
+                    });
+                });
+        });
     }
 
 } // namespace loaf
