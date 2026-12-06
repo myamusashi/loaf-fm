@@ -13,9 +13,9 @@
 #include "qset.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdint>
-#include <cstring>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -51,15 +51,30 @@ namespace loaf {
     }
 
     QByteArray CThumbnailDiskCache::glibFileUri(const QByteArray& rawPath) {
-        static constexpr const char* kSafe = "-_.!~*'()/&=:@+$,";
-        QByteArray                   out("file://");
+        static constexpr auto kSafeTable = []() consteval {
+            std::array<bool, 256> table{};
+            for (int c = 'A'; c <= 'Z'; ++c)
+                table[static_cast<std::size_t>(c)] = true;
+            for (int c = 'a'; c <= 'z'; ++c)
+                table[static_cast<std::size_t>(c)] = true;
+            for (int c = '0'; c <= '9'; ++c)
+                table[static_cast<std::size_t>(c)] = true;
+            for (const char ch : std::string_view("-_.!~*'()/&=:@+$,"))
+                table[static_cast<unsigned char>(ch)] = true;
+            return table;
+        }();
+        static constexpr char kHexUpper[16] = {'0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'A', 'B', 'C', 'D', 'E', 'F'};
+
+        QByteArray            out;
+        out.reserve(7 + rawPath.size() + 16);
+        out.append("file://", 7);
         for (const char raw : rawPath) {
             const auto c = static_cast<unsigned char>(raw);
-            if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || (c != 0 && std::strchr(kSafe, c) != nullptr)) {
+            if (kSafeTable[c]) {
                 out.append(static_cast<char>(c));
             } else {
-                out.append('%');
-                out.append(QByteArray::number(c, 16).toUpper().rightJustified(2, '0'));
+                const char esc[3] = {'%', kHexUpper[c >> 4U], kHexUpper[c & 0x0FU]};
+                out.append(esc, 3);
             }
         }
         return out;
