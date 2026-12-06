@@ -14,6 +14,7 @@
 #include "../graphics/qr_encoder.hpp"
 #include "../network/mtp_service.hpp"
 #include "../network/share_service.hpp"
+#include "../network/smb_discovery.hpp"
 #include "core_helpers.hpp"
 #include "message.hpp"
 #include "settings_store.hpp"
@@ -1735,7 +1736,7 @@ namespace loaf {
         mSmbDiscoveryScanning = true;
         emit       smb_discovery_scanningChanged();
         const auto token = mDispatcher.token();
-        CNetworkService::startDiscoverSmbServers([this, token](std::vector<SDiscoveredServer> discovered) mutable {
+        CSmbDiscovery::startDiscoverSmbServers([this, token](std::vector<SDiscoveredServer> discovered) mutable {
             runInteractive([this, token, discovered = std::move(discovered)]() {
                 std::set<std::string> ignored;
                 if (const auto raw = CSettingsStore::get("ignoredSmbServers")) {

@@ -254,6 +254,8 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/desktop/portal_service.cpp
     cpp/src/network/network_service.hpp
     cpp/src/network/network_service.cpp
+    cpp/src/network/smb_discovery.hpp
+    cpp/src/network/smb_discovery.cpp
     cpp/src/network/mtp_service.hpp
     cpp/src/network/mtp_service.cpp
     cpp/src/network/share_service.hpp
