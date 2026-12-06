@@ -125,8 +125,7 @@ namespace loaf {
         mVisibleRows.clear();
         mVisibleRows.shrink_to_fit();
         decltype(mEntryMeta){}.swap(mEntryMeta);
-        mSelectedPaths.clear();
-        mBandBasePaths.clear();
+        mSelection.resetAll();
         releaseRowsIfLarge(prevCount);
     }
 
@@ -161,7 +160,7 @@ namespace loaf {
             case DateGroupRole: return QString::fromStdString(CFileSorter::dateGroupLabel(e.modified, mDateCtx));
             case GroupLabelRole: return QString::fromStdString(CFileSorter::groupLabel(e, mSortSpec.groupBy, mDateCtx));
             case CustomIconRole: return e.customIconSpec.empty() ? QString{} : QString::fromStdString(e.customIconSpec);
-            case SelectedRole: return mSelectedPaths.contains(e.path);
+            case SelectedRole: return mSelection.contains(e.path);
             default: return {};
         }
     }
@@ -654,12 +653,8 @@ namespace loaf {
             ++mMetaRevision;
             emit meta_revisionChanged();
         }
-        mBandBasePaths.clear();
-        if (!mSelectedPaths.empty()) {
-            mSelectedPaths.clear();
-            ++mSelectionRevision;
+        if (mSelection.clearWithBand())
             emit selection_changed();
-        }
         mGroupedRowsModel->clear();
         if (!mVisibleRows.empty()) {
             beginResetModel();
@@ -674,199 +669,97 @@ namespace loaf {
     }
 
     bool CFilePaneModel::is_selected(const QString& path) const {
-        if (mSelectedPaths.empty() || path.isEmpty())
-            return false;
-        return mSelectedPaths.contains(path.toStdString());
+        return mSelection.isSelected(path);
     }
 
     QStringList CFilePaneModel::selected_paths() const {
-        QStringList out;
-        out.reserve(static_cast<qsizetype>(mSelectedPaths.size()));
-        std::unordered_set<std::string_view> added;
-        added.reserve(mSelectedPaths.size());
-        for (const auto& entry : mVisibleRows) {
-            if (mSelectedPaths.contains(entry->path)) {
-                out.append(QString::fromStdString(entry->path));
-                added.insert(entry->path);
-            }
-        }
-        if (added.size() < mSelectedPaths.size()) {
-            for (const std::string& p : mSelectedPaths) {
-                if (!added.contains(p))
-                    out.append(QString::fromStdString(p));
-            }
-        }
-        return out;
+        return mSelection.selectedPaths(mVisibleRows);
     }
 
     QVariantList CFilePaneModel::selected_items() const {
         QVariantList out;
-        if (mSelectedPaths.empty())
+        if (mSelection.empty())
             return out;
-        out.reserve(static_cast<qsizetype>(mSelectedPaths.size()));
+        out.reserve(static_cast<qsizetype>(mSelection.count()));
         for (std::size_t i = 0; i < mVisibleRows.size(); ++i) {
             const SFileEntry& e = *mVisibleRows[i];
-            if (mSelectedPaths.contains(e.path))
+            if (mSelection.contains(e.path))
                 out.append(CEntrySerializer::entryToVariant(static_cast<int>(i), e, mDateCtx, mSortSpec.groupBy, mStarredPaths.contains(e.path)));
         }
         return out;
     }
 
     void CFilePaneModel::clear_selection() {
-        if (mSelectedPaths.empty())
-            return;
-        mSelectedPaths.clear();
-        notifySelectionChanged();
+        if (mSelection.clear())
+            notifySelectionChanged();
     }
 
     void CFilePaneModel::select_single(const QString& path) {
-        const std::string p = path.toStdString();
-        if (mSelectedPaths.size() == 1 && mSelectedPaths.contains(p))
-            return;
-        mSelectedPaths.clear();
-        if (!p.empty())
-            mSelectedPaths.insert(p);
-        notifySelectionChanged();
+        if (mSelection.selectSingle(path))
+            notifySelectionChanged();
     }
 
     void CFilePaneModel::toggle_selection(const QString& path) {
-        const std::string p = path.toStdString();
-        if (p.empty())
-            return;
-        if (const auto it = mSelectedPaths.find(p); it != mSelectedPaths.end())
-            mSelectedPaths.erase(it);
-        else
-            mSelectedPaths.insert(p);
-        notifySelectionChanged();
+        if (mSelection.toggle(path))
+            notifySelectionChanged();
     }
 
     void CFilePaneModel::select_paths(const QStringList& paths) {
-        mSelectedPaths.clear();
-        mSelectedPaths.reserve(static_cast<std::size_t>(paths.size()));
-        for (const QString& p : paths) {
-            if (!p.isEmpty())
-                mSelectedPaths.insert(p.toStdString());
-        }
+        mSelection.selectPaths(paths);
         notifySelectionChanged();
     }
 
     void CFilePaneModel::select_all() {
-        mSelectedPaths.clear();
-        mSelectedPaths.reserve(mVisibleRows.size());
-        for (const auto& e : mVisibleRows)
-            mSelectedPaths.insert(e->path);
+        mSelection.selectAll(mVisibleRows);
         notifySelectionChanged();
     }
 
     void CFilePaneModel::invert_selection() {
-        std::unordered_set<std::string> next;
-        next.reserve(mVisibleRows.size());
-        for (const auto& e : mVisibleRows) {
-            if (!mSelectedPaths.contains(e->path))
-                next.insert(e->path);
-        }
-        mSelectedPaths = std::move(next);
+        mSelection.invert(mVisibleRows);
         notifySelectionChanged();
     }
 
     void CFilePaneModel::select_pattern(const QString& pattern) {
-        const std::string patLower = CFileFilter::lowerFilter(pattern.toStdString());
-        mSelectedPaths.clear();
-        for (const auto& e : mVisibleRows) {
-            if (CFileFilter::fnmatchGlob(patLower, e->nameLower))
-                mSelectedPaths.insert(e->path);
-        }
+        mSelection.selectPattern(pattern, mVisibleRows);
         notifySelectionChanged();
     }
 
     void CFilePaneModel::select_range(int a, int b) {
-        mSelectedPaths.clear();
-        if (!mVisibleRows.empty()) {
-            const int lo = std::max(0, std::min(a, b));
-            const int hi = std::min(static_cast<int>(mVisibleRows.size()) - 1, std::max(a, b));
-            mSelectedPaths.reserve(static_cast<std::size_t>(std::max(0, hi - lo + 1)));
-            for (int i = lo; i <= hi; ++i)
-                mSelectedPaths.insert(mVisibleRows[static_cast<std::size_t>(i)]->path);
-        }
+        mSelection.selectRange(a, b, mVisibleRows);
         notifySelectionChanged();
     }
 
     void CFilePaneModel::select_grid_rect(int fromRow, int toRow, int cols, bool grouped) {
-        mSelectedPaths.clear();
-        if (mVisibleRows.empty()) {
-            notifySelectionChanged();
-            return;
-        }
-        const int safeCols = std::max(1, cols);
-        if (grouped) {
-            const QList<int> rows = mGroupedRowsModel->rectFiles(fromRow, toRow, safeCols);
-            mSelectedPaths.reserve(static_cast<std::size_t>(rows.size()));
-            for (const int idx : rows) {
-                if (idx >= 0 && static_cast<std::size_t>(idx) < mVisibleRows.size())
-                    mSelectedPaths.insert(mVisibleRows[static_cast<std::size_t>(idx)]->path);
-            }
-        } else {
-            const int r1 = fromRow / safeCols;
-            const int r2 = toRow / safeCols;
-            const int c1 = fromRow % safeCols;
-            const int c2 = toRow % safeCols;
-            for (int r = std::min(r1, r2); r <= std::max(r1, r2); ++r) {
-                for (int c = std::min(c1, c2); c <= std::max(c1, c2); ++c) {
-                    const int idx = r * safeCols + c;
-                    if (idx >= 0 && static_cast<std::size_t>(idx) < mVisibleRows.size())
-                        mSelectedPaths.insert(mVisibleRows[static_cast<std::size_t>(idx)]->path);
-                }
-            }
-        }
+        mSelection.selectGridRect(fromRow, toRow, cols, grouped, mVisibleRows, mGroupedRowsModel);
         notifySelectionChanged();
     }
 
     void CFilePaneModel::trim_selection() {
-        if (mSelectedPaths.empty())
-            return;
-        std::unordered_set<std::string> present;
-        present.reserve(mVisibleRows.size());
-        for (const auto& e : mVisibleRows)
-            present.insert(e->path);
-        const std::size_t before = mSelectedPaths.size();
-        std::erase_if(mSelectedPaths, [&](const std::string& p) { return !present.contains(p); });
-        if (mSelectedPaths.size() != before)
+        if (mSelection.trim(mVisibleRows))
             notifySelectionChanged();
     }
 
     void CFilePaneModel::begin_band_selection(bool additive) {
-        if (additive)
-            mBandBasePaths = mSelectedPaths;
-        else
-            mBandBasePaths.clear();
+        mSelection.beginBand(additive);
     }
 
     void CFilePaneModel::update_band_rows(const QList<int>& hitRows) {
-        std::unordered_set<std::string> next = mBandBasePaths;
-        next.reserve(next.size() + static_cast<std::size_t>(hitRows.size()));
-        for (const int row : hitRows) {
-            if (row >= 0 && static_cast<std::size_t>(row) < mVisibleRows.size())
-                next.insert(mVisibleRows[static_cast<std::size_t>(row)]->path);
-        }
-        if (next == mSelectedPaths)
-            return;
-        mSelectedPaths = std::move(next);
-        notifySelectionChanged();
+        if (mSelection.updateBandRows(hitRows, mVisibleRows))
+            notifySelectionChanged();
     }
 
     void CFilePaneModel::end_band_selection() {
-        mBandBasePaths.clear();
+        mSelection.endBand();
     }
 
     void CFilePaneModel::notifySelectionChanged() {
-        ++mSelectionRevision;
         emit selection_changed();
         updateSelectionSize();
     }
 
     void CFilePaneModel::updateSelectionSize() {
         mSelSizeLane.cancel();
-        if (mSelectedPaths.empty()) {
+        if (mSelection.empty()) {
             if (!mSelectionSizeText.isEmpty() || !mSelectionSizeState.isEmpty()) {
                 mSelectionSizeText.clear();
                 mSelectionSizeState.clear();
@@ -878,22 +771,9 @@ namespace loaf {
 
         // Shallow in-memory regular-file sum: never recursively walk selected folders on click.
         // Full recursive folder sizes remain available on-demand in Properties (start_dir_size).
-        std::uint64_t totalBytes   = 0;
-        bool          hasDirectory = false;
-        bool          hasRegular   = false;
-        for (const auto& entry : mVisibleRows) {
-            if (!mSelectedPaths.contains(entry->path))
-                continue;
-            if (entry->isDir) {
-                hasDirectory = true;
-            } else if (!entry->isSymlink) {
-                totalBytes += entry->size;
-                hasRegular = true;
-            }
-        }
-
-        const QString nextText  = (!hasDirectory && hasRegular) ? QString::fromStdString(formatSize(totalBytes)) : QString{};
-        const QString nextState = QStringLiteral("ready");
+        const SShallowSizeSummary summary   = mSelection.computeShallowSize(mVisibleRows);
+        const QString             nextText  = (!summary.hasDirectory && summary.hasRegular) ? QString::fromStdString(formatSize(summary.totalBytes)) : QString{};
+        const QString             nextState = QStringLiteral("ready");
         if (mSelectionSizeText != nextText || mSelectionSizeState != nextState) {
             mSelectionSizeText  = nextText;
             mSelectionSizeState = nextState;
@@ -1260,7 +1140,7 @@ namespace loaf {
                 rebuildVisibleRows(resetModel, stillMatchesSort);
                 releaseRowsIfLarge(prevCount);
                 startMetadataExtraction();
-                if (!mSelectedPaths.empty())
+                if (!mSelection.empty())
                     updateSelectionSize();
                 emit loaded();
             });
