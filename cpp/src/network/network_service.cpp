@@ -3,6 +3,7 @@
 #include "../core/async_process.hpp"
 #include "../core/mount_uri_util.hpp"
 #include "../core/util.hpp"
+#include "network_keyring.hpp"
 
 #include <unistd.h>
 
@@ -221,31 +222,6 @@ namespace loaf {
         return std::format("{}://{}{}/{}", scheme, userinfo, hostPortStr, encodedPath);
     }
 
-    std::vector<std::string> CNetworkService::keyringAttributes(const SNetworkProfile& profile) {
-        const auto [host, hostPort]             = splitServer(profile.server);
-        const std::optional<std::uint16_t> port = profile.port ? profile.port : hostPort;
-        std::vector<std::string>           args{
-            "xdg:schema", std::string(kGvfsSchema), "server", std::string(host), "protocol", profile.protocol == ENetworkProtocol::Smb ? "smb" : "http",
-        };
-        const std::string username = trimCopy(profile.username);
-        if (!username.empty()) {
-            args.emplace_back("user");
-            args.push_back(username);
-        }
-        if (profile.protocol == ENetworkProtocol::Smb) {
-            const std::string domain = trimCopy(profile.domain);
-            if (!domain.empty()) {
-                args.emplace_back("domain");
-                args.push_back(domain);
-            }
-        }
-        if (port) {
-            args.emplace_back("port");
-            args.push_back(std::to_string(*port));
-        }
-        return args;
-    }
-
     std::optional<SSmbMountEntry> CNetworkService::parseSmbMountEntry(std::string_view name) {
         if (!name.starts_with("smb-share:"))
             return std::nullopt;
@@ -449,46 +425,6 @@ namespace loaf {
         return std::nullopt;
     }
 
-    std::optional<std::string> CNetworkService::lookupKeyringPassword(const SNetworkProfile& profile) {
-        const auto bin = which("secret-tool");
-        if (!bin)
-            return std::nullopt;
-        QStringList args{QStringLiteral("lookup")};
-        for (const auto& a : keyringAttributes(profile))
-            args.append(QString::fromStdString(a));
-        const auto res = runCapture(QString::fromStdString(bin->string()), args, std::nullopt, 4000, true);
-        if (!res.ok)
-            return std::nullopt;
-        std::string pw = res.stdoutText;
-        while (!pw.empty() && (pw.back() == '\n' || pw.back() == '\r'))
-            pw.pop_back();
-        if (pw.empty())
-            return std::nullopt;
-        return pw;
-    }
-
-    bool CNetworkService::storeKeyringPassword(const SNetworkProfile& profile, std::string_view password) {
-        const auto bin = which("secret-tool");
-        if (!bin || password.empty())
-            return false;
-        QStringList args{QStringLiteral("store"), QStringLiteral("--label=Loaf network password (%1)").arg(QString::fromStdString(profile.label()))};
-        for (const auto& a : keyringAttributes(profile))
-            args.append(QString::fromStdString(a));
-        const QByteArray payload(password.data(), static_cast<qsizetype>(password.size()));
-        const auto       res = runCapture(QString::fromStdString(bin->string()), args, QByteArrayView(payload), 4000, true);
-        return res.ok;
-    }
-
-    void CNetworkService::clearKeyringPassword(const SNetworkProfile& profile) {
-        const auto bin = which("secret-tool");
-        if (!bin)
-            return;
-        QStringList args{QStringLiteral("clear")};
-        for (const auto& a : keyringAttributes(profile))
-            args.append(QString::fromStdString(a));
-        (void)runCapture(QString::fromStdString(bin->string()), args, std::nullopt, 4000, true);
-    }
-
     SMountResult CNetworkService::mountProfile(const SNetworkProfile& profile, std::optional<std::string_view> password, bool remember) {
         if (const auto existing = findMountPoint(profile))
             return {true, false, existing->string(), {}};
@@ -501,7 +437,7 @@ namespace loaf {
         bool        hasExplicitPw = password.has_value() && !password->empty();
         if (hasExplicitPw) {
             resolvedPw = std::string(*password);
-        } else if (const auto cached = lookupKeyringPassword(profile)) {
+        } else if (const auto cached = CNetworkKeyring::lookupPassword(profile)) {
             resolvedPw = *cached;
         }
 
@@ -523,7 +459,7 @@ namespace loaf {
         const auto res = runCapture(QString::fromStdString(gio->string()), args, stdinBuf ? std::optional<QByteArrayView>(*stdinBuf) : std::nullopt, 15000, true);
         if (res.ok) {
             if (remember && hasExplicitPw)
-                (void)storeKeyringPassword(profile, resolvedPw);
+                (void)CNetworkKeyring::storePassword(profile, resolvedPw);
             const auto mp = findMountPoint(profile);
             return {true, false, mp ? mp->string() : std::string{}, {}};
         }
@@ -585,18 +521,8 @@ namespace loaf {
                             onFinished(SMountResult{true, false, mp ? mp->string() : std::string{}, {}});
                     };
                     if (remember && hasExplicitPw && !resolvedPw.empty()) {
-                        if (const auto secretBin = which("secret-tool")) {
-                            SAsyncProcessSpec storeSpec;
-                            storeSpec.program = QString::fromStdString(secretBin->string());
-                            storeSpec.args << QStringLiteral("store") << QStringLiteral("--label=Loaf network password (%1)").arg(QString::fromStdString(profile.label()));
-                            for (const auto& a : CNetworkService::keyringAttributes(profile))
-                                storeSpec.args.append(QString::fromStdString(a));
-                            storeSpec.stdinData = QByteArray::fromStdString(resolvedPw);
-                            storeSpec.timeoutMs = 4000;
-                            storeSpec.cLocale   = true;
-                            CAsyncProcess::start(std::move(storeSpec), [completeMount = std::move(completeMount)](SAsyncProcessResult) mutable { completeMount(); });
-                            return;
-                        }
+                        CNetworkKeyring::startStorePassword(profile, resolvedPw, [completeMount = std::move(completeMount)](bool) mutable { completeMount(); });
+                        return;
                     }
                     completeMount();
                     return;
@@ -644,26 +570,9 @@ namespace loaf {
             finishAsyncMount(profile, *password, true, remember, gioProgram, std::move(onFinished));
             return;
         }
-        if (const auto secretBin = which("secret-tool")) {
-            SAsyncProcessSpec spec;
-            spec.program = QString::fromStdString(secretBin->string());
-            spec.args << QStringLiteral("lookup");
-            for (const auto& a : keyringAttributes(profile))
-                spec.args.append(QString::fromStdString(a));
-            spec.timeoutMs = 4000;
-            spec.cLocale   = true;
-            CAsyncProcess::start(std::move(spec), [profile = std::move(profile), remember, gioProgram, onFinished = std::move(onFinished)](SAsyncProcessResult res) mutable {
-                std::string cachedPw;
-                if (res.ok) {
-                    cachedPw = res.stdoutText;
-                    while (!cachedPw.empty() && (cachedPw.back() == '\n' || cachedPw.back() == '\r'))
-                        cachedPw.pop_back();
-                }
-                finishAsyncMount(profile, cachedPw, false, remember, gioProgram, std::move(onFinished));
-            });
-            return;
-        }
-        finishAsyncMount(profile, {}, false, remember, gioProgram, std::move(onFinished));
+        CNetworkKeyring::startLookupPassword(profile, [profile, remember, gioProgram, onFinished = std::move(onFinished)](std::optional<std::string> cachedPw) mutable {
+            finishAsyncMount(profile, cachedPw.value_or(std::string{}), false, remember, gioProgram, std::move(onFinished));
+        });
     }
 
     void CNetworkService::startUnmountProfile(SNetworkProfile profile, std::move_only_function<void(TResult<void>)> onFinished) {

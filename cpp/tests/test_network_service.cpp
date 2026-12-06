@@ -1,4 +1,5 @@
 #include "../src/core/util.hpp"
+#include "../src/network/network_keyring.hpp"
 #include "../src/network/network_service.hpp"
 #include "../src/network/share_service.hpp"
 #include "../src/network/smb_discovery.hpp"
@@ -89,9 +90,9 @@ void CNetworkServiceTest::buildsUris() {
 
 void CNetworkServiceTest::buildsKeyringAttributes() {
     const std::vector<std::string> expected{
-        "xdg:schema", std::string(CNetworkService::kGvfsSchema), "server", "nas.local", "protocol", "smb", "user", "alice", "domain", "WORKGROUP",
+        "xdg:schema", std::string(CNetworkKeyring::kGvfsSchema), "server", "nas.local", "protocol", "smb", "user", "alice", "domain", "WORKGROUP",
     };
-    QCOMPARE(CNetworkService::keyringAttributes(sampleSmbProfile()), expected);
+    QCOMPARE(CNetworkKeyring::keyringAttributes(sampleSmbProfile()), expected);
 }
 
 void CNetworkServiceTest::readsMountEntries() {

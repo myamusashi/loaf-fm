@@ -252,6 +252,8 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/desktop/portal_dbus_codec.cpp
     cpp/src/desktop/portal_service.hpp
     cpp/src/desktop/portal_service.cpp
+    cpp/src/network/network_keyring.hpp
+    cpp/src/network/network_keyring.cpp
     cpp/src/network/network_service.hpp
     cpp/src/network/network_service.cpp
     cpp/src/network/smb_discovery.hpp
