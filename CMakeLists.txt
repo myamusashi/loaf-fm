@@ -198,6 +198,8 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/core/undo_stack.cpp
     cpp/src/core/core_helpers.hpp
     cpp/src/core/core_helpers.cpp
+    cpp/src/core/operation_tracker.hpp
+    cpp/src/core/operation_tracker.cpp
     cpp/src/core/loaf_core.hpp
     cpp/src/core/loaf_core.cpp
     cpp/src/fs/file_entry.hpp

@@ -1,10 +1,13 @@
 #include "../src/core/admin_snapshot.hpp"
 #include "../src/core/core_helpers.hpp"
+#include "../src/core/operation_tracker.hpp"
 #include "../src/core/undo_stack.hpp"
 #include "../src/core/util.hpp"
 
+#include "qjsonarray.h"
 #include "qjsondocument.h"
 #include "qjsonobject.h"
+#include "qsignalspy.h"
 #include "qtemporarydir.h"
 #include "qtest.h"
 
@@ -29,6 +32,7 @@ namespace loaf {
         void pkexecExitCodesAreClassified();
         void undoRedoRenameAndCopyCycle();
         void undoRedoEmptyStackCopyTrashCyclicAndPartialFailure();
+        void operationTrackerPublishesProgressBusyAndCancellation();
     };
 
     void CLoafCoreTest::fileOperationsAcceptOnlyLocalPaths() {
@@ -243,6 +247,36 @@ namespace loaf {
         QVERIFY(stack.canRedo());
 
         ::unsetenv("XDG_DATA_HOME");
+    }
+
+    void CLoafCoreTest::operationTrackerPublishesProgressBusyAndCancellation() {
+        COperationTracker tracker;
+        QSignalSpy        opsSpy(&tracker, &COperationTracker::operationsJsonChanged);
+        QSignalSpy        busySpy(&tracker, &COperationTracker::busyChanged);
+
+        QVERIFY(!tracker.busy());
+        QCOMPARE(tracker.operationsJson(), QStringLiteral("[]"));
+
+        std::shared_ptr<std::atomic<bool>> cancelFlag;
+        const std::int64_t                 id = tracker.begin(QStringLiteral("Copying…"), cancelFlag);
+        QVERIFY(tracker.busy());
+        QCOMPARE(busySpy.count(), 1);
+        QCOMPARE(opsSpy.count(), 1);
+        QVERIFY(cancelFlag != nullptr && !cancelFlag->load());
+
+        tracker.update(id, 0.5, QStringLiteral("10 MB/s"));
+        const QJsonArray arr = QJsonDocument::fromJson(tracker.operationsJson().toUtf8()).array();
+        QCOMPARE(arr.size(), 1);
+        QCOMPARE(arr.at(0).toObject().value(QStringLiteral("progress")).toDouble(), 0.5);
+        QCOMPARE(arr.at(0).toObject().value(QStringLiteral("speed")).toString(), QStringLiteral("10 MB/s"));
+
+        tracker.cancel(id);
+        QVERIFY(cancelFlag->load());
+
+        tracker.end(id);
+        QVERIFY(!tracker.busy());
+        QCOMPARE(busySpy.count(), 2);
+        QCOMPARE(tracker.operationsJson(), QStringLiteral("[]"));
     }
 
 } // namespace loaf

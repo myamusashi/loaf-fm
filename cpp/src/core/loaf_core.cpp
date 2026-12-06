@@ -26,6 +26,7 @@
 #include "admin_snapshot.hpp"
 #include "core_helpers.hpp"
 #include "message.hpp"
+#include "operation_tracker.hpp"
 #include "settings_store.hpp"
 #include "startup.hpp"
 #include "util.hpp"
@@ -159,50 +160,16 @@ namespace loaf {
             return o;
         }
 
-        class CProgressMonitor final : public ITransferMonitor {
-          public:
-            CProgressMonitor(std::shared_ptr<std::atomic<bool>> cancelFlag, std::uint64_t totalBytes, std::function<void(double, const QString&)> onProgress) :
-                mCancelFlag(std::move(cancelFlag)), mTotalBytes(totalBytes), mOnProgress(std::move(onProgress)), mStart(std::chrono::steady_clock::now()), mLastReport(mStart) {}
-
-            [[nodiscard]] bool cancelled() const override {
-                return (mCancelFlag && mCancelFlag->load(std::memory_order_relaxed)) || workerStopRequested();
-            }
-
-            void yield() override {
-                yieldToInteractive();
-            }
-
-            void advance(std::uint64_t bytes, const std::filesystem::path&) override {
-                if (cancelled())
-                    return;
-                mDoneBytes += bytes;
-                const auto now = std::chrono::steady_clock::now();
-                if (now - mLastReport < std::chrono::milliseconds(150))
-                    return;
-                mLastReport        = now;
-                const double secs  = std::chrono::duration<double>(now - mStart).count();
-                const double speed = secs > 0.05 ? static_cast<double>(mDoneBytes) / secs : 0.0;
-                const double prog  = mTotalBytes > 0 ? std::clamp(static_cast<double>(mDoneBytes) / static_cast<double>(mTotalBytes), 0.0, 1.0) : -1.0;
-                if (mOnProgress && !cancelled())
-                    mOnProgress(prog, QString::fromStdString(formatSpeed(speed)));
-            }
-
-          private:
-            std::shared_ptr<std::atomic<bool>>          mCancelFlag;
-            std::uint64_t                               mTotalBytes = 0;
-            std::uint64_t                               mDoneBytes  = 0;
-            std::function<void(double, const QString&)> mOnProgress;
-            std::chrono::steady_clock::time_point       mStart;
-            std::chrono::steady_clock::time_point       mLastReport;
-        };
-
     } // namespace
 
     CLoafCore::CLoafCore(QObject* parent) :
-        QObject(parent), mIsDark(false), mWallpaperColorsJson(QString::fromStdString(CThemeEngine::readWallpaperColors())),
+        QObject(parent), mOperationTracker(new COperationTracker(this)), mIsDark(false), mWallpaperColorsJson(QString::fromStdString(CThemeEngine::readWallpaperColors())),
         mHostname(QString::fromStdString(CThemeEngine::readSystemHostname())), mDeviceType(QString::fromStdString(CThemeEngine::detectDeviceType())),
         mPcName(QString::fromStdString(CSettingsStore::get("pcName").value_or(CSettingsStore::getOr("pcCustomName", "")))), mIconTheme(QStringLiteral("hicolor")),
         mCloudflaredReady(false), mLowEndHardware(detectLowEndHardware()), mDispatcher(this) {
+        connect(mOperationTracker, &COperationTracker::operationsJsonChanged, this, &CLoafCore::operations_jsonChanged);
+        connect(mOperationTracker, &COperationTracker::busyChanged, this, &CLoafCore::busyChanged);
+
         QDBusConnection bus = QDBusConnection::sessionBus();
         if (bus.isConnected()) {
             bus.connect(QStringLiteral("org.freedesktop.portal.Desktop"), QStringLiteral("/org/freedesktop/portal/desktop"), QStringLiteral("org.freedesktop.portal.Settings"),
@@ -248,13 +215,15 @@ namespace loaf {
 
     CLoafCore::~CLoafCore() {
         mDispatcher.invalidate();
-        {
-            std::lock_guard lock(mOpsMutex);
-            for (auto& op : mActiveOps) {
-                if (op.cancelFlag)
-                    op.cancelFlag->store(true, std::memory_order_relaxed);
-            }
-        }
+        mOperationTracker->cancelAll();
+    }
+
+    QString CLoafCore::operationsJson() const {
+        return mOperationTracker->operationsJson();
+    }
+
+    bool CLoafCore::busy() const {
+        return mOperationTracker->busy();
     }
 
     QString CLoafCore::version() const {
@@ -853,7 +822,7 @@ namespace loaf {
         const bool                         isLink = (mode == QLatin1StringView("link"));
         std::shared_ptr<std::atomic<bool>> cancelFlag;
         const QString                      title = isMove ? QStringLiteral("Moving items…") : (isLink ? QStringLiteral("Linking items…") : QStringLiteral("Copying items…"));
-        const std::int64_t                 opId  = beginOp(title, cancelFlag);
+        const std::int64_t                 opId  = mOperationTracker->begin(title, cancelFlag);
         const auto                         token = mDispatcher.token();
 
         runBulk([this, token, paths, dest, isMove, isLink, resolution, opId, cancelFlag]() {
@@ -863,7 +832,7 @@ namespace loaf {
                 totalBytes          = measured.bytes;
             }
             CProgressMonitor                                                     monitor(cancelFlag, totalBytes, [this, token, opId](double prog, const QString& speed) {
-                CGuiDispatcher::post(token, [this, opId, prog, speed]() { updateOp(opId, prog, speed); });
+                CGuiDispatcher::post(token, [this, opId, prog, speed]() { mOperationTracker->update(opId, prog, speed); });
             });
 
             std::vector<std::pair<std::filesystem::path, std::filesystem::path>> pairs;
@@ -921,7 +890,7 @@ namespace loaf {
 
             const bool wasCancelled = cancelFlag->load(std::memory_order_relaxed);
             CGuiDispatcher::post(token, [this, opId, isMove, isLink, pairs = std::move(pairs), created, skipped, firstError, wasCancelled]() mutable {
-                endOp(opId);
+                mOperationTracker->end(opId);
                 if (!pairs.empty()) {
                     if (isMove)
                         mUndoStack.push(SUndoEntry{"Move", SUndoMove{std::move(pairs)}});
@@ -963,7 +932,7 @@ namespace loaf {
         if (paths.empty())
             return;
         std::shared_ptr<std::atomic<bool>> cancelFlag;
-        const std::int64_t                 opId  = beginOp(QStringLiteral("Moving to Trash…"), cancelFlag);
+        const std::int64_t                 opId  = mOperationTracker->begin(QStringLiteral("Moving to Trash…"), cancelFlag);
         const auto                         token = mDispatcher.token();
 
         runBulk([this, token, paths, opId, cancelFlag]() {
@@ -979,7 +948,7 @@ namespace loaf {
                     failed.append(QString::fromStdString(p.string()));
             }
             CGuiDispatcher::post(token, [this, opId, trashed = std::move(trashed), failed]() mutable {
-                endOp(opId);
+                mOperationTracker->end(opId);
                 if (!trashed.empty()) {
                     mUndoStack.push(SUndoEntry{"Trash", SUndoTrash{std::move(trashed)}});
                     refreshUndoSignals();
@@ -997,7 +966,7 @@ namespace loaf {
         if (paths.empty())
             return;
         std::shared_ptr<std::atomic<bool>> cancelFlag;
-        const std::int64_t                 opId  = beginOp(QStringLiteral("Deleting items…"), cancelFlag);
+        const std::int64_t                 opId  = mOperationTracker->begin(QStringLiteral("Deleting items…"), cancelFlag);
         const auto                         token = mDispatcher.token();
 
         runBulk([this, token, paths, opId, cancelFlag]() {
@@ -1019,7 +988,7 @@ namespace loaf {
                     firstError = res.error().toQString();
             }
             CGuiDispatcher::post(token, [this, opId, firstError]() {
-                endOp(opId);
+                mOperationTracker->end(opId);
                 refreshTrashEmpty();
                 if (!firstError.isEmpty())
                     emit notify(QStringLiteral("error"), firstError);
@@ -1191,7 +1160,7 @@ namespace loaf {
         mUndoBusy = true;
         refreshUndoSignals();
         std::shared_ptr<std::atomic<bool>> cancelFlag;
-        const std::int64_t                 opId  = beginOp(QStringLiteral("Undoing…"), cancelFlag);
+        const std::int64_t                 opId  = mOperationTracker->begin(QStringLiteral("Undoing…"), cancelFlag);
         const auto                         token = mDispatcher.token();
         runBulk([this, token, opId, entry = std::move(*entry)]() mutable {
             auto outcome = CUndoStack::executeUndo(std::move(entry));
@@ -1200,7 +1169,7 @@ namespace loaf {
                 const std::string label = outcome.label;
                 mUndoStack.commitUndo(std::move(outcome));
                 mUndoBusy = false;
-                endOp(opId);
+                mOperationTracker->end(opId);
                 refreshUndoSignals();
                 refreshTrashEmpty();
                 if (!err.has_value())
@@ -1221,7 +1190,7 @@ namespace loaf {
         mUndoBusy = true;
         refreshUndoSignals();
         std::shared_ptr<std::atomic<bool>> cancelFlag;
-        const std::int64_t                 opId  = beginOp(QStringLiteral("Redoing…"), cancelFlag);
+        const std::int64_t                 opId  = mOperationTracker->begin(QStringLiteral("Redoing…"), cancelFlag);
         const auto                         token = mDispatcher.token();
         runBulk([this, token, opId, entry = std::move(*entry)]() mutable {
             auto outcome = CUndoStack::executeRedo(std::move(entry));
@@ -1230,7 +1199,7 @@ namespace loaf {
                 const std::string label = outcome.label;
                 mUndoStack.commitRedo(std::move(outcome));
                 mUndoBusy = false;
-                endOp(opId);
+                mOperationTracker->end(opId);
                 refreshUndoSignals();
                 refreshTrashEmpty();
                 if (!err.has_value())
@@ -1243,11 +1212,7 @@ namespace loaf {
     }
 
     void CLoafCore::cancel_operation(qint64 opId) {
-        std::lock_guard lock(mOpsMutex);
-        for (auto& op : mActiveOps) {
-            if (op.id == opId && op.cancelFlag)
-                op.cancelFlag->store(true, std::memory_order_relaxed);
-        }
+        mOperationTracker->cancel(opId);
     }
 
     void CLoafCore::compress(const QString& pathsJson, const QString& format, const QString& password) {
@@ -1259,12 +1224,12 @@ namespace loaf {
         const std::string                  ext     = (format == QLatin1StringView("zip_encrypted")) ? std::string("zip") : format.toStdString();
         const std::filesystem::path        archive = CFileOperationRunner::uniqueName(parent, base + "." + ext);
         std::shared_ptr<std::atomic<bool>> cancelFlag;
-        const std::int64_t                 opId  = beginOp(QStringLiteral("Compressing…"), cancelFlag);
+        const std::int64_t                 opId  = mOperationTracker->begin(QStringLiteral("Compressing…"), cancelFlag);
         const auto                         token = mDispatcher.token();
 
         CArchiveService::startCompress(archive, paths, format.toStdString(), password.toStdString(), cancelFlag, [this, token, opId, archive](TResult<void> res) mutable {
             CGuiDispatcher::post(token, [this, opId, res = std::move(res), archive]() {
-                endOp(opId);
+                mOperationTracker->end(opId);
                 QJsonObject out;
                 if (res.has_value()) {
                     QJsonArray created;
@@ -1282,13 +1247,13 @@ namespace loaf {
         const std::filesystem::path        archive(archivePath.toStdString());
         const std::filesystem::path        targetDir = archive.parent_path();
         std::shared_ptr<std::atomic<bool>> cancelFlag;
-        const std::int64_t                 opId  = beginOp(QStringLiteral("Extracting…"), cancelFlag);
+        const std::int64_t                 opId  = mOperationTracker->begin(QStringLiteral("Extracting…"), cancelFlag);
         const auto                         token = mDispatcher.token();
 
         CArchiveService::startExtractSafely(archive, targetDir, intoSubfolder, password.toStdString(), static_cast<std::uint64_t>(opId), cancelFlag,
                                             [this, token, opId, archive, intoSubfolder, password](TResult<std::vector<std::filesystem::path>> res) mutable {
                                                 CGuiDispatcher::post(token, [this, opId, res = std::move(res), archive, intoSubfolder, password]() {
-                                                    endOp(opId);
+                                                    mOperationTracker->end(opId);
                                                     QJsonObject out;
                                                     if (res.has_value()) {
                                                         QJsonArray created;
@@ -1947,66 +1912,6 @@ namespace loaf {
         if (nextDark != mIsDark) {
             mIsDark = nextDark;
             emit is_darkChanged();
-        }
-    }
-
-    std::int64_t CLoafCore::beginOp(const QString& title, std::shared_ptr<std::atomic<bool>>& cancelOut) {
-        cancelOut       = std::make_shared<std::atomic<bool>>(false);
-        std::int64_t id = 0;
-        {
-            std::lock_guard lock(mOpsMutex);
-            id = mNextOpId++;
-            mActiveOps.push_back(SActiveOp{id, title, -1.0, {}, cancelOut});
-        }
-        publishOperations();
-        return id;
-    }
-
-    void CLoafCore::updateOp(std::int64_t id, double progress, const QString& speed) {
-        bool found = false;
-        {
-            std::lock_guard lock(mOpsMutex);
-            for (auto& op : mActiveOps) {
-                if (op.id == id) {
-                    op.progress = progress;
-                    op.speed    = speed;
-                    found       = true;
-                    break;
-                }
-            }
-        }
-        if (found)
-            publishOperations();
-    }
-
-    void CLoafCore::endOp(std::int64_t id) {
-        {
-            std::lock_guard lock(mOpsMutex);
-            std::erase_if(mActiveOps, [id](const SActiveOp& op) { return op.id == id; });
-        }
-        publishOperations();
-    }
-
-    void CLoafCore::publishOperations() {
-        QJsonArray arr;
-        bool       nowBusy = false;
-        {
-            std::lock_guard lock(mOpsMutex);
-            nowBusy = !mActiveOps.empty();
-            for (const auto& op : mActiveOps) {
-                QJsonObject o;
-                o.insert(QStringLiteral("id"), static_cast<qint64>(op.id));
-                o.insert(QStringLiteral("title"), op.title);
-                o.insert(QStringLiteral("progress"), op.progress);
-                o.insert(QStringLiteral("speed"), op.speed);
-                arr.append(o);
-            }
-        }
-        mOperationsJson = QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact));
-        emit operations_jsonChanged();
-        if (nowBusy != mBusy) {
-            mBusy = nowBusy;
-            emit busyChanged();
         }
     }
 
