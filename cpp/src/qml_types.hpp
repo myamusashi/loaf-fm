@@ -9,6 +9,7 @@
 #include "ui/keymap_registry.hpp"
 #include "ui/loaf_format.hpp"
 #include "ui/pc_dashboard_controller.hpp"
+#include "ui/picker_controller.hpp"
 #include "ui/properties_controller.hpp"
 #include "ui/theme_palette.hpp"
 
@@ -69,6 +70,12 @@ namespace loaf {
         Q_GADGET
         QML_FOREIGN(CPcDashboardController)
         QML_NAMED_ELEMENT(PcDashboardController)
+    };
+
+    struct SPickerControllerForeign {
+        Q_GADGET
+        QML_FOREIGN(CPickerController)
+        QML_NAMED_ELEMENT(PickerController)
     };
 
     struct SLoafCoreForeign {

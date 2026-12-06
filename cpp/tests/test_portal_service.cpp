@@ -1,8 +1,12 @@
 #include "../src/desktop/portal_service.hpp"
+#include "../src/ui/picker_controller.hpp"
 
+#include "qdir.h"
+#include "qfile.h"
 #include "qjsonarray.h"
 #include "qjsondocument.h"
 #include "qjsonobject.h"
+#include "qtemporarydir.h"
 #include "qtest.h"
 
 #include <filesystem>
@@ -87,6 +91,11 @@ class CPortalServiceTest : public QObject {
     void malformedChoicesAreDroppedButGoodOnesKept();
     void envelopeReportsOkAndErrors();
     void validatesDbusRequestHandlesAndRejectsNullByteInUri();
+
+    // CPickerController tests
+    void pickerControllerLabelsAndInitialSelection();
+    void pickerControllerUpdateSaveExtension();
+    void pickerControllerEvaluateAcceptAndResponse();
 };
 
 void CPortalServiceTest::encodesReservedAndNonAsciiBytes() {
@@ -376,6 +385,92 @@ void CPortalServiceTest::validatesDbusRequestHandlesAndRejectsNullByteInUri() {
     QVERIFY(!fileUriToPath("file:///tmp/a%00b").has_value());
     QVERIFY(!fileUriToPath("file://evil.example/etc/passwd").has_value());
     QCOMPARE(fileUriToPath("file://localhost/tmp/ok"), std::optional<std::filesystem::path>("/tmp/ok"));
+}
+
+void CPortalServiceTest::pickerControllerLabelsAndInitialSelection() {
+    loaf::CPickerController controller;
+    const QVariantList      filters{
+        QVariantMap{{QStringLiteral("name"), QStringLiteral("PNG images")}, {QStringLiteral("extensions"), QVariantList{QStringLiteral(".png")}}},
+        QVariantMap{{QStringLiteral("name"), QStringLiteral("Tarballs")}, {QStringLiteral("extensions"), QVariantList{QStringLiteral(".tar.gz"), QStringLiteral(".tgz")}}},
+    };
+    const QVariantList choices{
+        QVariantMap{{QStringLiteral("id"), QStringLiteral("flag")},
+                    {QStringLiteral("label"), QStringLiteral("Flag")},
+                    {QStringLiteral("values"), QVariantList{}},
+                    {QStringLiteral("selected"), QStringLiteral("true")}},
+        QVariantMap{{QStringLiteral("id"), QStringLiteral("fmt")},
+                    {QStringLiteral("label"), QStringLiteral("Format")},
+                    {QStringLiteral("values"),
+                     QVariantList{QVariantMap{{QStringLiteral("id"), QStringLiteral("a")}, {QStringLiteral("label"), QStringLiteral("A")}},
+                                  QVariantMap{{QStringLiteral("id"), QStringLiteral("b")}, {QStringLiteral("label"), QStringLiteral("B")}}}},
+                    {QStringLiteral("selected"), QString{}}},
+    };
+    controller.setRequest(QVariantMap{
+        {QStringLiteral("kind"), QStringLiteral("save")},
+        {QStringLiteral("accept_label"), QStringLiteral("_Save__Now")},
+        {QStringLiteral("current_name"), QStringLiteral("backup.tar.gz")},
+        {QStringLiteral("filters"), filters},
+        {QStringLiteral("choices"), choices},
+    });
+    controller.initializeFromRequest();
+
+    QCOMPARE(controller.acceptLabel(), QStringLiteral("Save_Now"));
+    QCOMPARE(controller.activeFilter(), 1);
+    QCOMPARE(controller.choiceValues().value(QStringLiteral("flag")).toBool(), true);
+    QCOMPARE(controller.choiceValues().value(QStringLiteral("fmt")).toString(), QStringLiteral("a"));
+    QCOMPARE(controller.filterOptions().size(), 3);
+}
+
+void CPortalServiceTest::pickerControllerUpdateSaveExtension() {
+    loaf::CPickerController controller;
+    const QVariantList      filters{
+        QVariantMap{{QStringLiteral("name"), QStringLiteral("Tarballs")}, {QStringLiteral("extensions"), QVariantList{QStringLiteral(".tar.gz"), QStringLiteral(".gz")}}},
+        QVariantMap{{QStringLiteral("name"), QStringLiteral("ZIP")}, {QStringLiteral("extensions"), QVariantList{QStringLiteral(".zip")}}},
+        QVariantMap{{QStringLiteral("name"), QStringLiteral("All")}, {QStringLiteral("extensions"), QVariantList{}}},
+    };
+    controller.setRequest(QVariantMap{{QStringLiteral("kind"), QStringLiteral("save")}, {QStringLiteral("filters"), filters}});
+
+    QCOMPARE(controller.updateSaveExtension(QStringLiteral("archive.tar.gz"), 0, 1), QStringLiteral("archive.zip"));
+    QCOMPARE(controller.updateSaveExtension(QStringLiteral("photo.jpeg"), -1, 1), QStringLiteral("photo.zip"));
+    QCOMPARE(controller.updateSaveExtension(QStringLiteral("already.zip"), 0, 1), QStringLiteral("already.zip"));
+    QCOMPARE(controller.updateSaveExtension(QStringLiteral("archive.tar.gz"), 0, 2), QStringLiteral("archive.tar.gz"));
+}
+
+void CPortalServiceTest::pickerControllerEvaluateAcceptAndResponse() {
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+    const QString rootPath   = tempDir.path();
+    const QString subDir     = rootPath + QStringLiteral("/sub");
+    const QString existsFile = rootPath + QStringLiteral("/existing.txt");
+    QVERIFY(QDir().mkdir(subDir));
+    {
+        QFile f(existsFile);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("hi");
+    }
+
+    loaf::CPickerController controller;
+    controller.setRequest(QVariantMap{
+        {QStringLiteral("kind"), QStringLiteral("save")},
+        {QStringLiteral("choices"),
+         QVariantList{
+             QVariantMap{{QStringLiteral("id"), QStringLiteral("opt")}, {QStringLiteral("values"), QVariantList{}}, {QStringLiteral("selected"), QStringLiteral("false")}}}},
+    });
+    controller.initializeFromRequest();
+    controller.setChoiceValue(QStringLiteral("opt"), true);
+
+    QCOMPARE(controller.evaluateAccept(QStringLiteral("dir"), rootPath, QStringLiteral("a/b"), {}).value(QStringLiteral("action")).toString(), QStringLiteral("focus_name"));
+    QCOMPARE(controller.evaluateAccept(QStringLiteral("dir"), rootPath, QStringLiteral("sub"), {}).value(QStringLiteral("action")).toString(), QStringLiteral("navigate"));
+    const QVariantMap overwrite = controller.evaluateAccept(QStringLiteral("dir"), rootPath, QStringLiteral("existing.txt"), {});
+    QCOMPARE(overwrite.value(QStringLiteral("action")).toString(), QStringLiteral("overwrite"));
+    QCOMPARE(overwrite.value(QStringLiteral("existingCount")).toInt(), 1);
+    const QVariantMap fresh = controller.evaluateAccept(QStringLiteral("dir"), rootPath, QStringLiteral("fresh.txt"), {});
+    QCOMPARE(fresh.value(QStringLiteral("action")).toString(), QStringLiteral("respond"));
+    QCOMPARE(fresh.value(QStringLiteral("uris")).toStringList(), QStringList{rootPath + QStringLiteral("/fresh.txt")});
+
+    const QJsonObject resp = QJsonDocument::fromJson(controller.buildResponseJson(0, QStringList{existsFile}).toUtf8()).object();
+    QCOMPARE(resp.value(QStringLiteral("uris")).toArray().at(0).toString(), existsFile);
+    QCOMPARE(resp.value(QStringLiteral("choices")).toArray().at(0).toArray().at(1).toString(), QStringLiteral("true"));
 }
 
 QTEST_MAIN(CPortalServiceTest)

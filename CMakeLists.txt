@@ -340,6 +340,8 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/ui/loaf_format.cpp
     cpp/src/ui/pc_dashboard_controller.hpp
     cpp/src/ui/pc_dashboard_controller.cpp
+    cpp/src/ui/picker_controller.hpp
+    cpp/src/ui/picker_controller.cpp
     cpp/src/ui/properties_controller.hpp
     cpp/src/ui/properties_controller.cpp
     cpp/src/ui/quick_look_formatter.hpp
