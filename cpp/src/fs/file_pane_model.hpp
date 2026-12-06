@@ -9,6 +9,7 @@
 #include "grouped_rows_model.hpp"
 #include "list_diff.hpp"
 #include "pane_location.hpp"
+#include "pane_selection.hpp"
 #include "size_totals.hpp"
 
 #include "qabstractitemmodel.h"
@@ -176,10 +177,10 @@ namespace loaf {
             return mMetaRevision;
         }
         [[nodiscard]] int selectedCount() const {
-            return static_cast<int>(mSelectedPaths.size());
+            return mSelection.count();
         }
         [[nodiscard]] int selectionRevision() const {
-            return mSelectionRevision;
+            return mSelection.revision();
         }
         [[nodiscard]] QObject* groupedRowsModel() const {
             return mGroupedRowsModel;
@@ -362,9 +363,7 @@ namespace loaf {
 
         std::vector<EntryPtr>                                                         mAllRows;
         std::vector<EntryPtr>                                                         mVisibleRows;
-        std::unordered_set<std::string>                                               mSelectedPaths;
-        std::unordered_set<std::string>                                               mBandBasePaths;
-        int                                                                           mSelectionRevision = 0;
+        CPaneSelection                                                                mSelection;
         std::unordered_set<std::string>                                               mStarredPaths;
         std::vector<std::string>                                                      mExtraColumns;
         std::unordered_map<std::string, std::unordered_map<std::string, std::string>> mEntryMeta;

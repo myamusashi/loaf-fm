@@ -29,6 +29,7 @@ namespace loaf {
         void navigationSortSyncAvoidsStaleDiffAndGroupedRebuildStorm();
         void interactiveSortChangeRebuildsGroupedModelOnce();
         void paneHistoryNavigationAndStateSerialization();
+        void paneSelectionTracksRevisionsBandAndShallowSize();
     };
 
     void CFilePaneModelTest::locationsRoundTrip() {
@@ -412,6 +413,43 @@ namespace loaf {
         QCOMPARE(restoredLoc, std::optional<SPaneLocation>(b));
         QVERIFY(restored.canGoBack());
         QVERIFY(!restored.canGoForward());
+    }
+
+    void CFilePaneModelTest::paneSelectionTracksRevisionsBandAndShallowSize() {
+        auto makePtr = [](const std::string& name, std::uint64_t size, bool isDir) {
+            auto e         = std::make_shared<SFileEntry>();
+            e->name        = name;
+            e->nameLower   = name;
+            e->path        = "/tmp/sel/" + name;
+            e->size        = size;
+            e->isDir       = isDir;
+            e->displayName = name;
+            return std::static_pointer_cast<const SFileEntry>(e);
+        };
+        const std::vector<EntryPtr> rows = {makePtr("a.txt", 100, false), makePtr("b.txt", 250, false), makePtr("sub", 0, true)};
+
+        CPaneSelection              sel;
+        QCOMPARE(sel.revision(), 0);
+        QVERIFY(sel.selectSingle(QStringLiteral("/tmp/sel/a.txt")));
+        QVERIFY(!sel.selectSingle(QStringLiteral("/tmp/sel/a.txt")));
+        QCOMPARE(sel.revision(), 1);
+
+        sel.beginBand(true);
+        QVERIFY(sel.updateBandRows({1}, rows));
+        QVERIFY(!sel.updateBandRows({1}, rows));
+        sel.endBand();
+        QCOMPARE(sel.count(), 2);
+
+        const auto sum = sel.computeShallowSize(rows);
+        QCOMPARE(sum.totalBytes, static_cast<std::uint64_t>(350));
+        QVERIFY(sum.hasRegular);
+        QVERIFY(!sum.hasDirectory);
+
+        QVERIFY(sel.toggle(QStringLiteral("/tmp/sel/sub")));
+        QVERIFY(sel.computeShallowSize(rows).hasDirectory);
+
+        QVERIFY(sel.trim({rows[0]}));
+        QCOMPARE(sel.selectedPaths(rows), QStringList{QStringLiteral("/tmp/sel/a.txt")});
     }
 
 } // namespace loaf
