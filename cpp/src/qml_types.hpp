@@ -9,6 +9,7 @@
 #include "ui/batch_rename_model.hpp"
 #include "ui/context_menu_controller.hpp"
 #include "ui/keymap_registry.hpp"
+#include "ui/list_columns_controller.hpp"
 #include "ui/loaf_format.hpp"
 #include "ui/pc_dashboard_controller.hpp"
 #include "ui/picker_controller.hpp"
@@ -118,6 +119,12 @@ namespace loaf {
         Q_GADGET
         QML_FOREIGN(CSessionController)
         QML_NAMED_ELEMENT(SessionController)
+    };
+
+    struct SListColumnsControllerForeign {
+        Q_GADGET
+        QML_FOREIGN(CListColumnsController)
+        QML_NAMED_ELEMENT(ListColumnsController)
     };
 
     struct SLoafCoreForeign {

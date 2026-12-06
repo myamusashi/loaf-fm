@@ -288,6 +288,20 @@ namespace loaf {
         Q_INVOKABLE void    set_picker_rules(const QString& filterJson, bool directoriesOnly);
         Q_INVOKABLE bool    is_remote_location() const;
 
+        struct SListGroupSpan {
+            int start = 0;
+            int count = 0;
+        };
+
+        [[nodiscard]] const std::vector<SListGroupSpan>& listGroupSpans() const;
+        [[nodiscard]] bool                               isRowSelected(int row) const noexcept;
+        [[nodiscard]] CGroupedRowsModel*                 groupedRowsModelPtr() const noexcept {
+            return mGroupedRowsModel;
+        }
+        [[nodiscard]] Q_INVOKABLE QList<int> gridBandHits(double x, double y, double w, double h, double cellW, double cellH, int cols) const;
+        [[nodiscard]] Q_INVOKABLE QList<int> listBandHits(double y, double h, double rowH, double spacing, double sectionHeaderH, double originY,
+                                                          const QVariantMap& materializedYs) const;
+
         // Exposed for unit testing incremental model diffs directly.
         void applyRowsForTesting(std::vector<EntryPtr> nextRows);
 
@@ -382,6 +396,8 @@ namespace loaf {
         SDateGroupContext                                             mDateCtx;
         mutable std::array<SRowDisplayCache, 256>                     mRowCache;
         std::uint64_t                                                 mRowCacheEpoch = 1;
+        mutable std::vector<SListGroupSpan>                           mListGroupSpans;
+        mutable std::uint64_t                                         mListGroupSpansEpoch = 0;
         std::shared_ptr<std::atomic<std::uint64_t>>                   mScanGeneration;
         std::shared_ptr<std::atomic<std::uint64_t>>                   mMetaGeneration;
         std::shared_ptr<std::atomic<std::uint64_t>>                   mSelectionSizeGeneration;

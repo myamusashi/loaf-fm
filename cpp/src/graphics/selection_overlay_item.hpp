@@ -2,7 +2,10 @@
 
 #include "qcolor.h"
 #include "qquickitem.h"
+#include "qrect.h"
 #include "qvariant.h"
+
+#include <vector>
 
 namespace loaf {
 
@@ -18,12 +21,10 @@ namespace loaf {
       public:
         explicit CSelectionOverlayItem(QQuickItem* parent = nullptr);
 
-        [[nodiscard]] QVariantList rectangles() const {
-            return mRectangles;
-        }
-        void                 setRectangles(const QVariantList& value);
+        [[nodiscard]] QVariantList rectangles() const;
+        void                       setRectangles(const QVariantList& value);
 
-        [[nodiscard]] QColor fillColor() const {
+        [[nodiscard]] QColor       fillColor() const {
             return mFillColor;
         }
         void                 setFillColor(const QColor& value);
@@ -31,7 +32,17 @@ namespace loaf {
         [[nodiscard]] double cornerRadius() const {
             return mCornerRadius;
         }
-        void setCornerRadius(double value);
+        void             setCornerRadius(double value);
+
+        Q_INVOKABLE void clearRectangles();
+        Q_INVOKABLE void updateGridSelection(QObject* modelObj, int cols, double cellW, double cellH, double contentX, double contentY, double viewportH);
+        Q_INVOKABLE void updateGroupedGridSelection(QObject* modelObj, double cellW, double cellH, double contentY, double viewportH);
+        Q_INVOKABLE void updateListSelection(QObject* modelObj, double rowH, double spacing, double sectionHeaderH, double listY, double listWidth, double contentY, double originY,
+                                             double viewportH, int probedFirst, int probedLast, const QVariantMap& materializedYs);
+
+        [[nodiscard]] const std::vector<QRectF>& computedRectangles() const noexcept {
+            return mRects;
+        }
 
       Q_SIGNALS:
         void rectanglesChanged();
@@ -43,9 +54,11 @@ namespace loaf {
         QSGNode* updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData* data) override;
 
       private:
-        QVariantList mRectangles;
-        QColor       mFillColor    = QColor(100, 150, 255, 64);
-        double       mCornerRadius = 10.0;
+        void                applyRects(std::vector<QRectF> nextRects);
+
+        std::vector<QRectF> mRects;
+        QColor              mFillColor    = QColor(100, 150, 255, 64);
+        double              mCornerRadius = 10.0;
     };
 
 } // namespace loaf
