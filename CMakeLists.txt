@@ -494,6 +494,7 @@ qt_add_qml_module(loaf_qml_components
         qml/components/LoafTextField.qml
         qml/components/LoafTextPrompt.qml
         qml/components/LoafTooltip.qml
+        qml/components/PathBar.qml
         qml/components/PopInBehavior.qml
         qml/components/SectionHeader.qml
         qml/components/ThemedIcon.qml
@@ -598,6 +599,9 @@ qt_add_qml_module(loaf_qml_app
         qml/app/PcHeroHeader.qml
         qml/app/PcNetworkSection.qml
         qml/app/PcPlacesSection.qml
+        qml/app/PickerFooter.qml
+        qml/app/PickerOverwriteDialog.qml
+        qml/app/PickerSearchBox.qml
         qml/app/PickerWindow.qml
         qml/app/RemoteCard.qml
         qml/app/Sidebar.qml
