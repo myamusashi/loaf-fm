@@ -1,4 +1,6 @@
-option(LOAF_NO_PCH "Disable precompiled headers" OFF)
+if(NOT DEFINED LOAF_NO_PCH)
+    option(LOAF_NO_PCH "Disable precompiled headers" OFF)
+endif()
 
 if(LOAF_ENABLE_ANALYZER)
     set(LOAF_NO_PCH ON)

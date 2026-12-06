@@ -50,10 +50,28 @@ else()
     set(LOAF_CONTRACTS_SEMANTIC "${LOAF_CONTRACTS}")
 endif()
 
-# Optional ccache & mold for fast iteration
-find_program(CCACHE_PROGRAM ccache)
-if(CCACHE_PROGRAM AND NOT CMAKE_CXX_COMPILER_LAUNCHER)
-    set(CMAKE_CXX_COMPILER_LAUNCHER "${CCACHE_PROGRAM}")
+if(LOAF_PRODUCTION)
+    set(LOAF_NO_PCH_DEFAULT OFF)
+else()
+    set(LOAF_NO_PCH_DEFAULT ON)
+endif()
+option(LOAF_NO_PCH "Disable precompiled headers (defaults ON in dev for ccache, OFF in production)" ${LOAF_NO_PCH_DEFAULT})
+if(LOAF_ENABLE_ANALYZER)
+    set(LOAF_NO_PCH ON)
+endif()
+
+# Optional ccache/sccache for fast iteration when PCH is disabled (GCC .gch PCH
+# is uncacheable in ccache without sloppiness overrides).
+if(LOAF_NO_PCH AND NOT CMAKE_CXX_COMPILER_LAUNCHER)
+    find_program(CCACHE_PROGRAM ccache)
+    if(CCACHE_PROGRAM)
+        set(CMAKE_CXX_COMPILER_LAUNCHER "${CCACHE_PROGRAM}")
+    else()
+        find_program(SCCACHE_PROGRAM sccache)
+        if(SCCACHE_PROGRAM)
+            set(CMAKE_CXX_COMPILER_LAUNCHER "${SCCACHE_PROGRAM}")
+        endif()
+    endif()
 endif()
 
 find_program(MOLD_LINKER mold)

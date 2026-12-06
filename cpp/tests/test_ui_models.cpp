@@ -12,6 +12,7 @@
 
 #include "qsignalspy.h"
 
+#include "qjsonarray.h"
 #include "qjsondocument.h"
 #include "qtemporarydir.h"
 #include "qtest.h"
