@@ -309,85 +309,59 @@ ApplicationWindow {
     // Paths currently cut to the clipboard (dimmed in the views).
     property var cutSet: ({})
 
-    property var quickLooks: []
-    property real quickLookZCounter: 0
-    readonly property var quickLook: quickLooks.length > 0 ? quickLooks[quickLooks.length - 1] : null
-    readonly property var propsDialog: propsDialogLoader.item
-    readonly property var batchRename: batchRenameLoader.item
-    readonly property var conflictDialog: conflictDialogLoader.item
-    readonly property var inputModal: textPrompts.currentPrompt
-    readonly property var passwordModal: passwordModalLoader.item
-    readonly property var confirmDialog: confirmDialogLoader.item
+    readonly property alias pane0: workspaceStage.pane0
+    readonly property alias pane1Loader: workspaceStage.pane1Loader
+    readonly property alias settingsLoader: workspaceStage.settingsLoader
+    readonly property alias pcLoader: workspaceStage.pcLoader
+    readonly property alias globalKeyHandler: globalShortcuts.keyHandler
+    readonly property alias dragManager: dragCoordinator.dragManager
+    readonly property alias dragProxy: dragCoordinator.dragProxy
+    readonly property alias textPrompts: overlayHost.textPrompts
+
+    readonly property alias quickLooks: overlayHost.quickLooks
+    readonly property var quickLook: overlayHost.quickLook
+    readonly property var propsDialog: overlayHost.propsDialog
+    readonly property var batchRename: overlayHost.batchRename
+    readonly property var conflictDialog: overlayHost.conflictDialog
+    readonly property var inputModal: overlayHost.inputModal
+    readonly property var passwordModal: overlayHost.passwordModal
+    readonly property var confirmDialog: overlayHost.confirmDialog
     readonly property var rmbDropMenu: contextMenuHost.rmbDropMenu
-    readonly property var viewMenu: viewMenuLoader.item
+    readonly property var viewMenu: overlayHost.viewMenu
 
     function openQuickLook(path) {
-        var preview = quickLookComponent.createObject(window.contentItem);
-        if (!preview) {
-            console.error("Could not create Quick Look preview");
-            return;
-        }
-        var previews = quickLooks.slice();
-        previews.push(preview);
-        quickLooks = previews;
-        window.activateQuickLook(preview);
-        preview.showFor(path, previews.length - 1);
+        overlayHost.openQuickLook(path);
     }
     function activateQuickLook(preview) {
-        var previews = quickLooks.slice();
-        var index = previews.indexOf(preview);
-        if (index < 0)
-            return;
-        previews.splice(index, 1);
-        previews.push(preview);
-        quickLooks = previews;
-        quickLookZCounter += 1;
-        preview.z = quickLookZCounter;
+        overlayHost.activateQuickLook(preview);
     }
     function removeQuickLook(preview) {
-        var previews = quickLooks.slice();
-        var index = previews.indexOf(preview);
-        if (index < 0)
-            return;
-        previews.splice(index, 1);
-        quickLooks = previews;
-        if (previews.length === 0)
-            quickLookZCounter = 0;
-        preview.destroy();
+        overlayHost.removeQuickLook(preview);
     }
     function cloneQuickLook() {
-        if (quickLook && quickLook.visible)
-            window.previewItem(quickLook.sourcePath);
+        overlayHost.cloneQuickLook();
     }
     function closeQuickLook() {
-        if (quickLook && quickLook.visible)
-            quickLook.close();
+        overlayHost.closeQuickLook();
     }
     // Opens a lazily loaded dialog or menu: creates it on first use, then calls fn(args).
     function openLazy(loader, fn, args) {
-        if (typeof loader.openWith === "function") {
-            loader.openWith(fn, args);
-            return;
-        }
-        loader.active = true;
-        var it = loader.item;
-        if (it)
-            it[fn].apply(it, args);
+        overlayHost.openLazy(loader, fn, args);
     }
     function lazyVisible(loader) {
-        return !!(loader.item && loader.item.visible);
+        return !!(loader && loader.item && loader.item.visible);
     }
     function askConfirm(t, msg, action, fn) {
-        openLazy(confirmDialogLoader, "ask", [t, msg, action, fn]);
+        overlayHost.askConfirm(t, msg, action, fn);
     }
     function openPassword(req) {
-        openLazy(passwordModalLoader, "openFor", [req]);
+        overlayHost.openPassword(req);
     }
     function openCustomizeSidebar() {
-        openLazy(customizePlacesLoader, "open", []);
+        overlayHost.openCustomizeSidebar();
     }
     function openCustomizeContextMenu() {
-        openLazy(customizeContextMenuDialogLoader, "open", []);
+        overlayHost.openCustomizeContextMenu();
     }
     function openContextMenu(items, mx, my) {
         contextMenuHost.openContextMenu(items, mx, my);
@@ -399,23 +373,17 @@ ApplicationWindow {
         contextMenuHost.openRmbDropMenu(px, py, paths, dest, supported);
     }
     function openPropsDialog(paths) {
-        propsDialogLoader.cancelUnload();
-        propsDialogLoader.active = true;
-        propsDialogLoader.item.showFor(paths);
+        overlayHost.openPropsDialog(paths);
     }
     function openBatchRename(items) {
-        batchRenameLoader.cancelUnload();
-        batchRenameLoader.active = true;
-        batchRenameLoader.item.showFor(items);
+        overlayHost.openBatchRename(items);
     }
     function openConflictDialog(conflicts, paths, dest, mode, fromCut) {
-        conflictDialogLoader.cancelUnload();
-        conflictDialogLoader.active = true;
-        conflictDialogLoader.item.showFor(conflicts, paths, dest, mode, fromCut);
+        overlayHost.openConflictDialog(conflicts, paths, dest, mode, fromCut);
     }
 
     readonly property bool isAuxView: activeView === "settings" || activeView === "pc"
-    readonly property bool anyModalOpen: textPrompts.standardPromptVisible || !!(propsDialog && propsDialog.visible) || !!(conflictDialog && conflictDialog.visible) || !!(passwordModalLoader.item && passwordModalLoader.item.visible) || !!(batchRename && batchRename.visible) || !!(confirmDialogLoader.item && confirmDialogLoader.item.visible) || !!(placeEditLoader.item && placeEditLoader.item.visible) || !!(customizePlacesLoader.item && customizePlacesLoader.item.visible) || !!(networkDialogLoader.item && networkDialogLoader.item.visible) || !!(symlinkModalLoader.item && symlinkModalLoader.item.visible) || !!(customizeContextMenuDialogLoader.item && customizeContextMenuDialogLoader.item.visible) || window.isEditingPath
+    readonly property bool anyModalOpen: overlayHost.anyDialogOpen || window.isEditingPath
     readonly property bool gridKeyboardReady: activeView === "files" && !searchInput.activeFocus && !sidebar.keyboardHasFocus && !topToolbar.toolbarButtonHasFocus && !topToolbar.pathBar.inputActiveFocus && !anyModalOpen && !!activePane && activePane.renamingPath === ""
     // helpers used by the panes and dialogs
 
@@ -428,11 +396,11 @@ ApplicationWindow {
     }
 
     function toast(kind, text) {
-        toastItem.show(kind, text);
+        overlayHost.showToast(kind, text);
     }
 
     function openNetworkEditor(profile) {
-        openLazy(networkDialogLoader, "openFor", [profile]);
+        overlayHost.openNetworkEditor(profile);
     }
 
     function openSmbEditor(profile) {
@@ -1306,358 +1274,93 @@ ApplicationWindow {
         }
         initializeMainWindow();
     }
-    Shortcut {
-        sequence: theme.shortcutFor("undo")
-        enabled: core.can_undo && !window.anyModalOpen && !searchInput.activeFocus
-        onActivated: core.undo()
-    }
-    Shortcut {
-        sequences: [theme.shortcutFor("redo"), "Ctrl+Y"]
-        enabled: core.can_redo && !window.anyModalOpen && !searchInput.activeFocus
-        onActivated: core.redo()
-    }
-    Shortcut {
-        sequence: theme.shortcutFor("copy")
-        enabled: window.gridKeyboardReady
-        onActivated: window.copySelection(false)
-    }
-    Shortcut {
-        sequence: theme.shortcutFor("cut")
-        enabled: window.gridKeyboardReady
-        onActivated: window.copySelection(true)
-    }
-    Shortcut {
-        sequence: theme.shortcutFor("paste")
-        enabled: window.gridKeyboardReady && (engine.location_kind === "dir" || (engine.location_kind === "mtp" && !engine.read_only))
-        onActivated: window.pasteInto(engine.current_path)
-    }
-    Shortcut {
-        sequence: theme.shortcutFor("selectAll")
-        enabled: window.gridKeyboardReady
-        onActivated: window.activePane.selectAll()
-    }
-    Shortcut {
-        sequence: theme.shortcutFor("invertSelection")
-        enabled: window.gridKeyboardReady
-        onActivated: window.activePane.invertSelection()
-    }
-    Shortcut {
-        sequence: theme.shortcutFor("selectPattern")
-        enabled: window.gridKeyboardReady
-        onActivated: textPrompts.openSelectPattern()
-    }
-    Shortcut {
-        sequence: theme.shortcutFor("toggleHidden")
-        onActivated: engine.toggle_show_hidden()
-    }
-    Shortcut {
-        sequences: [theme.shortcutFor("editPath"), "Alt+D"]
-        onActivated: window.startEditingPath()
-    }
-    Shortcut {
-        sequence: theme.shortcutFor("search")
-        onActivated: {
-            window.showFiles();
-            searchInput.forceActiveFocus();
-            searchInput.selectAll();
+    GlobalShortcuts {
+        id: globalShortcuts
+        appTheme: theme
+        coreBackend: core
+        engine: window.engine
+        activePane: window.activePane
+        activeView: window.activeView
+        isAuxView: window.isAuxView
+        anyModalOpen: window.anyModalOpen
+        gridKeyboardReady: window.gridKeyboardReady
+        searchActiveFocus: window.searchInput.activeFocus
+        hasQuickLook: window.quickLooks.length > 0
+        quickLookVisible: !!(window.quickLook && window.quickLook.visible)
+        propsDialogVisible: !!(window.propsDialog && window.propsDialog.visible)
+        onCopyRequested: function (cut) {
+            window.copySelection(cut);
         }
-    }
-    Shortcut {
-        sequence: theme.shortcutFor("rename")
-        enabled: window.gridKeyboardReady && (engine.location_kind !== "mtp" || (!engine.read_only && window.selectedPaths().length === 1))
-        onActivated: {
+        onPasteRequested: window.pasteInto(window.engine.current_path)
+        onSelectPatternRequested: textPrompts.openSelectPattern()
+        onToggleHiddenRequested: window.engine.toggle_show_hidden()
+        onEditPathRequested: window.startEditingPath()
+        onFocusSearchRequested: {
+            window.showFiles();
+            window.searchInput.forceActiveFocus();
+            window.searchInput.selectAll();
+        }
+        onRenameRequested: {
             if (window.selectedPaths().length > 1)
-                openBatchRename(window.activePane.selectedItems());
+                window.openBatchRename(window.activePane.selectedItems());
             else
                 window.activePane.startRename();
         }
-    }
-    Shortcut {
-        sequence: theme.shortcutFor("quickLook")
-        enabled: theme.shortcutFor("quickLook") !== "Space" && ((quickLook && quickLook.visible) || window.gridKeyboardReady)
-        onActivated: window.toggleQuickLook()
-    }
-    Shortcut {
-        sequence: theme.shortcutFor("cloneQuickLook")
-        enabled: quickLooks.length > 0 && !window.anyModalOpen
-        onActivated: window.cloneQuickLook()
-    }
-    Shortcut {
-        sequence: theme.shortcutFor("closeQuickLook")
-        enabled: quickLooks.length > 0 && !window.anyModalOpen
-        onActivated: window.closeQuickLook()
-    }
-    Shortcut {
-        sequence: theme.shortcutFor("trash")
-        enabled: window.gridKeyboardReady
-        onActivated: window.trashSelection()
-    }
-    Shortcut {
-        sequence: theme.shortcutFor("deletePermanent")
-        enabled: window.gridKeyboardReady
-        onActivated: window.deleteSelection()
-    }
-    Shortcut {
-        sequences: [theme.shortcutFor("back"), StandardKey.Back]
-        enabled: !window.anyModalOpen && (engine.can_go_back || window.isAuxView || engine.is_searching_everywhere)
-        onActivated: {
-            if (engine.is_searching_everywhere) {
-                engine.clear_search();
-                searchInput.text = "";
+        onToggleQuickLookRequested: window.toggleQuickLook()
+        onCloneQuickLookRequested: window.cloneQuickLook()
+        onCloseQuickLookRequested: window.closeQuickLook()
+        onTrashRequested: window.trashSelection()
+        onDeletePermanentRequested: window.deleteSelection()
+        onBackRequested: {
+            if (window.engine.is_searching_everywhere) {
+                window.engine.clear_search();
+                window.searchInput.text = "";
             } else if (window.isAuxView) {
                 window.showFiles();
             } else {
-                engine.go_back();
+                window.engine.go_back();
             }
         }
-    }
-    Shortcut {
-        sequences: [theme.shortcutFor("forward"), StandardKey.Forward]
-        enabled: !window.anyModalOpen && engine.can_go_forward && !window.isAuxView && !engine.is_searching_everywhere
-        onActivated: engine.go_forward()
-    }
-    Shortcut {
-        sequence: theme.shortcutFor("up")
-        onActivated: engine.navigate_up()
-    }
-    Shortcut {
-        sequence: theme.shortcutFor("home")
-        onActivated: {
+        onForwardRequested: window.engine.go_forward()
+        onHomeRequested: {
             window.showFiles();
-            engine.set_path(core.user_dir("HOME"));
+            window.engine.set_path(core.user_dir("HOME"));
         }
-    }
-    Shortcut {
-        sequence: theme.shortcutFor("backAlt")
-        enabled: window.gridKeyboardReady && engine.can_go_back
-        onActivated: engine.go_back()
-    }
-    Shortcut {
-        sequences: [theme.shortcutFor("refresh"), "Ctrl+R"]
-        onActivated: window.refreshCurrentView()
-    }
-    Shortcut {
-        sequence: theme.shortcutFor("newTab")
-        onActivated: window.newTab((engine.location_kind === "dir" || engine.location_kind === "mtp") ? engine.current_path : "")
-    }
-    Shortcut {
-        sequence: theme.shortcutFor("closeTab")
-        onActivated: window.closeTab(window.currentTab)
-    }
-    Shortcut {
-        sequences: [theme.shortcutFor("nextTab"), "Ctrl+PgDown"]
-        onActivated: window.switchTab((window.currentTab + 1) % window.tabs.length)
-    }
-    Shortcut {
-        sequences: [theme.shortcutFor("prevTab"), "Ctrl+PgUp"]
-        onActivated: window.switchTab((window.currentTab + window.tabs.length - 1) % window.tabs.length)
-    }
-    Shortcut {
-        sequence: theme.shortcutFor("newWindow")
-        onActivated: core.open_new_window((engine.location_kind === "dir" || engine.location_kind === "mtp") ? engine.current_path : "")
-    }
-    Shortcut {
-        sequence: theme.shortcutFor("newFolder")
-        enabled: !window.anyModalOpen
-        onActivated: window.startNewFolder()
-    }
-    Shortcut {
-        sequence: theme.shortcutFor("toggleSplit")
-        onActivated: window.toggleSplit()
-    }
-    Shortcut {
-        sequence: theme.shortcutFor("toggleSidebar")
-        onActivated: sidebar.expanded = !sidebar.expanded
-    }
-    Shortcut {
-        sequences: [theme.shortcutFor("zoomIn"), "Ctrl++", StandardKey.ZoomIn]
-        onActivated: viewPrefs.zoom(1)
-    }
-    Shortcut {
-        sequences: [theme.shortcutFor("zoomOut"), StandardKey.ZoomOut]
-        onActivated: viewPrefs.zoom(-1)
-    }
-    Shortcut {
-        sequence: theme.shortcutFor("zoomReset")
-        onActivated: viewPrefs.setZoom(2)
-    }
-    Shortcut {
-        sequence: theme.shortcutFor("viewGrid")
-        onActivated: viewPrefs.setView("grid")
-    }
-    Shortcut {
-        sequence: theme.shortcutFor("viewList")
-        onActivated: viewPrefs.setView("list")
-    }
-    Shortcut {
-        sequence: theme.shortcutFor("bookmark")
-        enabled: engine.location_kind === "dir"
-        onActivated: core.add_bookmark(engine.current_path)
-    }
-    Shortcut {
-        sequence: theme.shortcutFor("copyPath")
-        enabled: window.gridKeyboardReady
-        onActivated: window.copyPathOfSelection()
-    }
-    Shortcut {
-        sequences: [theme.shortcutFor("properties"), "Alt+Enter"]
-        enabled: window.gridKeyboardReady || !!(window.propsDialog && window.propsDialog.visible)
-        onActivated: {
+        onRefreshRequested: window.refreshCurrentView()
+        onNewTabRequested: window.newTab((window.engine.location_kind === "dir" || window.engine.location_kind === "mtp") ? window.engine.current_path : "")
+        onCloseTabRequested: window.closeTab(window.currentTab)
+        onNextTabRequested: window.switchTab((window.currentTab + 1) % window.tabs.length)
+        onPrevTabRequested: window.switchTab((window.currentTab + window.tabs.length - 1) % window.tabs.length)
+        onNewWindowRequested: core.open_new_window((window.engine.location_kind === "dir" || window.engine.location_kind === "mtp") ? window.engine.current_path : "")
+        onNewFolderRequested: window.startNewFolder()
+        onToggleSplitRequested: window.toggleSplit()
+        onToggleSidebarRequested: sidebar.expanded = !sidebar.expanded
+        onZoomRequested: function (delta) {
+            viewPrefs.zoom(delta);
+        }
+        onZoomResetRequested: viewPrefs.setZoom(2)
+        onSetViewModeRequested: function (mode) {
+            viewPrefs.setView(mode);
+        }
+        onCopyPathRequested: window.copyPathOfSelection()
+        onTogglePropertiesRequested: {
             if (window.propsDialog && window.propsDialog.visible) {
                 window.propsDialog.close();
                 return;
             }
             var p = window.selectedPaths();
-            window.showProperties(p.length > 0 ? p : [engine.current_path]);
+            window.showProperties(p.length > 0 ? p : [window.engine.current_path]);
         }
-    }
-    Shortcut {
-        sequence: theme.shortcutFor("quit")
-        onActivated: window.close()
-    }
-
-    Shortcut {
-        sequence: "Shift+Up"
-        enabled: window.gridKeyboardReady
-        onActivated: {
-            window.keyboardNavActive = true;
-            window.activePane.moveSelection(0, -1, true);
+        onQuitRequested: window.close()
+        onKeyboardNavRequested: function (active) {
+            window.keyboardNavActive = active;
         }
-    }
-    Shortcut {
-        sequence: "Shift+Down"
-        enabled: window.gridKeyboardReady
-        onActivated: {
-            window.keyboardNavActive = true;
-            window.activePane.moveSelection(0, 1, true);
-        }
-    }
-    Shortcut {
-        sequence: "Shift+Left"
-        enabled: window.gridKeyboardReady && !window.activePane.isList()
-        onActivated: {
-            window.keyboardNavActive = true;
-            window.activePane.moveSelection(-1, 0, true);
-        }
-    }
-    Shortcut {
-        sequence: "Shift+Right"
-        enabled: window.gridKeyboardReady && !window.activePane.isList()
-        onActivated: {
-            window.keyboardNavActive = true;
-            window.activePane.moveSelection(1, 0, true);
-        }
-    }
-    Shortcut {
-        sequence: "Shift+Home"
-        enabled: window.gridKeyboardReady
-        onActivated: {
-            window.keyboardNavActive = true;
-            window.activePane.selectRow(0, false, true);
-            window.activePane.ensureVisible(0);
-        }
-    }
-    Shortcut {
-        sequence: "Shift+End"
-        enabled: window.gridKeyboardReady
-        onActivated: {
-            window.keyboardNavActive = true;
-            window.activePane.selectRow(engine.item_count - 1, false, true);
-            window.activePane.ensureVisible(engine.item_count - 1);
-        }
-    }
-
-    // Mouse back / forward buttons.
-    MouseArea {
-        anchors.fill: parent
-        z: 0
-        acceptedButtons: Qt.BackButton | Qt.ForwardButton
-        onPressed: function (mouse) {
-            if (mouse.button === Qt.BackButton && engine.can_go_back)
-                engine.go_back();
-            else if (mouse.button === Qt.ForwardButton && engine.can_go_forward)
-                engine.go_forward();
-        }
-    }
-
-    Item {
-        id: globalKeyHandler
-        anchors.fill: parent
-        focus: true
-        z: -100
-
-        Keys.onPressed: function (event) {
-            if (window.anyModalOpen)
-                return;
-            if (event.key === Qt.Key_Escape) {
-                if (window.activePane.selectedCount > 0) {
-                    window.activePane.clearSelection();
-                } else if (engine.is_searching_everywhere) {
-                    engine.clear_search();
-                    searchInput.text = "";
-                } else if (window.isAuxView) {
-                    window.showFiles();
-                }
-                window.keyboardNavActive = false;
-                event.accepted = true;
-                return;
-            }
-            if (window.gridKeyboardReady) {
-                var shift = !!(event.modifiers & Qt.ShiftModifier);
-                var pane = window.activePane;
-                switch (event.key) {
-                case Qt.Key_Up:
-                    window.keyboardNavActive = true;
-                    pane.moveSelection(0, -1, shift);
-                    event.accepted = true;
-                    return;
-                case Qt.Key_Down:
-                    window.keyboardNavActive = true;
-                    pane.moveSelection(0, 1, shift);
-                    event.accepted = true;
-                    return;
-                case Qt.Key_Left:
-                    if (!pane.isList()) {
-                        window.keyboardNavActive = true;
-                        pane.moveSelection(-1, 0, shift);
-                        event.accepted = true;
-                        return;
-                    }
-                    break;
-                case Qt.Key_Right:
-                    if (!pane.isList()) {
-                        window.keyboardNavActive = true;
-                        pane.moveSelection(1, 0, shift);
-                        event.accepted = true;
-                        return;
-                    }
-                    break;
-                case Qt.Key_Home:
-                    window.keyboardNavActive = true;
-                    pane.selectRow(0, false, shift);
-                    pane.ensureVisible(0);
-                    event.accepted = true;
-                    return;
-                case Qt.Key_End:
-                    window.keyboardNavActive = true;
-                    pane.selectRow(engine.item_count - 1, false, shift);
-                    pane.ensureVisible(engine.item_count - 1);
-                    event.accepted = true;
-                    return;
-                case Qt.Key_Return:
-                case Qt.Key_Enter:
-                    pane.openSelected();
-                    event.accepted = true;
-                    return;
-                }
-            }
-            // Type to filter: printable keys go to the search box.
-            if (!searchInput.activeFocus && window.activeView === "files" && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) && event.text.length > 0 && event.text.charCodeAt(0) > 32 && event.key !== Qt.Key_Delete) {
-                searchInput.forceActiveFocus();
-                searchInput.text = event.text;
-                searchInput.cursorPosition = searchInput.text.length;
-                event.accepted = true;
-            }
+        onClearSearchTextRequested: window.searchInput.text = ""
+        onShowFilesRequested: window.showFiles()
+        onTypeToFilterRequested: function (typedText) {
+            window.searchInput.forceActiveFocus();
+            window.searchInput.text = typedText;
+            window.searchInput.cursorPosition = window.searchInput.text.length;
         }
     }
 
@@ -1723,7 +1426,7 @@ ApplicationWindow {
                 if (r && (r.action === "mount" || r.action === "unlock") && window.pendingMountDevice.length > 0 && r.device === window.pendingMountDevice) {
                     // A wrong password reopens the existing prompt; retain the
                     // user's navigation request for the authenticated retry.
-                    var retrying = !ok && r.action === "unlock" && window.lazyVisible(passwordModalLoader) && passwordModalLoader.item.request.device === r.device;
+                    var retrying = !ok && r.action === "unlock" && overlayHost.passwordModalVisible && overlayHost.passwordModal.request.device === r.device;
                     if (!retrying) {
                         var inNewTab = window.pendingMountInNewTab;
                         window.cancelDriveOpen();
@@ -1763,15 +1466,11 @@ ApplicationWindow {
             engine.set_path(path);
         }
         onShare_link_ready: function (shareId, url) {
-            shareDialogLoader.cancelUnload();
-            shareDialogLoader.active = true;
-            shareDialogLoader.item.showReady(shareId);
+            overlayHost.showShareReady(shareId);
         }
         onShare_link_error: function (message) {
             var text = theme.resolveRustMessage(message);
-            if (shareDialogLoader.item && shareDialogLoader.item.visible)
-                shareDialogLoader.item.showError(text);
-            else
+            if (!overlayHost.showShareError(text))
                 window.toast("error", qsTr("Could not share via link: %1").arg(text));
         }
         onStarred_changed: {
@@ -1879,7 +1578,7 @@ ApplicationWindow {
             hostWidth: window.width
             settingsUrlText: window.settingsUrl()
             settingsTabLabel: window.settingsTabName()
-            viewMenuOpen: !!(viewMenuLoader.item && viewMenuLoader.item.visible)
+            viewMenuOpen: overlayHost.viewMenuOpen
             emptyTrashArmed: window.emptyTrashArmed
             onBackRequested: {
                 if (engine.is_searching_everywhere) {
@@ -1942,15 +1641,10 @@ ApplicationWindow {
                 window.activePane.openSelected();
             }
             onSearchSettingsRequested: function (sceneX, sceneY) {
-                window.openLazy(searchSettingsMenuLoader, "openAt", [sceneX, sceneY]);
+                overlayHost.openSearchSettings(sceneX, sceneY);
             }
             onToggleViewModeRequested: viewPrefs.toggleView()
-            onToggleViewMenuRequested: {
-                if (viewMenuLoader.item && viewMenuLoader.item.visible)
-                    viewMenuLoader.item.close();
-                else
-                    window.openLazy(viewMenuLoader, "openViewMenu", [topToolbar.viewAnchorItem]);
-            }
+            onToggleViewMenuRequested: overlayHost.toggleViewMenu(topToolbar.viewAnchorItem)
             onEmptyTrashRequested: window.confirmEmptyTrash(true)
             onTooltipShowRequested: function (anchor, text) {
                 tooltip.show(anchor, text);
@@ -2091,18 +1785,18 @@ ApplicationWindow {
                     currentTab: window.currentTab
                     activeView: window.activeView
                     splitView: window.splitView
-                    pane0DirName: pane0.engine.current_dir_name
-                    pane1DirName: pane1Loader.item ? pane1Loader.item.engine.current_dir_name : ""
-                    pane0Active: window.activePane === pane0
-                    pane1Active: !!(pane1Loader.item && window.activePane === pane1Loader.item)
+                    pane0DirName: window.pane0.engine.current_dir_name
+                    pane1DirName: window.pane1Loader.item ? window.pane1Loader.item.engine.current_dir_name : ""
+                    pane0Active: window.activePane === window.pane0
+                    pane1Active: !!(window.pane1Loader.item && window.activePane === window.pane1Loader.item)
                     resolveTabDestinationFn: window.resolveTabDestination
                     handleTabDropFn: window.handleTabDrop
                     onTabActivated: function (index, focusRightPane) {
                         window.switchTab(index);
-                        if (focusRightPane && pane1Loader.item)
-                            window.setActivePane(pane1Loader.item);
+                        if (focusRightPane && window.pane1Loader.item)
+                            window.setActivePane(window.pane1Loader.item);
                         else
-                            window.setActivePane(pane0);
+                            window.setActivePane(window.pane0);
                     }
                     onTabCloseRequested: function (index) {
                         window.closeTab(index);
@@ -2113,348 +1807,49 @@ ApplicationWindow {
                     onNewTabRequested: window.newTab((window.engine.location_kind === "dir" || window.engine.location_kind === "mtp") ? window.engine.current_path : "")
                 }
 
-                Item {
-                    id: mainStage
+                WorkspaceStage {
+                    id: workspaceStage
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-
-                    Item {
-                        id: paneRow
-                        anchors.fill: parent
-                        visible: window.activeView === "files"
-                        readonly property real gap: 14
-                        // 0 = single pane, 1 = two equal panes
-                        property real split: window.splitView ? 1 : 0
-                        Behavior on split {
-                            enabled: theme.animate
-                            SpringAnimation {
-                                spring: theme.springFast
-                                damping: theme.springFastDamping
-                                epsilon: 0.002
-                            }
-                        }
-                        readonly property real rightWidth: Math.max(0, Math.round((width - gap) / 2 * split))
-                        readonly property real leftWidth: width - (rightWidth > 0 ? rightWidth + gap * Math.min(1, split) : 0)
-
-                        Rectangle {
-                            id: pane0Container
-                            x: 0
-                            width: paneRow.leftWidth
-                            height: parent.height
-                            radius: theme.radiusXl
-                            color: theme.backdropSurface(theme.surfaceContainerLow)
-                            clip: true
-                            border.width: (window.splitView && window.activePane === pane0) ? 2 : (window.keyboardNavActive ? 2 : 1)
-                            border.color: (window.splitView && window.activePane === pane0) ? theme.primary : (window.keyboardNavActive ? theme.primary : theme.outlineAlpha(theme.outlineVariant))
-                            Behavior on border.color {
-                                enabled: theme.animate
-                                ColorAnimation {
-                                    duration: theme.durationFast
-                                }
-                            }
-                            Behavior on border.width {
-                                enabled: theme.animate
-                                NumberAnimation {
-                                    duration: theme.durationFast
-                                }
-                            }
-
-                            FilePane {
-                                id: pane0
-                                anchors.fill: parent
-                                anchors.margins: 14
-                                isActive: window.activePane === pane0
-                                Keys.forwardTo: [globalKeyHandler]
-                                onActivated: window.setActivePane(pane0)
-                                opacity: window.splitView && !isActive ? 0.90 : 1.0
-                            }
-                        }
-
-                        Rectangle {
-                            id: pane1Container
-                            x: paneRow.width - width
-                            width: paneRow.rightWidth
-                            height: parent.height
-                            visible: width > 2
-                            opacity: Math.min(1, paneRow.split * 1.6)
-                            radius: theme.radiusXl
-                            color: theme.backdropSurface(theme.surfaceContainerLow)
-                            clip: true
-                            border.width: (window.splitView && pane1Loader.item && window.activePane === pane1Loader.item) ? 2 : 1
-                            border.color: (window.splitView && pane1Loader.item && window.activePane === pane1Loader.item) ? theme.primary : theme.outlineAlpha(theme.outlineVariant)
-                            Behavior on border.color {
-                                enabled: theme.animate
-                                ColorAnimation {
-                                    duration: theme.durationFast
-                                }
-                            }
-                            Behavior on border.width {
-                                enabled: theme.animate
-                                NumberAnimation {
-                                    duration: theme.durationFast
-                                }
-                            }
-
-                            Loader {
-                                id: pane1Loader
-                                // Keep the pane at its full width while the container animates, so
-                                // the contents slide in rather than reflow.
-                                x: 14
-                                y: 14
-                                width: Math.max(0, Math.round((paneRow.width - paneRow.gap) / 2) - 28)
-                                height: parent.height - 28
-                                readonly property bool wantPane: window.splitView || pane1Container.visible
-                                active: false
-                                Component.onCompleted: if (wantPane)
-                                    active = true
-                                onWantPaneChanged: {
-                                    if (wantPane) {
-                                        pane1Unload.stop();
-                                        active = true;
-                                    } else if (active) {
-                                        pane1Unload.restart();
-                                    }
-                                }
-                                Timer {
-                                    id: pane1Unload
-                                    interval: 80
-                                    onTriggered: if (!pane1Loader.wantPane)
-                                        pane1Loader.active = false
-                                }
-                                onLoaded: window.seedSplit()
-                                sourceComponent: FilePane {
-                                    id: pane1
-                                    closing: !pane1Loader.wantPane
-                                    isActive: window.activePane === pane1
-                                    Keys.forwardTo: [globalKeyHandler]
-                                    onActivated: window.setActivePane(pane1)
-                                    opacity: !isActive ? 0.90 : 1.0
-                                }
-                            }
-                        }
+                    appTheme: theme
+                    activeView: window.activeView
+                    splitView: window.splitView
+                    activePane: window.activePane
+                    keyboardNavActive: window.keyboardNavActive
+                    keyForwardTarget: window.globalKeyHandler
+                    settingsOpened: window.settingsOpened
+                    settingsTab: window.settingsTab
+                    settingsSearchQuery: window.activeView === "settings" ? window.searchInput.text : ""
+                    pcOpened: window.pcOpened
+                    onActivePaneRequested: function (p) {
+                        window.setActivePane(p);
                     }
-
-                    Rectangle {
-                        id: settingsContainer
-                        anchors.fill: parent
-                        radius: theme.radiusXl
-                        color: theme.backdropSurface(theme.surfaceContainerLow)
-                        clip: true
-                        visible: opacity > 0.01
-                        opacity: window.activeView === "settings" ? 1.0 : 0.0
-                        Behavior on opacity {
-                            enabled: theme.animate
-                            NumberAnimation {
-                                duration: 200
-                                easing.type: Easing.OutCubic
-                            }
-                        }
-
-                        // Built on first open: keeps startup and memory light.
-                        Loader {
-                            id: settingsLoader
-                            anchors.fill: parent
-                            anchors.margins: 22
-                            active: window.settingsOpened
-                            sourceComponent: SettingsView {
-                                id: settingsView
-                                searchQuery: window.activeView === "settings" ? window.searchInput.text : ""
-                                Component.onCompleted: activeTab = window.settingsTab
-                                onActiveTabChanged: window.settingsTab = activeTab
-                                onSearchCleared: window.searchInput.text = ""
-                                onOpenNetworkEditorRequested: function (p) {
-                                    window.openNetworkEditor(p);
-                                }
-                                onRemoveNetworkDriveRequested: function (id, l) {
-                                    window.removeNetworkDrive(id, l);
-                                }
-                            }
-                        }
+                    onSplitLoaded: window.seedSplit()
+                    onSettingsTabSelected: function (tabIndex) {
+                        window.settingsTab = tabIndex;
                     }
-
-                    Rectangle {
-                        id: pcContainer
-                        anchors.fill: parent
-                        radius: theme.radiusXl
-                        color: theme.backdropSurface(theme.surfaceContainerLow)
-                        clip: true
-                        visible: opacity > 0.01
-                        opacity: window.activeView === "pc" ? 1.0 : 0.0
-                        Behavior on opacity {
-                            enabled: theme.animate
-                            NumberAnimation {
-                                duration: 200
-                                easing.type: Easing.OutCubic
-                            }
-                        }
-
-                        Loader {
-                            id: pcLoader
-                            anchors.fill: parent
-                            anchors.margins: 22
-                            active: window.pcOpened
-                            sourceComponent: PCView {
-                                id: pcView
-                            }
-                        }
+                    onSettingsSearchCleared: window.searchInput.text = ""
+                    onOpenNetworkEditorRequested: function (p) {
+                        window.openNetworkEditor(p);
+                    }
+                    onRemoveNetworkDriveRequested: function (id, l) {
+                        window.removeNetworkDrive(id, l);
                     }
                 }
             }
         }
     }
 
-    Loader {
-        id: opsPanelLoader
-        z: 50
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        anchors.rightMargin: 34
-        anchors.bottomMargin: 34
-        readonly property bool hasOps: core.busy || (core.operations_json || "[]").length > 2
-        active: false
-        onHasOpsChanged: {
-            if (hasOps) {
-                opsPanelUnload.stop();
-                active = true;
-            } else if (active) {
-                opsPanelUnload.restart();
-            }
-        }
-        Timer {
-            id: opsPanelUnload
-            interval: 1500
-            onTriggered: if (!opsPanelLoader.hasOps)
-                opsPanelLoader.active = false
-        }
-        sourceComponent: OperationsPanel {}
-    }
-
-    Toast {
-        id: toastItem
-        z: 60
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: 34
-    }
-    QtObject {
-        id: dragManager
-        property bool active: false
-        property bool asCopy: false
-        property bool isRmb: false
-        property var paths: []
-        property string hoverTarget: ""
-        // Engine of the pane the hovered folder is in (split view).
-        property var hoverEngine: null
-        property point cursorPos: Qt.point(0, 0)
-
-        // Never spring-open a folder that is itself being dragged.
-        function hover(path, eng) {
-            if (paths.indexOf(path) >= 0)
-                return;
-            hoverTarget = path;
-            hoverEngine = eng;
-        }
-
-        function begin(list, mouse) {
-            if (!list || list.length === 0)
-                return;
-            paths = list;
-            isRmb = (mouse.button === Qt.RightButton || !!(mouse.buttons & Qt.RightButton));
-            asCopy = !!(mouse.modifiers & Qt.ControlModifier);
-            active = true;
-            hoverTarget = "";
-            dragProxy.x = cursorPos.x;
-            dragProxy.y = cursorPos.y;
-            dragGhost.visible = true;
-            dragGhost.grabToImage(function (result) {
-                dragProxy.ghostImageSource = result.url;
-                dragGhost.visible = false;
-                if (dragManager.active)
-                    dragProxy.Drag.active = true;
-            });
-        }
-
-        function end() {
-            active = false;
-            hoverTarget = "";
-            dragProxy.Drag.active = false;
-        }
+    DragCoordinator {
+        id: dragCoordinator
+        appTheme: theme
+        activePane: window.activePane
     }
 
     // Percent-encodes each path segment so names with spaces, '#' or '%'
     // survive as URIs in other applications.
     function fileUri(path) {
-        if (path.indexOf("mtp://") === 0)
-            return path;
-        return "file://" + path.split("/").map(encodeURIComponent).join("/");
-    }
-
-    Item {
-        id: dragProxy
-        visible: false
-        width: 1
-        height: 1
-        Drag.active: false
-        Drag.dragType: Drag.Automatic
-        Drag.keys: ["text/uri-list"]
-        Drag.source: dragProxy
-        Drag.supportedActions: Qt.CopyAction | Qt.MoveAction | Qt.LinkAction
-        Drag.proposedAction: dragManager.asCopy ? Qt.CopyAction : Qt.MoveAction
-        Drag.hotSpot.x: dragGhost.width / 2
-        Drag.hotSpot.y: dragGhost.height / 2
-        Drag.imageSource: ghostImageSource
-        property url ghostImageSource: ""
-        Drag.mimeData: ({
-                "text/uri-list": dragManager.paths.map(window.fileUri).join("\r\n"),
-                "text/plain": dragManager.paths.join("\n")
-            })
-        Drag.onDragFinished: dragManager.end()
-    }
-
-    Rectangle {
-        id: dragGhost
-        visible: false
-        z: 9999
-        width: Math.max(120, ghostRow.implicitWidth + 28)
-        height: 52
-        radius: theme.radiusL
-        color: theme.surfaceContainerHighest
-        border.color: theme.primary
-        border.width: 1.5
-        Row {
-            id: ghostRow
-            anchors.centerIn: parent
-            spacing: 10
-            LoafIcon {
-                anchors.verticalCenter: parent.verticalCenter
-                name: dragManager.paths.length > 1 ? "files" : "file"
-                size: 22
-                color: theme.primary
-            }
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                text: dragManager.paths.length > 1 ? qsTr("%n file(s)", "", dragManager.paths.length) : (dragManager.paths.length === 1 ? dragManager.paths[0].split("/").pop() : "")
-                color: theme.textMain
-                font.pixelSize: theme.fs(12)
-                font.bold: true
-                elide: Text.ElideRight
-                width: Math.min(implicitWidth, 180)
-            }
-        }
-    }
-
-    // Hovering a folder during a drag opens it.
-    Timer {
-        interval: 750
-        running: dragManager.active && dragManager.hoverTarget.length > 0
-        onTriggered: {
-            if (dragManager.active && dragManager.hoverTarget.length > 0) {
-                var t = dragManager.hoverTarget;
-                var eng = dragManager.hoverEngine || window.activePane.engine;
-                dragManager.hoverTarget = "";
-                eng.set_path(t);
-            }
-        }
+        return NativeBridge.fileUri(path);
     }
     // Two-step empty trash: first click arms, a hint toast follows half a
     // second later if no second click comes, second click empties. The
@@ -3034,9 +2429,7 @@ ApplicationWindow {
                             window.toast("info", qsTr("Installing Cloudflare Tunnel agent..."));
                             core.install_cloudflared();
                         }
-                        shareDialogLoader.cancelUnload();
-                        shareDialogLoader.active = true;
-                        shareDialogLoader.item.showLoading();
+                        overlayHost.showShareLoading();
                         core.start_share(JSON.stringify(paths));
                     }
                 });
@@ -3191,7 +2584,7 @@ ApplicationWindow {
                     text: qsTr("Symlink…"),
                     icon: "link",
                     action: function () {
-                        window.openLazy(symlinkModalLoader, "openFor", [e.current_path]);
+                        overlayHost.openSymlinkModal(e.current_path);
                     }
                 }
             ];
@@ -3335,15 +2728,15 @@ ApplicationWindow {
         onRemoveNetworkDriveRequested: function (profileId, name) {
             window.removeNetworkDrive(profileId, name);
         }
-        onNewCustomTabRequested: textPrompts.openNewCustomTab()
+        onNewCustomTabRequested: window.textPrompts.openNewCustomTab()
         onOpenPcRenameRequested: function (currentName) {
-            textPrompts.openPcRename(currentName);
+            window.textPrompts.openPcRename(currentName);
         }
         onOpenDriveRenameRequested: function (drive) {
-            textPrompts.openDriveRename(drive);
+            window.textPrompts.openDriveRename(drive);
         }
         onOpenPlaceEditRequested: function (place) {
-            window.openLazy(placeEditLoader, "openFor", [place]);
+            overlayHost.openPlaceEdit(place);
         }
         onOpenDriveRequested: function (drive, newTab) {
             window.openDrive(drive, newTab);
@@ -3353,188 +2746,86 @@ ApplicationWindow {
         }
     }
 
-    LazyOverlayLoader {
-        id: searchSettingsMenuLoader
-        sourceComponent: Component {
-            SearchSettingsMenu {
-                appTheme: theme
-                engine: window.engine
-                searchScope: window.searchScope
-                onFilterFolderRequested: {
-                    if (window.engine.is_searching_everywhere) {
-                        window.engine.clear_search();
-                        if (window.searchInput.text.trim().length > 0)
-                            window.engine.set_filter(window.searchInput.text.trim());
-                    }
-                }
-                onSearchSubfoldersRequested: {
-                    if (window.engine.is_searching_everywhere && window.searchScope === "folder") {
-                        window.engine.clear_search();
-                        if (window.searchInput.text.trim().length > 0)
-                            window.engine.set_filter(window.searchInput.text.trim());
-                        return;
-                    }
-                    window.searchScope = "folder";
-                    var q = window.searchInput.text.trim();
-                    if (q.length > 0) {
-                        window.engine.set_filter("");
-                        window.engine.search(q, "folder", theme.searchContents);
-                    } else {
-                        window.searchInput.forceActiveFocus();
-                    }
-                }
-                onSearchEverywhereRequested: {
-                    if (window.engine.is_searching_everywhere && window.searchScope === "home") {
-                        window.engine.clear_search();
-                        if (window.searchInput.text.trim().length > 0)
-                            window.engine.set_filter(window.searchInput.text.trim());
-                        return;
-                    }
-                    window.searchScope = "home";
-                    var q = window.searchInput.text.trim();
-                    if (q.length > 0) {
-                        window.engine.set_filter("");
-                        window.engine.search(q, "home", theme.searchContents);
-                    } else {
-                        window.searchInput.forceActiveFocus();
-                    }
-                }
-                onSearchContentsToggled: function (c) {
-                    theme.searchContents = c;
-                    if (window.engine.is_searching_everywhere && window.searchInput.text.trim().length > 0)
-                        window.engine.search(window.searchInput.text.trim(), window.searchScope, theme.searchContents);
-                }
-            }
-        }
-    }
-
-    LazyOverlayLoader {
-        id: symlinkModalLoader
-        sourceComponent: Component {
-            SymlinkDialog {
-                appTheme: theme
-                coreBackend: core
-                onSymlinkCreated: function (fullLink) {
-                    window.activePane.pendingSelect = [fullLink];
-                    window.activePane.engine.refresh();
-                    window.toast("info", qsTr("Symlink created"));
-                }
-                onSymlinkFailed: window.toast("error", qsTr("Could not create symlink"))
-            }
-        }
-    }
     function openDriveContextMenu(d, x, y) {
         contextMenuHost.openDriveMenu(d, x, y);
     }
-    LazyOverlayLoader {
-        id: viewMenuLoader
-        sourceComponent: Component {
-            ViewOptionsMenu {
-                appTheme: theme
-                engine: window.engine
-                viewPrefs: window.viewPrefs
-                showHidden: window.showHidden
-                splitView: window.splitView
-                onToggleSplitRequested: window.toggleSplit()
-            }
-        }
-    }
+
     // One shared hover tooltip for the whole app (see components/LoafTooltip.qml).
     LoafTooltip {
         id: tooltip
     }
-    Component {
-        id: quickLookComponent
-        QuickLook {}
-    }
-    // Rarely used dialogs: unloaded again a moment after they close so their
-    // item trees (and bindings) don't stay alive for the rest of the session.
-    LazyOverlayLoader {
-        id: propsDialogLoader
-        sourceComponent: PropertiesDialog {}
-    }
-    LazyOverlayLoader {
-        id: batchRenameLoader
-        sourceComponent: BatchRenameDialog {}
-    }
-    LazyOverlayLoader {
-        id: shareDialogLoader
-        sourceComponent: ShareLinkDialog {}
-    }
-    LazyOverlayLoader {
-        id: conflictDialogLoader
-        sourceComponent: ConflictDialog {}
-    }
 
-    MainTextPrompts {
-        id: textPrompts
+    OverlayHost {
+        id: overlayHost
         appTheme: theme
         coreBackend: core
-        currentDirectoryPath: window.engine.current_path
+        engine: window.engine
+        activePane: window.activePane
+        viewPrefs: window.viewPrefs
+        showHidden: window.showHidden
+        splitView: window.splitView
+        searchScope: window.searchScope
+        hostWidth: window.width
+        hostHeight: window.height
+        onPreviewItemRequested: function (path) {
+            window.previewItem(path);
+        }
+        onToastRequested: function (kind, message) {
+            window.toast(kind, message);
+        }
+        onToggleSplitRequested: window.toggleSplit()
+        onFilterFolderRequested: {
+            if (window.engine.is_searching_everywhere) {
+                window.engine.clear_search();
+                if (window.searchInput.text.trim().length > 0)
+                    window.engine.set_filter(window.searchInput.text.trim());
+            }
+        }
+        onSearchSubfoldersRequested: {
+            if (window.engine.is_searching_everywhere && window.searchScope === "folder") {
+                window.engine.clear_search();
+                if (window.searchInput.text.trim().length > 0)
+                    window.engine.set_filter(window.searchInput.text.trim());
+                return;
+            }
+            window.searchScope = "folder";
+            var q = window.searchInput.text.trim();
+            if (q.length > 0) {
+                window.engine.set_filter("");
+                window.engine.search(q, "folder", theme.searchContents);
+            } else {
+                window.searchInput.forceActiveFocus();
+            }
+        }
+        onSearchEverywhereRequested: {
+            if (window.engine.is_searching_everywhere && window.searchScope === "home") {
+                window.engine.clear_search();
+                if (window.searchInput.text.trim().length > 0)
+                    window.engine.set_filter(window.searchInput.text.trim());
+                return;
+            }
+            window.searchScope = "home";
+            var q = window.searchInput.text.trim();
+            if (q.length > 0) {
+                window.engine.set_filter("");
+                window.engine.search(q, "home", theme.searchContents);
+            } else {
+                window.searchInput.forceActiveFocus();
+            }
+        }
+        onSearchContentsToggled: function (c) {
+            theme.searchContents = c;
+            if (window.engine.is_searching_everywhere && window.searchInput.text.trim().length > 0)
+                window.engine.search(window.searchInput.text.trim(), window.searchScope, theme.searchContents);
+        }
         onItemCreated: function (createdPath) {
             window.activePane.pendingSelect = [createdPath];
         }
         onSelectPatternRequested: function (pattern) {
             window.activePane.selectPattern(pattern);
         }
-    }
-
-    LazyOverlayLoader {
-        id: passwordModalLoader
-        sourceComponent: Component {
-            PasswordDialog {}
-        }
-    }
-    LazyOverlayLoader {
-        id: networkDialogLoader
-        sourceComponent: Component {
-            NetworkDriveDialog {}
-        }
-    }
-    LazyOverlayLoader {
-        id: confirmDialogLoader
-        canUnload: !item || item.queue.length === 0
-        sourceComponent: Component {
-            ConfirmDialog {}
-        }
-    }
-    LazyOverlayLoader {
-        id: placeEditLoader
-        sourceComponent: Component {
-            PlaceEditDialog {}
-        }
-    }
-    LazyOverlayLoader {
-        id: customizePlacesLoader
-        sourceComponent: Component {
-            CustomizeSidebarDialog {
-                appTheme: theme
-                coreBackend: core
-                hostWidth: window.width
-                hostHeight: window.height
-                onAddPlaceRequested: textPrompts.openAddPlace()
-                onNewCustomTabRequested: textPrompts.openNewCustomTab()
-                onAddFolderToTabRequested: function (tabId) {
-                    textPrompts.openAddFolderToTab(tabId);
-                }
-                onRenameCustomTabRequested: function (tabId) {
-                    textPrompts.openRenameCustomTab(tabId);
-                }
-                onRemoveNetworkDriveRequested: function (profileId, name) {
-                    window.removeNetworkDrive(profileId, name);
-                }
-                onOpenNetworkEditorRequested: window.openNetworkEditor({})
-            }
-        }
-    }
-
-    LazyOverlayLoader {
-        id: customizeContextMenuDialogLoader
-        sourceComponent: Component {
-            CustomizeContextMenuDialog {
-                appTheme: theme
-                coreBackend: core
-            }
+        onRemoveNetworkDriveRequested: function (profileId, label) {
+            window.removeNetworkDrive(profileId, label);
         }
     }
 }

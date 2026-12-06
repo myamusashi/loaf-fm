@@ -608,8 +608,11 @@ qt_add_qml_module(loaf_qml_app
     DEPENDENCIES Loaf.Core Loaf.Theme Loaf.Shaders Loaf.Components Loaf.FilePane Loaf.Dialogs Loaf.Settings M3Shapes
     QML_FILES
         qml/app/ContextMenuHost.qml
+        qml/app/DragCoordinator.qml
         qml/app/DriveCard.qml
+        qml/app/GlobalShortcuts.qml
         qml/app/OperationsPanel.qml
+        qml/app/OverlayHost.qml
         qml/app/PCView.qml
         qml/app/PcCustomizePanel.qml
         qml/app/PcFrequentSection.qml
@@ -632,6 +635,7 @@ qt_add_qml_module(loaf_qml_app
         qml/app/Toast.qml
         qml/app/TopToolbar.qml
         qml/app/ViewOptionsMenu.qml
+        qml/app/WorkspaceStage.qml
 )
 
 # Entry QML module ("Loaf") — main.qml + translations
