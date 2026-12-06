@@ -35,11 +35,6 @@ SelectionOverlay {
         repaintTimer.restart();
     }
 
-    // Canvas styles need CSS strings; preserved for dead-code cleanup in 6.7e.
-    function cssColor(c: color): string {
-        return "rgba(" + Math.round(c.r * 255) + "," + Math.round(c.g * 255) + "," + Math.round(c.b * 255) + "," + c.a + ")";
-    }
-
     function paintSelection(): void {
         if (selectionCanvas.selectedCount <= 0) {
             selectionCanvas.clearRectangles();
