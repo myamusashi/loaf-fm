@@ -24,10 +24,10 @@ jobs:
       - name: Run Nix unit tests & format check (-Werror, contracts=enforce)
         run: nix build .#checks.x86_64-linux.unit-tests --print-build-logs
 
-      - name: Run ASan + UBSan + LSan unit tests (loaf_core_lib only)
+      - name: Run ASan + UBSan + LSan unit tests (static loaf_core_lib)
         run: |
           nix develop --command bash -lc '
-            cmake --preset asan
+            cmake --preset asan -DLOAF_SHARED_CORE=OFF
             cmake --build --preset asan --target loaf_tests
             ASAN_OPTIONS=detect_leaks=1:print_summary=1 ctest --preset asan --output-on-failure
           '
