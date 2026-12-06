@@ -4,7 +4,6 @@
 
 #include "qcoreapplication.h"
 #include "qprocess.h"
-#include "qrunnable.h"
 #include "qthread.h"
 #include "qthreadpool.h"
 
@@ -37,21 +36,6 @@ namespace loaf {
             const char* val = std::getenv(name);
             return val ? std::string(val) : std::string();
         }
-
-        class CTaskRunnable final : public QRunnable {
-          public:
-            explicit CTaskRunnable(std::move_only_function<void()> task) : mTask(std::move(task)) {
-                setAutoDelete(true);
-            }
-
-            void run() override {
-                if (mTask)
-                    mTask();
-            }
-
-          private:
-            std::move_only_function<void()> mTask;
-        };
 
     } // namespace
 
@@ -351,22 +335,22 @@ namespace loaf {
 
     void runInteractive(std::move_only_function<void()> task) {
         if (task)
-            interactiveThreadPool()->start(new CTaskRunnable(std::move(task)));
+            CWorkerThread::shared().postInteractive(std::move(task));
     }
 
     void runInteractive(std::move_only_function<void(std::stop_token)> task) {
         if (task)
-            interactiveThreadPool()->start(new CTaskRunnable([fn = std::move(task)]() mutable { fn(std::stop_token{}); }));
+            CWorkerThread::shared().postInteractive(std::move(task));
     }
 
     void runBulk(std::move_only_function<void()> task) {
         if (task)
-            bulkThreadPool()->start(new CTaskRunnable(std::move(task)));
+            CWorkerThread::shared().postBulk(std::move(task));
     }
 
     void runBulk(std::move_only_function<void(std::stop_token)> task) {
         if (task)
-            bulkThreadPool()->start(new CTaskRunnable([fn = std::move(task)]() mutable { fn(std::stop_token{}); }));
+            CWorkerThread::shared().postBulk(std::move(task));
     }
 
     bool hasInteractivePending() noexcept {
@@ -386,6 +370,7 @@ namespace loaf {
     }
 
     void shutdownThreadPools(int timeoutMs) {
+        CWorkerThread::shared().shutdown();
         interactiveThreadPool()->clear();
         bulkThreadPool()->clear();
         QThreadPool::globalInstance()->clear();
