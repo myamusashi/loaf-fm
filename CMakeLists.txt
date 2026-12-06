@@ -233,6 +233,8 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/fs/entry_serializer.cpp
     cpp/src/fs/pane_selection.hpp
     cpp/src/fs/pane_selection.cpp
+    cpp/src/fs/picker_filter.hpp
+    cpp/src/fs/picker_filter.cpp
     cpp/src/fs/file_pane_model.hpp
     cpp/src/fs/file_pane_model.cpp
     cpp/src/desktop/theme_engine.hpp
