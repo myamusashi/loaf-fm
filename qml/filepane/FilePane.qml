@@ -57,8 +57,6 @@ Item {
     readonly property bool listHasDetail: paneEngine.location_kind === "recent" || paneEngine.location_kind === "starred" || paneEngine.location_kind === "trash" || paneEngine.location_kind === "search"
     readonly property int listRowH: Math.max(Math.round((listHasDetail ? 50 : 38) * Math.max(0.85, Math.min(1.3, zoom)) * theme.densityFactor), Math.ceil(theme.fs(13) + (listHasDetail ? theme.fs(10) + 20 : 18)))
     readonly property int iconSize: Math.round(42 * zoom)
-    // Bookshelf covers follow the icon size; sqrt keeps the 4x-8x levels usable.
-    readonly property int discWidth: Math.round(140 * Math.sqrt(zoom))
     // Thumbnails are requested for the zoom being animated to, not every
     // step of the spring, so a zoom change loads each one once.
     readonly property int thumbBox: Math.round(46 * theme.zoom)
@@ -496,7 +494,7 @@ Item {
 
         // Title, item count and selection count.
         FilePaneHeader {
-            visible: pane.showHeader && !pane.showGameCarousel
+            visible: pane.showHeader
             Layout.fillWidth: true
             appTheme: theme
             engineModel: paneEngine
