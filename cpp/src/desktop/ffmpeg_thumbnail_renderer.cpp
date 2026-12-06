@@ -1,6 +1,8 @@
 #include "ffmpeg_thumbnail_renderer.hpp"
 
+#include "qbuffer.h"
 #include "qfile.h"
+#include "qimagereader.h"
 #include "qtransform.h"
 
 extern "C" {
@@ -137,7 +139,7 @@ namespace loaf {
             return mean < 14.0 && variance < 45.0;
         }
 
-        QImage frameToScaledImage(const AVFrame* frame, const AVStream* stream, int targetSize) {
+        QImage frameToScaledImage(const AVFrame* frame, const AVStream* stream, int targetSize, CSwsContextPtr& cachedSws) {
             if (frame == nullptr || frame->width <= 0 || frame->height <= 0)
                 return {};
             AVRational sampleAspect = frame->sample_aspect_ratio;
@@ -148,26 +150,32 @@ namespace loaf {
             if (sampleAspect.num > 0 && sampleAspect.den > 0 && sampleAspect.num != sampleAspect.den)
                 displayWidth = displayWidth * static_cast<double>(sampleAspect.num) / static_cast<double>(sampleAspect.den);
 
-            const double   scale     = std::min(1.0, static_cast<double>(targetSize) / std::max(displayWidth, displayHeight));
-            const int      outWidth  = std::max(1, static_cast<int>(std::lround(displayWidth * scale)));
-            const int      outHeight = std::max(1, static_cast<int>(std::lround(displayHeight * scale)));
+            const double scale     = std::min(1.0, static_cast<double>(targetSize) / std::max(displayWidth, displayHeight));
+            const int    outWidth  = std::max(1, static_cast<int>(std::lround(displayWidth * scale)));
+            const int    outHeight = std::max(1, static_cast<int>(std::lround(displayHeight * scale)));
 
-            CSwsContextPtr sws(sws_getContext(frame->width, frame->height, static_cast<AVPixelFormat>(frame->format), outWidth, outHeight, AV_PIX_FMT_RGBA, SWS_BILINEAR, nullptr,
-                                              nullptr, nullptr));
-            if (!sws)
+            SwsContext*  sws = sws_getCachedContext(cachedSws.get(), frame->width, frame->height, static_cast<AVPixelFormat>(frame->format), outWidth, outHeight, AV_PIX_FMT_RGBA,
+                                                    SWS_BILINEAR, nullptr, nullptr, nullptr);
+            if (sws == nullptr) {
+                cachedSws.reset();
                 return {};
+            }
+            if (sws != cachedSws.get()) {
+                (void)cachedSws.release();
+                cachedSws.reset(sws);
+            }
 
             QImage        out(outWidth, outHeight, QImage::Format_RGBA8888);
             std::uint8_t* dstData[4]     = {out.bits(), nullptr, nullptr, nullptr};
             int           dstLinesize[4] = {static_cast<int>(out.bytesPerLine()), 0, 0, 0};
-            if (sws_scale(sws.get(), frame->data, frame->linesize, 0, frame->height, dstData, dstLinesize) <= 0)
+            if (sws_scale(cachedSws.get(), frame->data, frame->linesize, 0, frame->height, dstData, dstLinesize) <= 0)
                 return {};
 
             const int rotation = extractRotationDegrees(stream, frame);
             if (rotation != 0) {
                 QTransform transform;
                 transform.rotate(rotation);
-                out = out.transformed(transform, Qt::SmoothTransformation);
+                out = out.transformed(transform, Qt::FastTransformation);
             }
             return out;
         }
@@ -178,8 +186,17 @@ namespace loaf {
             const AVPacket& attached = stream->attached_pic;
             if (attached.data == nullptr || attached.size <= 0)
                 return {};
-            QImage cover;
-            if (!cover.loadFromData(attached.data, attached.size))
+            QByteArray rawData = QByteArray::fromRawData(reinterpret_cast<const char*>(attached.data), attached.size);
+            QBuffer    buffer(&rawData);
+            if (!buffer.open(QIODevice::ReadOnly))
+                return {};
+            QImageReader reader(&buffer);
+            reader.setAutoTransform(true);
+            const QSize full = reader.size();
+            if (full.isValid() && (full.width() > targetSize || full.height() > targetSize))
+                reader.setScaledSize(full.scaled(targetSize, targetSize, Qt::KeepAspectRatio));
+            QImage cover = reader.read();
+            if (cover.isNull())
                 return {};
             if (cover.width() > targetSize || cover.height() > targetSize)
                 cover = cover.scaled(targetSize, targetSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
@@ -266,8 +283,9 @@ namespace loaf {
         if (avcodec_open2(codecContext.get(), decoder, nullptr) < 0)
             return {EThumbnailRenderStatus::Failed, {}};
 
-        CFramePtr  frame(av_frame_alloc());
-        CPacketPtr packet(av_packet_alloc());
+        CFramePtr      frame(av_frame_alloc());
+        CPacketPtr     packet(av_packet_alloc());
+        CSwsContextPtr cachedSws;
         if (!frame || !packet)
             return {EThumbnailRenderStatus::TransientError, {}};
 
@@ -294,7 +312,7 @@ namespace loaf {
                 if (!isVideoPacket || (sendResult < 0 && sendResult != AVERROR(EAGAIN)))
                     continue;
                 if (avcodec_receive_frame(codecContext.get(), frame.get()) == 0) {
-                    QImage image = frameToScaledImage(frame.get(), videoStream, targetSize);
+                    QImage image = frameToScaledImage(frame.get(), videoStream, targetSize, cachedSws);
                     av_frame_unref(frame.get());
                     if (!image.isNull())
                         return image;
@@ -303,7 +321,7 @@ namespace loaf {
             (void)avcodec_send_packet(codecContext.get(), nullptr);
             QImage drained;
             if (avcodec_receive_frame(codecContext.get(), frame.get()) == 0) {
-                drained = frameToScaledImage(frame.get(), videoStream, targetSize);
+                drained = frameToScaledImage(frame.get(), videoStream, targetSize, cachedSws);
                 av_frame_unref(frame.get());
             }
             avcodec_flush_buffers(codecContext.get());

@@ -78,6 +78,7 @@ namespace loaf {
 
         struct SPngStreamState {
             std::vector<png_byte>      rowBuffer;
+            std::vector<std::uint16_t> xMap;
             std::vector<std::uint64_t> accumBuffer;
             std::vector<std::uint32_t> countBuffer;
             std::uint32_t              srcWidth  = 0;
@@ -129,25 +130,34 @@ namespace loaf {
             const std::uint64_t dstW = static_cast<std::uint64_t>(state.dstWidth);
             const std::uint64_t dstH = static_cast<std::uint64_t>(state.dstHeight);
 
+            state.xMap.resize(state.srcWidth);
+            for (std::uint32_t sx = 0; sx < state.srcWidth; ++sx)
+                state.xMap[sx] = static_cast<std::uint16_t>((static_cast<std::uint64_t>(sx) * dstW) / srcW);
+
+            std::uint64_t* const       accumBase = state.accumBuffer.data();
+            std::uint32_t* const       countBase = state.countBuffer.data();
+            const std::uint16_t* const xMapData  = state.xMap.data();
+
             for (std::uint32_t sy = 0; sy < state.srcHeight; ++sy) {
                 if ((sy & 63U) == 0U && (cancelled.load(std::memory_order_relaxed) || shutdown.load(std::memory_order_relaxed))) {
                     state.cancelled = true;
                     return;
                 }
                 png_read_row(pngPtr, state.rowBuffer.data(), nullptr);
-                const std::size_t dy       = static_cast<std::size_t>((static_cast<std::uint64_t>(sy) * dstH) / srcH);
-                const std::size_t dstRowOf = dy * static_cast<std::size_t>(dstW);
-                const png_byte*   srcRow   = state.rowBuffer.data();
+                const std::size_t    dy       = static_cast<std::size_t>((static_cast<std::uint64_t>(sy) * dstH) / srcH);
+                const std::size_t    dstRowOf = dy * static_cast<std::size_t>(dstW);
+                std::uint64_t* const accRow   = accumBase + dstRowOf * 4U;
+                std::uint32_t* const cntRow   = countBase + dstRowOf;
+                const png_byte*      srcRow   = state.rowBuffer.data();
                 for (std::uint32_t sx = 0; sx < state.srcWidth; ++sx) {
-                    const std::size_t dx     = static_cast<std::size_t>((static_cast<std::uint64_t>(sx) * dstW) / srcW);
-                    const std::size_t dstIdx = dstRowOf + dx;
-                    const std::size_t accIdx = dstIdx * 4U;
+                    const std::size_t dx     = xMapData[sx];
+                    const std::size_t accIdx = dx * 4U;
                     const std::size_t srcIdx = static_cast<std::size_t>(sx) * 4U;
-                    state.accumBuffer[accIdx + 0U] += srcRow[srcIdx + 0U];
-                    state.accumBuffer[accIdx + 1U] += srcRow[srcIdx + 1U];
-                    state.accumBuffer[accIdx + 2U] += srcRow[srcIdx + 2U];
-                    state.accumBuffer[accIdx + 3U] += srcRow[srcIdx + 3U];
-                    ++state.countBuffer[dstIdx];
+                    accRow[accIdx + 0U] += srcRow[srcIdx + 0U];
+                    accRow[accIdx + 1U] += srcRow[srcIdx + 1U];
+                    accRow[accIdx + 2U] += srcRow[srcIdx + 2U];
+                    accRow[accIdx + 3U] += srcRow[srcIdx + 3U];
+                    ++cntRow[dx];
                 }
             }
             state.ok = true;
@@ -292,9 +302,13 @@ namespace loaf {
         QImage img(source.size(), source.format());
         if (source.colorCount() > 0)
             img.setColorTable(source.colorTable());
-        const qsizetype rowBytes = std::min(source.bytesPerLine(), img.bytesPerLine());
-        for (int y = 0; y < source.height(); ++y)
-            std::memcpy(img.scanLine(y), source.constScanLine(y), static_cast<std::size_t>(rowBytes));
+        if (source.bytesPerLine() == img.bytesPerLine()) {
+            std::memcpy(img.bits(), source.constBits(), static_cast<std::size_t>(source.sizeInBytes()));
+        } else {
+            const qsizetype rowBytes = std::min(source.bytesPerLine(), img.bytesPerLine());
+            for (int y = 0; y < source.height(); ++y)
+                std::memcpy(img.scanLine(y), source.constScanLine(y), static_cast<std::size_t>(rowBytes));
+        }
         return img;
     }
 

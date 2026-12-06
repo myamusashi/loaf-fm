@@ -372,8 +372,13 @@ namespace loaf {
                     QImage out = img;
                     if (img.width() > mRequested.width() && img.height() > mRequested.height())
                         out = img.scaled(mRequested, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
-                    const QSize crop = mRequested.scaled(out.size(), Qt::KeepAspectRatio).boundedTo(mRequested);
-                    mImage           = rounded(out.copy((out.width() - crop.width()) / 2, (out.height() - crop.height()) / 2, crop.width(), crop.height()));
+                    const QSize crop  = mRequested.scaled(out.size(), Qt::KeepAspectRatio).boundedTo(mRequested);
+                    const int   cropX = (out.width() - crop.width()) / 2;
+                    const int   cropY = (out.height() - crop.height()) / 2;
+                    if (mRoundCorners)
+                        mImage = roundedCropped(out, cropX, cropY, crop.width(), crop.height());
+                    else
+                        mImage = out.copy(cropX, cropY, crop.width(), crop.height());
                     return;
                 }
                 if (mRequested.isValid() && !mRequested.isEmpty() && (img.width() > mRequested.width() || img.height() > mRequested.height()))
@@ -385,14 +390,23 @@ namespace loaf {
             [[nodiscard]] QImage rounded(const QImage& img) const {
                 if (!mRoundCorners || img.isNull())
                     return img;
-                QImage out(img.size(), QImage::Format_ARGB32_Premultiplied);
+                return roundedCropped(img, 0, 0, img.width(), img.height());
+            }
+
+            [[nodiscard]] static QImage roundedCropped(const QImage& img, int cropX, int cropY, int width, int height) {
+                if (img.isNull() || width <= 0 || height <= 0)
+                    return {};
+                QImage out(width, height, QImage::Format_ARGB32_Premultiplied);
                 out.fill(Qt::transparent);
                 QPainter painter(&out);
                 painter.setRenderHint(QPainter::Antialiasing);
                 painter.setPen(Qt::NoPen);
-                painter.setBrush(QBrush(img));
-                const qreal radius = qMin(img.width(), img.height()) / 6.0;
-                painter.drawRoundedRect(QRectF(0, 0, img.width(), img.height()), radius, radius);
+                QBrush brush(img);
+                if (cropX != 0 || cropY != 0)
+                    brush.setTransform(QTransform::fromTranslate(-cropX, -cropY));
+                painter.setBrush(brush);
+                const qreal radius = qMin(width, height) / 6.0;
+                painter.drawRoundedRect(QRectF(0, 0, width, height), radius, radius);
                 return out;
             }
 
@@ -419,18 +433,50 @@ namespace loaf {
             bool       roundCorners = false;
         };
 
+        [[nodiscard]] QByteArray decodeHexAscii(QStringView hex) {
+            auto nibble = [](char16_t ch) noexcept -> int {
+                if (ch >= u'0' && ch <= u'9')
+                    return static_cast<int>(ch - u'0');
+                if (ch >= u'a' && ch <= u'f')
+                    return 10 + static_cast<int>(ch - u'a');
+                if (ch >= u'A' && ch <= u'F')
+                    return 10 + static_cast<int>(ch - u'A');
+                return -1;
+            };
+            QByteArray out;
+            out.reserve((hex.size() + 1) / 2);
+            bool odd     = true;
+            int  current = 0;
+            for (const QChar qc : hex) {
+                const int val = nibble(qc.unicode());
+                if (val < 0)
+                    continue;
+                if (odd) {
+                    current = val << 4;
+                    odd     = false;
+                } else {
+                    out.append(static_cast<char>(current | val));
+                    odd = true;
+                }
+            }
+            if (!odd)
+                out.append(static_cast<char>(current >> 4));
+            return out;
+        }
+
         SParsedThumbId parseThumbId(const QString& id) {
-            SParsedThumbId parsed;
-            parsed.cover           = id.contains(QLatin1StringView("/cover"));
-            parsed.roundCorners    = id.endsWith(QLatin1StringView("/round"));
-            const qsizetype  slash = id.indexOf(QLatin1Char('/'));
-            const QString    head  = slash >= 0 ? id.left(slash) : id;
-            const qsizetype  dash  = head.indexOf(QLatin1Char('-'));
-            const QByteArray hex   = (dash >= 0 ? head.left(dash) : head).toLatin1();
-            parsed.rawPath         = QByteArray::fromHex(hex);
+            SParsedThumbId    parsed;
+            const QStringView view(id);
+            parsed.cover            = view.contains(QLatin1StringView("/cover"));
+            parsed.roundCorners     = view.endsWith(QLatin1StringView("/round"));
+            const qsizetype   slash = view.indexOf(QLatin1Char('/'));
+            const QStringView head  = slash >= 0 ? view.first(slash) : view;
+            const qsizetype   dash  = head.indexOf(QLatin1Char('-'));
+            const QStringView hex   = dash >= 0 ? head.first(dash) : head;
+            parsed.rawPath          = decodeHexAscii(hex);
             if (dash >= 0 && dash + 1 < head.size()) {
                 bool         ok = false;
-                const qint64 mt = head.mid(dash + 1).toLongLong(&ok);
+                const qint64 mt = head.sliced(dash + 1).toLongLong(&ok);
                 if (ok && mt > 0)
                     parsed.mtime = mt;
             }
@@ -460,6 +506,8 @@ namespace loaf {
             if (!work.deferredCacheKey().isEmpty()) {
                 std::move_only_function<void()> retry = [rawPath = std::move(rawPath), mtimeHint, requestedSize, cover, roundCorners, cancelled = std::move(cancelled),
                                                          shutdown = std::move(shutdown), responseToken = std::move(responseToken), response = std::move(response)]() mutable {
+                    if (cancelled->load(std::memory_order_relaxed) || shutdown->load(std::memory_order_relaxed) || workerStopRequested())
+                        return;
                     runThumbnailJob(std::move(rawPath), mtimeHint, requestedSize, cover, roundCorners, std::move(cancelled), std::move(shutdown), std::move(responseToken),
                                     std::move(response));
                 };
