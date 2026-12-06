@@ -60,30 +60,18 @@ ApplicationWindow {
     // are file-scoped.
     readonly property alias viewPrefs: viewPrefsManager
 
+    ViewPrefsController {
+        id: viewPrefsBackend
+    }
+
+    SessionController {
+        id: sessionController
+    }
+
     QtObject {
         id: viewPrefsManager
 
-        readonly property string universalKey: "viewPrefsUniversal"
-        readonly property string dirsKey: "viewPrefsDirs"
-        readonly property int maxDirs: 500
-
-        property var universal: null
-        property var dirs: ({})
-        // Effective mode for the active folder: "dir" (own set), "universal"
-        // (universal pin) or "parent" (inheriting from an ancestor).
-        property string mode: "parent"
-
-        function load() {
-            var u = theme.readSetting(universalKey);
-            universal = (u && u.length > 0) ? JSON.parse(u) : null;
-            if (!universal) {
-                universal = liveSnapshot(pane0.engine);
-                saveUniversal();
-            }
-            var d = theme.readSetting(dirsKey);
-            dirs = (d && d.length > 0) ? JSON.parse(d) : {};
-            refreshMode();
-        }
+        readonly property alias mode: viewPrefsBackend.mode
 
         function liveSnapshot(eng) {
             return {
@@ -98,34 +86,9 @@ ApplicationWindow {
             };
         }
 
-        function parentPath(p) {
-            if (!p || p.length <= 1)
-                return "";
-            var i = p.lastIndexOf("/");
-            return i <= 0 ? "/" : p.substring(0, i);
-        }
-
-        // Nearest entry at path or above it, climbing through "parent"
-        // entries and absent folders. Null means nothing pinned anywhere
-        // up to the root, i.e. the universal set applies.
-        function resolveEntry(path) {
-            var cur = path;
-            while (cur && cur.length > 0) {
-                var e = dirs[cur];
-                if (e && e.mode !== "parent")
-                    return e;
-                if (cur === "/")
-                    return null;
-                cur = parentPath(cur);
-            }
-            return null;
-        }
-
-        function scopeFor(path, eng) {
-            if (eng && eng.location_kind !== "dir")
-                return universal;
-            var e = resolveEntry(path);
-            return (e && e.mode === "dir") ? e.prefs : universal;
+        function load() {
+            viewPrefsBackend.load(liveSnapshot(pane0.engine));
+            refreshMode();
         }
 
         function applyTo(eng, p, withZoom) {
@@ -139,14 +102,9 @@ ApplicationWindow {
         function syncPane(eng) {
             if (!eng)
                 return;
-            var p = scopeFor(eng.current_path, eng);
+            var p = viewPrefsBackend.scopeFor(eng.current_path, eng.location_kind);
             if (!p)
                 return;
-            if (p.view === "bookshelf") {
-                p = Object.assign({}, p, {
-                    view: "grid"
-                });
-            }
             applyTo(eng, p, eng === window.engine);
             if (eng === window.engine)
                 refreshMode();
@@ -159,78 +117,24 @@ ApplicationWindow {
             refreshMode();
         }
 
-        // Mode of the active folder's own pin, for the pill display.
-        // Inherited scopes stay invisible; resolution lives in resolveEntry.
         function refreshMode() {
             var eng = window.engine;
-            var e = eng && eng.location_kind === "dir" ? dirs[eng.current_path] : null;
-            mode = e ? e.mode : ((eng && eng.location_kind === "dir") ? "parent" : "universal");
-        }
-
-        function saveUniversal() {
-            theme.writeSetting(universalKey, JSON.stringify(universal));
-        }
-
-        function saveDirs() {
-            var keys = Object.keys(dirs);
-            if (keys.length > maxDirs) {
-                for (var i = 0; i < keys.length - maxDirs; ++i)
-                    delete dirs[keys[i]];
-            }
-            theme.writeSetting(dirsKey, JSON.stringify(dirs));
+            viewPrefsBackend.refreshMode(eng ? eng.current_path : "", eng ? eng.location_kind : "");
         }
 
         function set(key, value) {
             var eng = window.engine;
             if (!eng)
                 return;
-            var path = eng.current_path;
-            // Route by this folder's own entry, not the effective mode: an
-            // inherited dir scope belongs to an ancestor.
-            var selfEntry = eng.location_kind === "dir" ? dirs[path] : null;
-            if (selfEntry && selfEntry.mode === "dir") {
-                selfEntry.prefs[key] = value;
-                saveDirs();
-            } else if (selfEntry && selfEntry.mode === "universal") {
-                universal[key] = value;
-                saveUniversal();
-            } else if (eng.location_kind === "dir") {
-                // Inheriting (or pinned to parent): editing pins an own set
-                // on this folder instead of mutating an ancestor's entry.
-                var prefs = liveSnapshot(eng);
-                prefs[key] = value;
-                dirs[path] = {
-                    mode: "dir",
-                    prefs: prefs
-                };
-                saveDirs();
-            } else {
-                universal[key] = value;
-                saveUniversal();
-            }
+            viewPrefsBackend.setPreference(eng.location_kind, eng.current_path, liveSnapshot(eng), key, value);
             syncAll();
         }
 
-        // Switch the active folder between the three modes: "dir" keeps its
-        // own set, "universal" pins the shared set, "parent" resumes
-        // inheriting from the nearest ancestor with a pin. The folder's
-        // stored set is kept through every switch, so flipping back to This
-        // folder restores it.
         function setMode(m) {
             var eng = window.engine;
-            if (!eng || eng.location_kind !== "dir")
+            if (!eng)
                 return;
-            var path = eng.current_path;
-            var e = dirs[path];
-            if (e) {
-                e.mode = m;
-            } else {
-                dirs[path] = {
-                    mode: m,
-                    prefs: liveSnapshot(eng)
-                };
-            }
-            saveDirs();
+            viewPrefsBackend.setMode(eng.location_kind, eng.current_path, liveSnapshot(eng), m);
             syncAll();
         }
 
@@ -245,13 +149,11 @@ ApplicationWindow {
         }
         function toggleView() {
             var cur = window.engine.view_mode;
-            var next = cur === "grid" ? "list" : "grid";
-            set("view", next);
+            set("view", cur === "grid" ? "list" : "grid");
         }
         function setHidden(v) {
             set("hidden", v);
         }
-
         function sortBy(key, defaultAsc) {
             var eng = window.engine;
             var asc = (eng.sort_by === key) ? !eng.sort_ascending : defaultAsc;
@@ -414,7 +316,7 @@ ApplicationWindow {
     readonly property var inputModal: textPrompts.currentPrompt
     readonly property var passwordModal: passwordModalLoader.item
     readonly property var confirmDialog: confirmDialogLoader.item
-    readonly property var rmbDropMenu: rmbDropMenuLoader.item
+    readonly property var rmbDropMenu: contextMenuHost.rmbDropMenu
     readonly property var viewMenu: viewMenuLoader.item
 
     function openQuickLook(path) {
@@ -486,20 +388,13 @@ ApplicationWindow {
         openLazy(customizeContextMenuDialogLoader, "open", []);
     }
     function openContextMenu(items, mx, my) {
-        contextMenuLoader.cancelUnload();
-        contextMenuLoader.active = true;
-        var m = contextMenuLoader.item;
-        if (!m)
-            return;
-        m.model = items;
-        m.openAt(mx, my);
+        contextMenuHost.openContextMenu(items, mx, my);
     }
     function closeContextMenu() {
-        if (contextMenuLoader.item)
-            contextMenuLoader.item.close();
+        contextMenuHost.closeContextMenu();
     }
     function showRmbDropMenu(px, py, paths, dest, supported) {
-        openLazy(rmbDropMenuLoader, "showAt", [px, py, paths, dest, supported]);
+        contextMenuHost.openRmbDropMenu(px, py, paths, dest, supported);
     }
     function openPropsDialog(paths) {
         propsDialogLoader.cancelUnload();
@@ -561,7 +456,7 @@ ApplicationWindow {
     }
 
     function urlsToPaths(urls) {
-        return pane0.urlsToPaths(urls);
+        return NativeBridge.urlsToPaths(urls);
     }
 
     function defocusInputs() {
@@ -1025,25 +920,7 @@ ApplicationWindow {
 
     // "Downloads" from a saved pane state (for tabs not shown yet).
     function titleFromState(stateJson) {
-        try {
-            var loc = JSON.parse(stateJson).location || "";
-            if (loc.indexOf("trash:") === 0)
-                return qsTr("Trash");
-            if (loc.indexOf("recent:") === 0)
-                return qsTr("Recent");
-            if (loc.indexOf("starred:") === 0)
-                return qsTr("Starred");
-            if (loc === core.user_dir("HOME"))
-                return qsTr("Home");
-            if (loc.indexOf("archive://") === 0)
-                loc = loc.substring(10).split("#")[0];
-            var parts = loc.split("/").filter(function (p) {
-                return p.length > 0;
-            });
-            return parts.length > 0 ? parts[parts.length - 1] : "/";
-        } catch (e) {
-            return "";
-        }
+        return sessionController.titleFromState(stateJson, core.user_dir("HOME"));
     }
 
     // Resolves current folder destination for active or inactive tab, targeting
@@ -1269,97 +1146,29 @@ ApplicationWindow {
         if (tabs.length === 0)
             return;
         saveCurrentTab();
-        var session = {
-            tabs: tabs.map(function (t) {
-                return {
-                    states: Array.isArray(t.states) ? t.states : ["", ""],
-                    split: !!t.split,
-                    active: t.active === 1 ? 1 : 0,
-                    view: typeof t.view === "string" ? t.view : "files"
-                };
-            }),
-            current: currentTab,
-            width: window.width,
-            height: window.height,
-            maximized: window.visibility === Window.Maximized,
-            sidebar: sidebar.expanded
-        };
-        core.set_setting("session", JSON.stringify(session));
+        sessionController.saveSession(tabs, currentTab, window.width, window.height, window.visibility === Window.Maximized, sidebar.expanded);
     }
 
     function sanitizeSessionState(stateStr) {
-        if (typeof stateStr !== "string" || stateStr.length === 0)
-            return "";
-        try {
-            var obj = JSON.parse(stateStr);
-            if (!obj || typeof obj !== "object")
-                return "";
-            var loc = typeof obj.location === "string" ? obj.location : "";
-            if (loc.indexOf("/") === 0 && loc.indexOf("trash:") !== 0 && loc.indexOf("recent:") !== 0 && loc.indexOf("starred:") !== 0 && loc.indexOf("archive://") !== 0 && loc.indexOf("mtp:") !== 0) {
-                if (!NativeBridge.isDirectory(loc)) {
-                    obj.location = core.user_dir("HOME");
-                    return JSON.stringify(obj);
-                }
-            }
-            return stateStr;
-        } catch (e) {
-            return "";
-        }
+        return sessionController.sanitizeState(stateStr, core.user_dir("HOME"));
     }
 
     // geometryOnly: started with explicit paths, so open just those.
     function restoreSession(geometryOnly) {
-        if (core.get_setting("restoreSession") === "false" || NativeBridge.isAdmin)
+        var s = sessionController.loadSession(core.user_dir("HOME"), core.pc_name || core.hostname || qsTr("This PC"), qsTr("Settings"), NativeBridge.isAdmin);
+        if (!s || !s.valid)
             return false;
-        var raw = core.get_setting("session");
-        if (!raw)
-            return false;
-        try {
-            var s = JSON.parse(raw);
-            if (!s || typeof s !== "object")
-                return false;
-            if (typeof s.width === "number" && typeof s.height === "number" && s.width > 300 && s.height > 200) {
-                window.width = s.width;
-                window.height = s.height;
-            }
-            // Portal-only windows stay hidden until a real request arrives.
-            if (!portalOnly && s.maximized === true)
-                window.showMaximized();
-            sidebar.expanded = s.sidebar === true;
-            if (!geometryOnly && Array.isArray(s.tabs) && s.tabs.length > 0) {
-                var validTabs = [];
-                var homeFallback = JSON.stringify({
-                    location: core.user_dir("HOME"),
-                    back: [],
-                    forward: []
-                });
-                for (var idx = 0; idx < s.tabs.length; ++idx) {
-                    var t = s.tabs[idx];
-                    if (!t || typeof t !== "object")
-                        continue;
-                    var view = (t.view === "settings" || t.view === "pc") ? t.view : "files";
-                    var st0 = Array.isArray(t.states) ? sanitizeSessionState(t.states[0]) : "";
-                    var st1 = Array.isArray(t.states) ? sanitizeSessionState(t.states[1]) : "";
-                    if (view === "files" && st0.length === 0)
-                        st0 = homeFallback;
-                    var title = view === "settings" ? qsTr("Settings") : (view === "pc" ? (core.pc_name || core.hostname || qsTr("This PC")) : window.titleFromState(st0));
-                    validTabs.push({
-                        states: [st0, st1],
-                        split: !!t.split && view === "files",
-                        active: t.active === 1 ? 1 : 0,
-                        view: view,
-                        title: title
-                    });
-                }
-                if (validTabs.length === 0)
-                    return false;
-                tabs = validTabs;
-                var cur = (typeof s.current === "number" && isFinite(s.current)) ? Math.floor(s.current) : 0;
-                restoreTab(Math.max(0, Math.min(cur, tabs.length - 1)));
-                return true;
-            }
-        } catch (e) {
-            console.warn("loaf: could not restore session: " + e);
+        if (s.hasGeometry) {
+            window.width = s.width;
+            window.height = s.height;
+        }
+        if (!portalOnly && s.maximized === true)
+            window.showMaximized();
+        sidebar.expanded = s.sidebar === true;
+        if (!geometryOnly && s.tabs && s.tabs.length > 0) {
+            tabs = s.tabs;
+            restoreTab(s.current);
+            return true;
         }
         return false;
     }
@@ -2033,26 +1842,20 @@ ApplicationWindow {
     function commitPathEdit() {
         var raw = pathInput.text.trim();
         isEditingPath = false;
-        if (raw.length === 0) {
-            globalKeyHandler.forceActiveFocus();
-            return;
-        }
-        if (raw === "pc" || raw === "pc://" || raw === "pc:///" || raw === "thispc://" || raw === "computer:///") {
+        var parsed = sessionController.parseLocationInput(raw, window.settingsSlugs);
+        if (parsed.kind === "pc") {
             window.activeView = "pc";
             window.markCurrentTab("pc", core.pc_name || core.hostname || qsTr("This PC"));
-        } else if (raw === "settings" || raw.indexOf("settings://") === 0) {
+        } else if (parsed.kind === "settings") {
             window.activeView = "settings";
             window.markCurrentTab("settings", qsTr("Settings"));
-            var slug = raw.replace(/^settings:\/*/, "");
-            if (slug === "interface")
-                slug = "appearance"; // pre-reorg URL
-            window.settingsTab = Math.max(0, window.settingsSlugs.indexOf(slug));
+            window.settingsTab = parsed.tabIndex;
             if (settingsLoader.item)
                 settingsLoader.item.activeTab = window.settingsTab;
-        } else {
+        } else if (parsed.kind === "path") {
             showFiles();
-            if (!engine.set_path(raw))
-                window.toast("error", qsTr("Cannot navigate to “%1”").arg(raw));
+            if (!engine.set_path(parsed.path))
+                window.toast("error", qsTr("Cannot navigate to “%1”").arg(parsed.path));
         }
         globalKeyHandler.forceActiveFocus();
     }
@@ -2242,7 +2045,7 @@ ApplicationWindow {
                         if (mouse.button === Qt.RightButton) {
                             if (engine.location_kind === "dir") {
                                 var pt = mapToItem(window.contentItem, mouse.x, mouse.y);
-                                window.openLazy(crumbMenuLoader, "showFor", [engine.current_path, pt.x, pt.y]);
+                                contextMenuHost.openCrumbMenu(engine.current_path, pt.x, pt.y);
                             }
                         } else if (theme.pathBarMode === "text") {
                             window.startEditingPath();
@@ -2460,7 +2263,7 @@ ApplicationWindow {
                                         window.newTab(path);
                                     } else if (m.button === Qt.RightButton) {
                                         var pt = mapToItem(window.contentItem, m.x, m.y);
-                                        window.openLazy(crumbMenuLoader, "showFor", [path, pt.x, pt.y]);
+                                        contextMenuHost.openCrumbMenu(path, pt.x, pt.y);
                                     } else {
                                         engine.set_path(path);
                                     }
@@ -2803,7 +2606,7 @@ ApplicationWindow {
                             if (viewMenuOpen)
                                 viewMenuLoader.item.close();
                             else
-                                window.openLazy(viewMenuLoader, "openViewMenu", []);
+                                window.openLazy(viewMenuLoader, "openViewMenu", [viewTextView]);
                         }
 
                         Rectangle {
@@ -3036,10 +2839,10 @@ ApplicationWindow {
                     window.openSettings();
                 }
                 onPlaceMenuRequested: function (place, x, y) {
-                    window.openLazy(placeMenuLoader, "showFor", [place, x, y]);
+                    contextMenuHost.openPlaceMenu(place, x, y);
                 }
                 onSidebarMenuRequested: function (x, y) {
-                    window.openLazy(sidebarMenuLoader, "showAt", [x, y]);
+                    contextMenuHost.openSidebarMenu(x, y);
                 }
                 Component.onCompleted: Qt.callLater(sidebar.updateHighlight)
             }
@@ -3999,27 +3802,7 @@ ApplicationWindow {
     }
 
     function sortMenuItems(items) {
-        var savedOrder = [];
-        try {
-            var raw = core.get_setting("contextMenuOrder");
-            if (raw && raw.length > 0)
-                savedOrder = JSON.parse(raw);
-        } catch (e) {}
-        if (savedOrder.length === 0)
-            return items;
-        var copy = items.slice();
-        copy.sort(function (a, b) {
-            var ia = a.itemKey ? savedOrder.indexOf(a.itemKey) : -1;
-            var ib = b.itemKey ? savedOrder.indexOf(b.itemKey) : -1;
-            if (ia === -1 && ib === -1)
-                return 0;
-            if (ia === -1)
-                return 1;
-            if (ib === -1)
-                return -1;
-            return ia - ib;
-        });
-        return copy;
+        return contextMenuHost.filterAndOrderItems(items);
     }
 
     function openItemMenu(pane, row, mx, my) {
@@ -4435,19 +4218,7 @@ ApplicationWindow {
             }
         });
 
-        function shouldIncludeItem(row) {
-            if (!row || !row.itemKey)
-                return true;
-            if (theme.contextMenuMode === "minimal") {
-                if (["open", "cut", "copy", "paste", "delete", "permanent_delete", "select_all"].indexOf(row.itemKey) !== -1)
-                    return false;
-            } else if (theme.contextMenuMode === "custom") {
-                if (theme.disabledMenuItems && theme.disabledMenuItems[row.itemKey])
-                    return false;
-            }
-            return true;
-        }
-        window.openContextMenu(sortMenuItems(m.filter(shouldIncludeItem)), mx, my);
+        window.openContextMenu(contextMenuHost.filterAndOrderItems(m), mx, my);
     }
 
     function openEmptyMenu(pane, mx, my) {
@@ -4622,251 +4393,108 @@ ApplicationWindow {
             });
         }
 
-        function shouldIncludeEmpty(row) {
-            if (!row || !row.itemKey)
-                return true;
-            if (theme.contextMenuMode === "minimal") {
-                if (["open", "cut", "copy", "paste", "delete", "permanent_delete", "select_all"].indexOf(row.itemKey) !== -1)
-                    return false;
-            } else if (theme.contextMenuMode === "custom") {
-                if (theme.disabledMenuItems && theme.disabledMenuItems[row.itemKey])
-                    return false;
-            }
-            return true;
-        }
-        window.openContextMenu(sortMenuItems(m.filter(shouldIncludeEmpty)), mx, my);
+        window.openContextMenu(contextMenuHost.filterAndOrderItems(m), mx, my);
     }
 
-    LazyOverlayLoader {
-        id: contextMenuLoader
-        unloadDelayMs: 5000
-        sourceComponent: Component {
-            LoafMenu {
-                id: contextMenu
-                menuMinWidth: 230
-                menuMaxWidth: 340
-            }
+    ContextMenuHost {
+        id: contextMenuHost
+        appTheme: theme
+        coreBackend: core
+        sidebarExpanded: sidebar.expanded
+        canLinkDropFn: function (paths, dest) {
+            return window.canLinkDrop(paths, dest);
         }
-    }
-    LazyOverlayLoader {
-        id: crumbMenuLoader
-        sourceComponent: Component {
-            LoafMenu {
-                id: crumbMenu
-                menuMinWidth: 200
-                function showFor(path, x, y) {
-                    if (path.indexOf("/") !== 0)
-                        return;
-                    model = [
-                        {
-                            text: qsTr("Open in New Tab"),
-                            icon: "tabs",
-                            action: function () {
-                                window.newTab(path);
-                            }
-                        },
-                        {
-                            text: qsTr("Paste Into Folder"),
-                            icon: "clipboard",
-                            enabled: NativeBridge.clipboardHasFiles(),
-                            action: function () {
-                                window.pasteInto(path);
-                            }
-                        },
-                        {
-                            text: qsTr("Copy Path"),
-                            icon: "copy-simple",
-                            action: function () {
-                                NativeBridge.setClipboardText(path);
-                                window.toast("info", qsTr("Path copied"));
-                            }
-                        },
-                        {
-                            text: qsTr("Add to Sidebar"),
-                            icon: "push-pin",
-                            action: function () {
-                                core.add_bookmark(path);
-                            }
-                        },
-                        {
-                            text: qsTr("Properties"),
-                            icon: "info",
-                            separatorBefore: true,
-                            action: function () {
-                                window.showProperties([path]);
-                            }
-                        }
-                    ];
-                    openAt(x, y);
-                }
-            }
+        onNewTabRequested: function (path) {
+            window.newTab(path);
         }
-    }
-
-    LazyOverlayLoader {
-        id: sidebarMenuLoader
-        sourceComponent: Component {
-            LoafMenu {
-                id: sidebarMenu
-                menuMinWidth: 210
-                function showAt(px, py) {
-                    model = [
-                        {
-                            text: sidebar.expanded ? qsTr("Collapse Sidebar") : qsTr("Expand Sidebar"),
-                            icon: sidebar.expanded ? "sidebar-simple" : "sidebar",
-                            action: function () {
-                                sidebar.expanded = !sidebar.expanded;
-                            }
-                        },
-                        {
-                            text: qsTr("Customize Sidebar…"),
-                            icon: "sliders-horizontal",
-                            separatorBefore: true,
-                            action: function () {
-                                window.openLazy(customizePlacesLoader, "open", []);
-                            }
-                        },
-                        {
-                            text: qsTr("Add Network Share…"),
-                            icon: "network",
-                            action: function () {
-                                window.openNetworkEditor({});
-                            }
-                        },
-                        {
-                            text: qsTr("Scan for Network Shares"),
-                            icon: "arrows-clockwise",
-                            enabled: theme.smbAutoDiscovery,
-                            action: function () {
-                                core.refresh_smb_discovery();
-                            }
-                        },
-                        {
-                            text: qsTr("New Custom Tab…"),
-                            icon: "plus",
-                            separatorBefore: true,
-                            action: function () {
-                                textPrompts.openNewCustomTab();
-                            }
-                        },
-                        {
-                            text: qsTr("Expand All Sections"),
-                            icon: "arrows-out-line-vertical",
-                            action: function () {
-                                theme.sidebarCollapsedSections = {};
-                            }
-                        }
-                    ];
-                    openAt(px, py);
-                }
-            }
+        onPasteIntoRequested: function (destPath) {
+            window.pasteInto(destPath);
+        }
+        onToastRequested: function (kind, message) {
+            window.toast(kind, message);
+        }
+        onPropertiesRequested: function (paths) {
+            window.showProperties(paths);
+        }
+        onToggleSidebarRequested: sidebar.expanded = !sidebar.expanded
+        onCustomizeSidebarRequested: window.openCustomizeSidebar()
+        onOpenNetworkEditorRequested: function (entry) {
+            window.openNetworkEditor(entry);
+        }
+        onOpenSmbEditorRequested: function (entry) {
+            window.openSmbEditor(entry);
+        }
+        onRemoveNetworkDriveRequested: function (profileId, name) {
+            window.removeNetworkDrive(profileId, name);
+        }
+        onNewCustomTabRequested: textPrompts.openNewCustomTab()
+        onOpenPcRenameRequested: function (currentName) {
+            textPrompts.openPcRename(currentName);
+        }
+        onOpenDriveRenameRequested: function (drive) {
+            textPrompts.openDriveRename(drive);
+        }
+        onOpenPlaceEditRequested: function (place) {
+            window.openLazy(placeEditLoader, "openFor", [place]);
+        }
+        onOpenDriveRequested: function (drive, newTab) {
+            window.openDrive(drive, newTab);
+        }
+        onTransferRequested: function (paths, dest, mode) {
+            window.transfer(paths, dest, mode);
         }
     }
 
     LazyOverlayLoader {
         id: searchSettingsMenuLoader
         sourceComponent: Component {
-            LoafMenu {
-                id: searchSettingsMenu
-                menuMinWidth: 260
-                menuMaxWidth: 320
-                model: []
-
-                Text {
-                    Layout.leftMargin: 8
-                    Layout.topMargin: 4
-                    text: qsTr("SEARCH SCOPE")
-                    color: theme.textMuted
-                    font.pixelSize: theme.fs(10)
-                    font.bold: true
-                    font.letterSpacing: 0.8
-                }
-
-                LoafMenuItem {
-                    text: qsTr("Filter This Folder")
-                    icon: "folder"
-                    checkable: true
-                    checked: !engine.is_searching_everywhere
-                    onTriggered: {
-                        if (engine.is_searching_everywhere) {
-                            engine.clear_search();
-                            if (searchInput.text.trim().length > 0)
-                                engine.set_filter(searchInput.text.trim());
-                        }
+            SearchSettingsMenu {
+                appTheme: theme
+                engine: window.engine
+                searchScope: window.searchScope
+                onFilterFolderRequested: {
+                    if (engine.is_searching_everywhere) {
+                        engine.clear_search();
+                        if (searchInput.text.trim().length > 0)
+                            engine.set_filter(searchInput.text.trim());
                     }
                 }
-
-                LoafMenuItem {
-                    text: qsTr("Search Subfolders")
-                    icon: "tree-structure"
-                    checkable: true
-                    checked: engine.is_searching_everywhere && window.searchScope === "folder"
-                    onTriggered: {
-                        if (engine.is_searching_everywhere && window.searchScope === "folder") {
-                            engine.clear_search();
-                            if (searchInput.text.trim().length > 0)
-                                engine.set_filter(searchInput.text.trim());
-                            return;
-                        }
-                        window.searchScope = "folder";
-                        var q = searchInput.text.trim();
-                        if (q.length > 0) {
-                            engine.set_filter("");
-                            engine.search(q, "folder", theme.searchContents);
-                        } else {
-                            searchInput.forceActiveFocus();
-                        }
+                onSearchSubfoldersRequested: {
+                    if (engine.is_searching_everywhere && window.searchScope === "folder") {
+                        engine.clear_search();
+                        if (searchInput.text.trim().length > 0)
+                            engine.set_filter(searchInput.text.trim());
+                        return;
+                    }
+                    window.searchScope = "folder";
+                    var q = searchInput.text.trim();
+                    if (q.length > 0) {
+                        engine.set_filter("");
+                        engine.search(q, "folder", theme.searchContents);
+                    } else {
+                        searchInput.forceActiveFocus();
                     }
                 }
-
-                LoafMenuItem {
-                    text: qsTr("Search Everywhere")
-                    icon: "globe"
-                    checkable: true
-                    checked: engine.is_searching_everywhere && window.searchScope === "home"
-                    onTriggered: {
-                        if (engine.is_searching_everywhere && window.searchScope === "home") {
-                            engine.clear_search();
-                            if (searchInput.text.trim().length > 0)
-                                engine.set_filter(searchInput.text.trim());
-                            return;
-                        }
-                        window.searchScope = "home";
-                        var q = searchInput.text.trim();
-                        if (q.length > 0) {
-                            engine.set_filter("");
-                            engine.search(q, "home", theme.searchContents);
-                        } else {
-                            searchInput.forceActiveFocus();
-                        }
+                onSearchEverywhereRequested: {
+                    if (engine.is_searching_everywhere && window.searchScope === "home") {
+                        engine.clear_search();
+                        if (searchInput.text.trim().length > 0)
+                            engine.set_filter(searchInput.text.trim());
+                        return;
+                    }
+                    window.searchScope = "home";
+                    var q = searchInput.text.trim();
+                    if (q.length > 0) {
+                        engine.set_filter("");
+                        engine.search(q, "home", theme.searchContents);
+                    } else {
+                        searchInput.forceActiveFocus();
                     }
                 }
-
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 1
-                    Layout.topMargin: 4
-                    Layout.bottomMargin: 4
-                    color: theme.outlineAlpha(theme.separator)
-                }
-
-                Text {
-                    Layout.leftMargin: 8
-                    text: qsTr("SEARCH OPTIONS")
-                    color: theme.textMuted
-                    font.pixelSize: theme.fs(10)
-                    font.bold: true
-                    font.letterSpacing: 0.8
-                }
-
-                LoafSwitch {
-                    label: qsTr("Search File Contents")
-                    checked: theme.searchContents
-                    onToggled: function (c) {
-                        theme.searchContents = c;
-                        if (engine.is_searching_everywhere && searchInput.text.trim().length > 0)
-                            engine.search(searchInput.text.trim(), window.searchScope, theme.searchContents);
-                    }
+                onSearchContentsToggled: function (c) {
+                    theme.searchContents = c;
+                    if (engine.is_searching_everywhere && searchInput.text.trim().length > 0)
+                        engine.search(searchInput.text.trim(), window.searchScope, theme.searchContents);
                 }
             }
         }
@@ -4887,560 +4515,19 @@ ApplicationWindow {
             }
         }
     }
-    LazyOverlayLoader {
-        id: placeMenuLoader
-        sourceComponent: Component {
-            LoafMenu {
-                id: placeMenu
-                menuMinWidth: 220
-                function showFor(place, x, y) {
-                    var all = JSON.parse(core.all_places_json() || "[]");
-                    var idx = all.findIndex(function (p) {
-                        return p.id === place.id;
-                    });
-                    var m = [];
-                    if (place.kind === "network" || place.kind === "smb") {
-                        if (place.path && place.connected)
-                            m.push({
-                                text: qsTr("Open in New Tab"),
-                                icon: "tabs",
-                                action: function () {
-                                    window.newTab(place.path);
-                                }
-                            });
-                        if (!place.connected)
-                            m.push({
-                                text: qsTr("Connect"),
-                                icon: "plug",
-                                action: function () {
-                                    core.connect_network(place.profile_id, "", false);
-                                }
-                            });
-                        if (place.connected)
-                            m.push({
-                                text: qsTr("Disconnect"),
-                                icon: "plug-slash",
-                                action: function () {
-                                    core.disconnect_network(place.profile_id);
-                                }
-                            });
-                        m.push({
-                            text: qsTr("Edit Drive…"),
-                            icon: "pencil-simple",
-                            separatorBefore: true,
-                            action: function () {
-                                window.openNetworkEditor(place);
-                            }
-                        });
-                        m.push({
-                            text: qsTr("Remove Drive"),
-                            icon: "x",
-                            danger: true,
-                            action: function () {
-                                window.removeNetworkDrive(place.profile_id, place.name);
-                            }
-                        });
-                        m.push({
-                            text: qsTr("Move Up"),
-                            icon: "arrow-up",
-                            separatorBefore: true,
-                            enabled: idx > 0,
-                            action: function () {
-                                core.move_place(place.id, idx - 1);
-                            }
-                        });
-                        m.push({
-                            text: qsTr("Move Down"),
-                            icon: "arrow-down",
-                            enabled: idx >= 0 && idx < all.length - 1,
-                            action: function () {
-                                core.move_place(place.id, idx + 1);
-                            }
-                        });
-                        m.push({
-                            text: qsTr("Add Network Share…"),
-                            icon: "plus",
-                            separatorBefore: true,
-                            action: function () {
-                                window.openNetworkEditor({});
-                            }
-                        });
-                        model = m;
-                        openAt(x, y);
-                        return;
-                    }
-                    if (place.kind === "smb-discovery") {
-                        var shares = place.shares || [];
-                        var connectTo = function (server, share) {
-                            return function () {
-                                core.add_smb_discovered(server, share);
-                            };
-                        };
-                        for (var si = 0; si < shares.length; ++si) {
-                            m.push({
-                                text: qsTr("Connect to %1").arg(shares[si]),
-                                icon: "plug",
-                                separatorBefore: si === 0,
-                                action: connectTo(place.server, shares[si])
-                            });
-                        }
-                        m.push({
-                            text: qsTr("Add Share…"),
-                            icon: "plus",
-                            separatorBefore: shares.length === 0,
-                            action: function () {
-                                window.openSmbEditor({
-                                    server: place.server,
-                                    name: place.name,
-                                    share: ""
-                                });
-                            }
-                        });
-                        m.push({
-                            text: qsTr("Scan Again"),
-                            icon: "arrows-clockwise",
-                            action: function () {
-                                core.refresh_smb_discovery();
-                            }
-                        });
-                        m.push({
-                            text: qsTr("Hide Server"),
-                            icon: "eye-slash",
-                            danger: true,
-                            separatorBefore: true,
-                            action: function () {
-                                core.ignore_smb_server(place.server);
-                            }
-                        });
-                        model = m;
-                        openAt(x, y);
-                        return;
-                    }
-                    if (place.path && place.path.indexOf("/") === 0)
-                        m.push({
-                            text: qsTr("Open in New Tab"),
-                            icon: "tabs",
-                            action: function () {
-                                window.newTab(place.path);
-                            }
-                        });
-                    if (place.kind === "pc")
-                        m.push({
-                            text: qsTr("Rename This PC…"),
-                            icon: "pencil-simple",
-                            action: function () {
-                                textPrompts.openPcRename(core.pc_name || core.hostname || qsTr("This PC"));
-                            }
-                        });
-                    if (place.kind === "trash")
-                        m.push({
-                            text: qsTr("Empty Trash"),
-                            icon: "trash",
-                            danger: true,
-                            enabled: !core.trash_empty,
-                            action: function () {
-                                core.empty_trash();
-                            }
-                        });
-                    if (place.kind === "place" || place.kind === "bookmark")
-                        m.push({
-                            text: qsTr("Rename / Change Folder…"),
-                            icon: "pencil-simple",
-                            action: function () {
-                                window.openLazy(placeEditLoader, "openFor", [place]);
-                            }
-                        });
-                    m.push({
-                        text: qsTr("Move Up"),
-                        icon: "arrow-up",
-                        separatorBefore: true,
-                        enabled: idx > 0,
-                        action: function () {
-                            core.move_place(place.id, idx - 1);
-                        }
-                    });
-                    m.push({
-                        text: qsTr("Move Down"),
-                        icon: "arrow-down",
-                        enabled: idx >= 0 && idx < all.length - 1,
-                        action: function () {
-                            core.move_place(place.id, idx + 1);
-                        }
-                    });
-                    if (place.kind === "custom_place") {
-                        m.push({
-                            text: qsTr("Remove from Tab"),
-                            icon: "trash",
-                            danger: true,
-                            separatorBefore: true,
-                            action: function () {
-                                theme.removeCustomTabItem(place.customTabId, place.customItemId);
-                            }
-                        });
-                    } else if (place.kind === "bookmark")
-                        m.push({
-                            text: qsTr("Remove from Sidebar"),
-                            icon: "x",
-                            danger: true,
-                            separatorBefore: true,
-                            action: function () {
-                                core.remove_bookmark(place.path);
-                            }
-                        });
-                    else
-                        m.push({
-                            text: qsTr("Hide from Sidebar"),
-                            icon: "eye-slash",
-                            separatorBefore: true,
-                            action: function () {
-                                core.set_place_hidden(place.id, true);
-                            }
-                        });
-                    m.push({
-                        text: qsTr("Customize Sidebar…"),
-                        icon: "sliders-horizontal",
-                        action: function () {
-                            window.openLazy(customizePlacesLoader, "open", []);
-                        }
-                    });
-                    model = m;
-                    openAt(x, y);
-                }
-            }
-        }
-    }
     function openDriveContextMenu(d, x, y) {
-        if (!d)
-            return;
-        var mounted = !!(d.is_mounted && d.mount_point && d.mount_point.length > 0);
-        var external = d.is_external === true;
-        var isMtp = d.provider === "mtp";
-        var isVirtual = isMtp;
-        var items = [];
-        items.push({
-            text: qsTr("Open"),
-            icon: "folder-open",
-            enabled: mounted || isVirtual,
-            action: function () {
-                window.openDrive(d, false);
-            }
-        });
-        if (!mounted) {
-            items.push({
-                text: isMtp ? qsTr("Browse") : qsTr("Mount"),
-                icon: isMtp ? "plugs-connected" : "download",
-                separatorBefore: true,
-                action: function () {
-                    if (isMtp)
-                        window.openDrive(d, false);
-                    else if (d.is_locked && d.crypt_device)
-                        core.unlock_drive(d.crypt_device, "", false);
-                    else if (d.device)
-                        core.mount_drive(d.device);
-                }
-            });
-        }
-        if (mounted && !isMtp) {
-            items.push({
-                text: qsTr("Unmount"),
-                icon: "eject",
-                separatorBefore: true,
-                action: function () {
-                    if (d.device)
-                        core.unmount_drive(d.device);
-                }
-            });
-        }
-        if (external && d.disk && !isVirtual) {
-            items.push({
-                text: qsTr("Eject (Safely Remove)"),
-                icon: "eject",
-                separatorBefore: !mounted,
-                action: function () {
-                    core.eject_drive(d.disk);
-                }
-            });
-        }
-        if (d.is_encrypted && d.crypt_device && !isVirtual) {
-            items.push({
-                text: qsTr("Lock Encrypted Drive"),
-                icon: "lock",
-                enabled: !mounted,
-                action: function () {
-                    core.lock_drive(d.crypt_device);
-                }
-            });
-        }
-        if (!isVirtual && d.device) {
-            items.push({
-                text: qsTr("Rename"),
-                icon: "pencil-simple",
-                separatorBefore: true,
-                action: function () {
-                    textPrompts.openDriveRename(d);
-                }
-            });
-        }
-        var driveId = d.device || d.name || "";
-        if (driveId.length > 0) {
-            var isHidden = theme.isDriveHiddenInSidebar(driveId);
-            items.push({
-                text: isHidden ? qsTr("Show in Sidebar") : qsTr("Hide from Sidebar"),
-                icon: isHidden ? "eye" : "eye-slash",
-                separatorBefore: true,
-                action: function () {
-                    theme.setDriveHiddenInSidebar(driveId, !isHidden);
-                }
-            });
-        }
-        placeMenuLoader.cancelUnload();
-        placeMenuLoader.active = true;
-        if (placeMenuLoader.item) {
-            placeMenuLoader.item.model = items;
-            placeMenuLoader.item.openAt(x, y);
-        }
-    }
-    LazyOverlayLoader {
-        id: rmbDropMenuLoader
-        sourceComponent: Component {
-            LoafMenu {
-                id: rmbDropMenu
-                menuMinWidth: 200
-                property var dropPaths: []
-                property string dropDest: ""
-                property int dropSupported: Qt.CopyAction | Qt.MoveAction | Qt.LinkAction
-                function showAt(px, py, paths, dest, supported) {
-                    dropPaths = paths.slice ? paths.slice() : paths;
-                    dropDest = dest;
-                    dropSupported = (supported !== undefined) ? supported : (Qt.CopyAction | Qt.MoveAction | Qt.LinkAction);
-                    if (dest === "trash") {
-                        model = [
-                            {
-                                text: qsTr("Move to Trash"),
-                                icon: "trash",
-                                danger: true,
-                                action: function () {
-                                    core.trash_items(JSON.stringify(rmbDropMenu.dropPaths));
-                                }
-                            },
-                            {
-                                text: qsTr("Cancel"),
-                                icon: "x",
-                                separatorBefore: true,
-                                action: function () {}
-                            }
-                        ];
-                    } else {
-                        var canLink = window.canLinkDrop(rmbDropMenu.dropPaths, dest);
-                        var items = [];
-                        if (dropSupported & Qt.CopyAction) {
-                            items.push({
-                                text: qsTr("Copy Here"),
-                                icon: "copy",
-                                action: function () {
-                                    window.transfer(rmbDropMenu.dropPaths, rmbDropMenu.dropDest, "copy");
-                                }
-                            });
-                        }
-                        if (dropSupported & Qt.MoveAction) {
-                            items.push({
-                                text: qsTr("Move Here"),
-                                icon: "arrows-out-cardinal",
-                                action: function () {
-                                    window.transfer(rmbDropMenu.dropPaths, rmbDropMenu.dropDest, "move");
-                                }
-                            });
-                        }
-                        if (canLink) {
-                            items.push({
-                                text: qsTr("Link Here"),
-                                icon: "link",
-                                action: function () {
-                                    core.transfer(JSON.stringify(rmbDropMenu.dropPaths), rmbDropMenu.dropDest, "link", "rename");
-                                }
-                            });
-                        }
-                        items.push({
-                            text: qsTr("Cancel"),
-                            icon: "x",
-                            danger: true,
-                            separatorBefore: true,
-                            action: function () {}
-                        });
-                        model = items;
-                    }
-                    openAt(px, py);
-                }
-            }
-        }
+        contextMenuHost.openDriveMenu(d, x, y);
     }
     LazyOverlayLoader {
         id: viewMenuLoader
         sourceComponent: Component {
-            LoafMenu {
-                id: viewMenu
-                menuMinWidth: 240
-                menuMaxWidth: 320
-                model: []
-
-                // Scope pill: which scope the active folder's edits land in, and
-                // whether it inherits an ancestor's scope at all.
-                headerBar: LoafSegmented {
-                    id: viewScopeToggle
-                    visible: true
-                    Accessible.name: qsTr("View options scope")
-                    options: [
-                        {
-                            value: "universal",
-                            label: qsTr("Universal")
-                        },
-                        {
-                            value: "dir",
-                            label: qsTr("This folder")
-                        },
-                        {
-                            value: "parent",
-                            label: qsTr("Parent")
-                        }
-                    ]
-                    value: viewPrefs.mode
-                    onSelected: function (v) {
-                        viewPrefs.setMode(v);
-                    }
-                }
-
-                // Rebuilt on every open so checkmarks track engine state exactly.
-                // Same LoafMenu the RMB context menu uses; the button drops it
-                // below itself, right-aligned.
-                function openViewMenu() {
-                    var sortKeys = ["name", "modified", "size", "type"];
-                    var sortLabels = [qsTr("Name"), qsTr("Date Modified"), qsTr("Size"), qsTr("Type")];
-                    var groupKeys = ["none", "name", "modified", "size", "type"];
-                    var groupLabels = [qsTr("None"), qsTr("Name"), qsTr("Date Modified"), qsTr("Size"), qsTr("Type")];
-
-                    var m = [];
-                    m.push({
-                        text: qsTr("Grid"),
-                        icon: "squares-four",
-                        checkable: true,
-                        checked: engine.view_mode === "grid",
-                        action: function () {
-                            viewPrefs.setView("grid");
-                        }
-                    });
-                    m.push({
-                        text: qsTr("List"),
-                        icon: "list",
-                        checkable: true,
-                        checked: engine.view_mode === "list",
-                        action: function () {
-                            viewPrefs.setView("list");
-                        }
-                    });
-                    m.push({
-                        text: qsTr("Icon Size"),
-                        icon: "magnifying-glass",
-                        separatorBefore: true,
-                        submenu: theme.zoomLevels.map(function (z, i) {
-                            return {
-                                text: Math.round(z * 100) + "%",
-                                checkable: true,
-                                checked: theme.zoomIndex === i,
-                                action: function () {
-                                    viewPrefs.setZoom(i);
-                                }
-                            };
-                        })
-                    });
-                    m.push({
-                        text: qsTr("Folders"),
-                        icon: "folder",
-                        separatorBefore: true,
-                        submenu: ["first", "last", "mixed"].map(function (v) {
-                            var label = v === "first" ? qsTr("Folders First") : (v === "last" ? qsTr("Folders Last") : qsTr("Mixed"));
-                            return {
-                                text: label,
-                                checkable: true,
-                                checked: engine.folder_position === v,
-                                action: function () {
-                                    viewPrefs.set("folders", v);
-                                }
-                            };
-                        })
-                    });
-                    m.push({
-                        text: qsTr("Sort By"),
-                        icon: "arrow-down",
-                        separatorBefore: true,
-                        submenu: sortKeys.map(function (k, i) {
-                            return {
-                                text: sortLabels[i],
-                                checkable: true,
-                                checked: engine.sort_by === k,
-                                action: function () {
-                                    viewPrefs.set("sort", k);
-                                }
-                            };
-                        })
-                    });
-                    m.push({
-                        text: qsTr("Reverse Order"),
-                        icon: "arrows-down-up",
-                        checkable: true,
-                        checked: !engine.sort_ascending,
-                        action: function () {
-                            viewPrefs.set("sortAsc", !engine.sort_ascending);
-                        }
-                    });
-                    m.push({
-                        text: qsTr("Group By"),
-                        icon: "rows",
-                        separatorBefore: true,
-                        submenu: groupKeys.map(function (k, i) {
-                            return {
-                                text: groupLabels[i],
-                                checkable: true,
-                                checked: engine.group_by === k,
-                                action: function () {
-                                    viewPrefs.set("group", k);
-                                }
-                            };
-                        })
-                    });
-                    m.push({
-                        text: qsTr("Reverse Group Order"),
-                        icon: "arrows-down-up",
-                        checkable: true,
-                        enabled: engine.group_by !== "none",
-                        checked: !engine.group_ascending,
-                        action: function () {
-                            viewPrefs.set("groupAsc", !engine.group_ascending);
-                        }
-                    });
-                    m.push({
-                        text: qsTr("Show Hidden Files"),
-                        icon: "eye",
-                        separatorBefore: true,
-                        checkable: true,
-                        checked: window.showHidden,
-                        shortcut: theme.shortcutFor("toggleHidden"),
-                        action: function () {
-                            viewPrefs.setHidden(!window.showHidden);
-                        }
-                    });
-                    m.push({
-                        text: qsTr("Split View"),
-                        icon: "columns",
-                        checkable: true,
-                        checked: window.splitView,
-                        shortcut: theme.shortcutFor("toggleSplit"),
-                        action: function () {
-                            window.toggleSplit();
-                        }
-                    });
-                    model = m;
-                    openBelowRight(viewTextView);
-                }
+            ViewOptionsMenu {
+                appTheme: theme
+                engine: window.engine
+                viewPrefs: window.viewPrefs
+                showHidden: window.showHidden
+                splitView: window.splitView
+                onToggleSplitRequested: window.toggleSplit()
             }
         }
     }

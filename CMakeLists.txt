@@ -607,6 +607,7 @@ qt_add_qml_module(loaf_qml_app
     OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/Loaf/App"
     DEPENDENCIES Loaf.Core Loaf.Theme Loaf.Shaders Loaf.Components Loaf.FilePane Loaf.Dialogs Loaf.Settings M3Shapes
     QML_FILES
+        qml/app/ContextMenuHost.qml
         qml/app/DriveCard.qml
         qml/app/OperationsPanel.qml
         qml/app/PCView.qml
@@ -620,12 +621,14 @@ qt_add_qml_module(loaf_qml_app
         qml/app/PickerSearchBox.qml
         qml/app/PickerWindow.qml
         qml/app/RemoteCard.qml
+        qml/app/SearchSettingsMenu.qml
         qml/app/Sidebar.qml
         qml/app/SidebarHeaderToggle.qml
         qml/app/SidebarRailButton.qml
         qml/app/SidebarResizeHandle.qml
         qml/app/SidebarSectionDivider.qml
         qml/app/Toast.qml
+        qml/app/ViewOptionsMenu.qml
 )
 
 # Entry QML module ("Loaf") — main.qml + translations
