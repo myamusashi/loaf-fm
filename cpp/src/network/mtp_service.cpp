@@ -2,6 +2,7 @@
 
 #include "../core/message.hpp"
 #include "../core/util.hpp"
+#include "../fs/file_classifier.hpp"
 
 #include "qcoreapplication.h"
 #include "qdbusargument.h"
@@ -255,7 +256,7 @@ namespace loaf {
             if (!childLoc)
                 continue;
             const bool   isDir      = item.value(QStringLiteral("is_dir")).toBool(false);
-            const auto   classified = CDirectoryScanner::classify(name, isDir);
+            const auto   classified = CFileClassifier::classify(name, isDir);
             const double rawSize    = item.value(QStringLiteral("size")).toDouble(0.0);
             const double rawMod     = item.value(QStringLiteral("modified")).toDouble(0.0);
             out.push_back(SFileEntry{
@@ -542,7 +543,7 @@ namespace loaf {
                 if (!childLoc)
                     continue;
                 const bool isDir      = (filetype == QLatin1StringView("inode/directory"));
-                const auto classified = CDirectoryScanner::classify(name, isDir);
+                const auto classified = CFileClassifier::classify(name, isDir);
                 out.push_back(SFileEntry{
                     .name        = name,
                     .nameLower   = toLowerCopy(name),
@@ -823,7 +824,7 @@ namespace loaf {
                                             if (!childLoc)
                                                 continue;
                                             const bool isDir      = (filetype == QLatin1StringView("inode/directory"));
-                                            const auto classified = CDirectoryScanner::classify(name, isDir);
+                                            const auto classified = CFileClassifier::classify(name, isDir);
                                             out.push_back(SFileEntry{
                                                 .name        = name,
                                                 .nameLower   = toLowerCopy(name),
