@@ -5,15 +5,16 @@
 #include "../core/util.hpp"
 #include "network_keyring.hpp"
 
+#include <fcntl.h>
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
+#include <cerrno>
 #include <charconv>
 #include <cmath>
 #include <format>
-#include <fstream>
-#include <sstream>
 
 namespace loaf {
     namespace {
@@ -93,6 +94,36 @@ namespace loaf {
             replaceStr("\\011", "\t");
             replaceStr("\\012", "\n");
             replaceStr("\\134", "\\");
+            return out;
+        }
+
+        std::string_view nextSpaceToken(std::string_view& rest) {
+            while (!rest.empty() && std::isspace(static_cast<unsigned char>(rest.front())) != 0)
+                rest.remove_prefix(1);
+            std::size_t end = 0;
+            while (end < rest.size() && std::isspace(static_cast<unsigned char>(rest[end])) == 0)
+                ++end;
+            const std::string_view tok = rest.substr(0, end);
+            rest.remove_prefix(end);
+            return tok;
+        }
+
+        std::string readProcMounts() {
+            CScopedFd fd(::open("/proc/self/mounts", O_RDONLY | O_CLOEXEC));
+            if (!fd.isValid())
+                return {};
+            std::string            out;
+            std::array<char, 4096> buf;
+            for (;;) {
+                const ssize_t n = ::read(fd.get(), buf.data(), buf.size());
+                if (n > 0) {
+                    out.append(buf.data(), static_cast<std::size_t>(n));
+                    continue;
+                }
+                if (n < 0 && errno == EINTR)
+                    continue;
+                break;
+            }
             return out;
         }
 
@@ -291,11 +322,11 @@ namespace loaf {
     }
 
     std::optional<std::filesystem::path> CNetworkService::parseCifsMountLine(std::string_view line, std::string_view wantHost, std::string_view wantShare) {
-        std::istringstream ss{std::string(line)};
-        std::string        rawSrc;
-        std::string        rawTarget;
-        std::string        fstype;
-        if (!(ss >> rawSrc >> rawTarget >> fstype))
+        std::string_view       rest      = line;
+        const std::string_view rawSrc    = nextSpaceToken(rest);
+        const std::string_view rawTarget = nextSpaceToken(rest);
+        const std::string_view fstype    = nextSpaceToken(rest);
+        if (rawSrc.empty() || rawTarget.empty() || fstype.empty())
             return std::nullopt;
         if (fstype != "cifs" && fstype != "smb3")
             return std::nullopt;
@@ -303,12 +334,12 @@ namespace loaf {
         const std::string target = unescapeMountField(rawTarget);
         if (!src.starts_with("//"))
             return std::nullopt;
-        const std::string_view rest  = std::string_view(src).substr(2);
-        const std::size_t      slash = rest.find('/');
+        const std::string_view srcRest = std::string_view(src).substr(2);
+        const std::size_t      slash   = srcRest.find('/');
         if (slash == std::string_view::npos)
             return std::nullopt;
-        const std::string_view host  = rest.substr(0, slash);
-        std::string_view       share = rest.substr(slash + 1);
+        const std::string_view host  = srcRest.substr(0, slash);
+        std::string_view       share = srcRest.substr(slash + 1);
         while (!share.empty() && share.front() == '/')
             share.remove_prefix(1);
         while (!share.empty() && share.back() == '/')
@@ -320,15 +351,16 @@ namespace loaf {
 
     bool CNetworkService::remoteMountForPath(const std::filesystem::path& path, std::string_view mountsContent) {
         std::optional<std::pair<std::size_t, bool>> matched;
-        std::istringstream                          ss{std::string(mountsContent)};
-        std::string                                 line;
         const std::string                           pathStr = path.string();
-        while (std::getline(ss, line)) {
-            std::istringstream ls(line);
-            std::string        source;
-            std::string        rawMp;
-            std::string        fstype;
-            if (!(ls >> source >> rawMp >> fstype))
+        std::size_t                                 pos     = 0;
+        while (pos < mountsContent.size()) {
+            const std::size_t nl          = mountsContent.find('\n', pos);
+            std::string_view  line        = (nl == std::string_view::npos) ? mountsContent.substr(pos) : mountsContent.substr(pos, nl - pos);
+            pos                           = (nl == std::string_view::npos) ? mountsContent.size() : nl + 1;
+            const std::string_view source = nextSpaceToken(line);
+            const std::string_view rawMp  = nextSpaceToken(line);
+            const std::string_view fstype = nextSpaceToken(line);
+            if (source.empty() || rawMp.empty() || fstype.empty())
                 continue;
             const std::string mp = unescapeMountPath(rawMp);
             const bool isPrefix  = pathStr == mp || (mp == "/" && pathStr.starts_with('/')) || (pathStr.starts_with(mp) && pathStr.size() > mp.size() && pathStr[mp.size()] == '/');
@@ -343,12 +375,10 @@ namespace loaf {
         const std::string p    = path.string();
         if (p == gvfs || (p.starts_with(gvfs) && p.size() > gvfs.size() && p[gvfs.size()] == '/'))
             return true;
-        std::ifstream in("/proc/self/mounts");
-        if (!in.is_open())
+        const std::string mounts = readProcMounts();
+        if (mounts.empty())
             return false;
-        std::ostringstream ss;
-        ss << in.rdbuf();
-        return remoteMountForPath(path, ss.str());
+        return remoteMountForPath(path, mounts);
     }
 
     std::pair<std::uint64_t, std::uint64_t> CNetworkService::spaceMetrics(std::uint64_t totalBytes, std::uint64_t availableBytes) {
@@ -415,9 +445,12 @@ namespace loaf {
         }
 
         if (profile.protocol == ENetworkProtocol::Smb && !wantShare.empty()) {
-            std::ifstream mounts("/proc/self/mounts");
-            std::string   line;
-            while (std::getline(mounts, line)) {
+            const std::string mounts = readProcMounts();
+            std::size_t       pos    = 0;
+            while (pos < mounts.size()) {
+                const std::size_t      nl   = mounts.find('\n', pos);
+                const std::string_view line = (nl == std::string::npos) ? std::string_view(mounts).substr(pos) : std::string_view(mounts).substr(pos, nl - pos);
+                pos                         = (nl == std::string::npos) ? mounts.size() : nl + 1;
                 if (const auto mp = parseCifsMountLine(line, host, wantShare))
                     return mp;
             }

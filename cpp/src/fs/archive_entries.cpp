@@ -1,10 +1,12 @@
 #include "archive_entries.hpp"
 
+#include "../core/util.hpp"
 #include "file_classifier.hpp"
 #include "file_filter.hpp"
 
 #include <format>
-#include <set>
+#include <functional>
+#include <unordered_set>
 #include <utility>
 
 namespace loaf {
@@ -16,7 +18,8 @@ namespace loaf {
     } // namespace
 
     std::vector<SArchiveListEntry> withImpliedArchiveDirs(std::vector<SArchiveListEntry> entries) {
-        std::set<std::string> existing;
+        std::unordered_set<std::string, SStringHash, std::equal_to<>> existing;
+        existing.reserve(entries.size());
         for (const auto& e : entries)
             existing.insert(e.path);
 
@@ -32,11 +35,14 @@ namespace loaf {
                 cur = cur.substr(0, slash);
                 if (cur.empty())
                     break;
-                const std::string dirStr(cur);
-                if (existing.insert(dirStr).second)
-                    extra.push_back(SArchiveListEntry{dirStr, true, 0, {}});
+                if (existing.contains(cur))
+                    continue;
+                std::string dirStr(cur);
+                existing.insert(dirStr);
+                extra.push_back(SArchiveListEntry{std::move(dirStr), true, 0, {}});
             }
         }
+        entries.reserve(entries.size() + extra.size());
         for (auto& d : extra)
             entries.push_back(std::move(d));
         return entries;
@@ -49,6 +55,7 @@ namespace loaf {
         if (!prefix.empty())
             prefix.push_back('/');
 
+        const std::string       archiveStr = archiveFile.string();
         std::vector<SFileEntry> out;
         for (const auto& e : entries) {
             std::string_view p(e.path);
@@ -63,7 +70,7 @@ namespace loaf {
                 continue;
 
             const auto cls       = CFileClassifier::classify(p, e.isDir);
-            const auto entryPath = std::format("{}{}#{}", kArchiveScheme, archiveFile.string(), e.path);
+            const auto entryPath = std::format("{}{}#{}", kArchiveScheme, archiveStr, e.path);
             const auto nameStr   = std::string(p);
             out.push_back(SFileEntry{
                 nameStr,

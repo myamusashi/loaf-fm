@@ -15,7 +15,6 @@
 #include <fcntl.h>
 #include <format>
 #include <fstream>
-#include <sstream>
 #include <sys/stat.h>
 #include <system_error>
 #include <unistd.h>
@@ -224,6 +223,17 @@ namespace loaf {
             return rel;
         }
 
+        std::string_view nextSpaceToken(std::string_view& rest) {
+            while (!rest.empty() && std::isspace(static_cast<unsigned char>(rest.front())) != 0)
+                rest.remove_prefix(1);
+            std::size_t end = 0;
+            while (end < rest.size() && std::isspace(static_cast<unsigned char>(rest[end])) == 0)
+                ++end;
+            const std::string_view tok = rest.substr(0, end);
+            rest.remove_prefix(end);
+            return tok;
+        }
+
     } // namespace
 
     std::filesystem::path CTrashService::homeTrash() {
@@ -242,25 +252,25 @@ namespace loaf {
         std::optional<std::filesystem::path> path;
         std::string                          date;
 
-        std::istringstream                   iss{std::string(content)};
-        std::string                          line;
-        while (std::getline(iss, line)) {
+        std::size_t                          pos = 0;
+        while (pos < content.size()) {
+            const std::size_t nl   = content.find('\n', pos);
+            std::string_view  line = (nl == std::string_view::npos) ? content.substr(pos) : content.substr(pos, nl - pos);
+            pos                    = (nl == std::string_view::npos) ? content.size() : nl + 1;
             while (!line.empty() && std::isspace(static_cast<unsigned char>(line.back())) != 0)
-                line.pop_back();
-            std::size_t start = 0;
-            while (start < line.size() && std::isspace(static_cast<unsigned char>(line[start])) != 0)
-                ++start;
-            const std::string_view trimmed = std::string_view(line).substr(start);
-            if (trimmed.starts_with('[')) {
-                inGroup = (trimmed == "[Trash Info]");
+                line.remove_suffix(1);
+            while (!line.empty() && std::isspace(static_cast<unsigned char>(line.front())) != 0)
+                line.remove_prefix(1);
+            if (line.starts_with('[')) {
+                inGroup = (line == "[Trash Info]");
                 continue;
             }
             if (!inGroup)
                 continue;
-            if (trimmed.starts_with("Path="))
-                path = decodeFilePath(trimmed.substr(5));
-            else if (trimmed.starts_with("DeletionDate="))
-                date = std::string(trimmed.substr(13));
+            if (line.starts_with("Path="))
+                path = decodeFilePath(line.substr(5));
+            else if (line.starts_with("DeletionDate="))
+                date.assign(line.substr(13));
         }
 
         if (!path.has_value() || path->empty())
@@ -273,11 +283,11 @@ namespace loaf {
         std::ifstream                      in("/proc/self/mounts");
         std::string                        line;
         while (std::getline(in, line)) {
-            std::istringstream ls(line);
-            std::string        dev;
-            std::string        mnt;
-            std::string        fsType;
-            if (!(ls >> dev >> mnt >> fsType))
+            std::string_view       rest   = line;
+            const std::string_view dev    = nextSpaceToken(rest);
+            const std::string_view mnt    = nextSpaceToken(rest);
+            const std::string_view fsType = nextSpaceToken(rest);
+            if (dev.empty() || mnt.empty() || fsType.empty())
                 continue;
             if (isVirtualFilesystem(fsType))
                 continue;

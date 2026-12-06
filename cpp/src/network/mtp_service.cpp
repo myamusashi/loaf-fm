@@ -231,7 +231,7 @@ namespace loaf {
 
     TResult<std::vector<SFileEntry>> CMtpService::decodeEntries(const SMtpLocation& location, std::string_view json) {
         QJsonParseError     err{};
-        const QJsonDocument doc = QJsonDocument::fromJson(QByteArray(json.data(), static_cast<qsizetype>(json.size())), &err);
+        const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromRawData(json.data(), static_cast<qsizetype>(json.size())), &err);
         if (err.error != QJsonParseError::NoError || !doc.isObject()) {
             return std::unexpected(SError::invalidArgument(SMessage::key(EMessageKey::MtpErrorParseResponse).text(err.errorString().toStdString()).toJsonString()));
         }
@@ -281,7 +281,7 @@ namespace loaf {
 
     TResult<SMtpStatResponse> CMtpService::decodeStatResponse(std::string_view json) {
         QJsonParseError     err{};
-        const QJsonDocument doc = QJsonDocument::fromJson(QByteArray(json.data(), static_cast<qsizetype>(json.size())), &err);
+        const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromRawData(json.data(), static_cast<qsizetype>(json.size())), &err);
         if (err.error != QJsonParseError::NoError || !doc.isObject())
             return std::unexpected(SError::invalidArgument(err.errorString().toStdString()));
 
@@ -351,32 +351,10 @@ namespace loaf {
     namespace {
 
         struct SKmtpServiceInfo {
-            QString service;
-            QString daemonPath;
+            QString              service;
+            QString              daemonPath;
+            std::vector<QString> devicePaths;
         };
-
-        std::optional<SKmtpServiceInfo> findKmtpService(QDBusConnection& bus) {
-            static const std::array<SKmtpServiceInfo, 2> kCandidates = {{
-                {QStringLiteral("org.kde.kiod6"), QStringLiteral("/modules/kmtpd")},
-                {QStringLiteral("org.kde.kiod5"), QStringLiteral("/modules/kmtpd")},
-            }};
-            for (const auto& cand : kCandidates) {
-                QDBusMessage msg   = QDBusMessage::createMethodCall(cand.service, cand.daemonPath, QStringLiteral("org.kde.kmtp.Daemon"), QStringLiteral("listDevices"));
-                const auto   reply = bus.call(msg, QDBus::Block, 1500);
-                if (reply.type() == QDBusMessage::ReplyMessage)
-                    return cand;
-            }
-            return std::nullopt;
-        }
-
-        QVariant dbusProperty(QDBusConnection& bus, const QString& service, const QString& path, const QString& iface, const QString& prop) {
-            QDBusMessage msg = QDBusMessage::createMethodCall(service, path, QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Get"));
-            msg << iface << prop;
-            const auto reply = bus.call(msg, QDBus::Block, 2000);
-            if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty())
-                return {};
-            return reply.arguments().constFirst().value<QDBusVariant>().variant();
-        }
 
         std::vector<QString> extractObjectPaths(const QDBusMessage& reply) {
             std::vector<QString> out;
@@ -397,10 +375,31 @@ namespace loaf {
             return out;
         }
 
+        std::optional<SKmtpServiceInfo> findKmtpService(QDBusConnection& bus) {
+            static const std::array<std::pair<QString, QString>, 2> kCandidates = {{
+                {QStringLiteral("org.kde.kiod6"), QStringLiteral("/modules/kmtpd")},
+                {QStringLiteral("org.kde.kiod5"), QStringLiteral("/modules/kmtpd")},
+            }};
+            for (const auto& [service, daemonPath] : kCandidates) {
+                QDBusMessage msg   = QDBusMessage::createMethodCall(service, daemonPath, QStringLiteral("org.kde.kmtp.Daemon"), QStringLiteral("listDevices"));
+                const auto   reply = bus.call(msg, QDBus::Block, 1500);
+                if (reply.type() == QDBusMessage::ReplyMessage)
+                    return SKmtpServiceInfo{service, daemonPath, extractObjectPaths(reply)};
+            }
+            return std::nullopt;
+        }
+
+        QVariant dbusProperty(QDBusConnection& bus, const QString& service, const QString& path, const QString& iface, const QString& prop) {
+            QDBusMessage msg = QDBusMessage::createMethodCall(service, path, QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Get"));
+            msg << iface << prop;
+            const auto reply = bus.call(msg, QDBus::Block, 2000);
+            if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty())
+                return {};
+            return reply.arguments().constFirst().value<QDBusVariant>().variant();
+        }
+
         std::optional<QString> findDevicePath(QDBusConnection& bus, const SKmtpServiceInfo& svc, std::string_view targetUdi) {
-            QDBusMessage msg   = QDBusMessage::createMethodCall(svc.service, svc.daemonPath, QStringLiteral("org.kde.kmtp.Daemon"), QStringLiteral("listDevices"));
-            const auto   reply = bus.call(msg, QDBus::Block, 2000);
-            for (const QString& devPath : extractObjectPaths(reply)) {
+            for (const QString& devPath : svc.devicePaths) {
                 const std::string udi = dbusProperty(bus, svc.service, devPath, QStringLiteral("org.kde.kmtp.Device"), QStringLiteral("udi")).toString().toStdString();
                 if (udi == targetUdi)
                     return devPath;
@@ -440,9 +439,7 @@ namespace loaf {
         if (!svc)
             return out;
 
-        QDBusMessage msg   = QDBusMessage::createMethodCall(svc->service, svc->daemonPath, QStringLiteral("org.kde.kmtp.Daemon"), QStringLiteral("listDevices"));
-        const auto   reply = bus.call(msg, QDBus::Block, 2000);
-        for (const QString& devPath : extractObjectPaths(reply)) {
+        for (const QString& devPath : svc->devicePaths) {
             const std::string udi  = dbusProperty(bus, svc->service, devPath, QStringLiteral("org.kde.kmtp.Device"), QStringLiteral("udi")).toString().toStdString();
             const std::string name = dbusProperty(bus, svc->service, devPath, QStringLiteral("org.kde.kmtp.Device"), QStringLiteral("friendlyName")).toString().toStdString();
             if (udi.empty())
@@ -637,7 +634,7 @@ namespace loaf {
         }
 
         void asyncFindKmtpService(std::size_t idx, std::move_only_function<void(std::optional<SKmtpServiceInfo>, std::vector<QString>)> onFound) {
-            static const std::array<SKmtpServiceInfo, 2> kCandidates = {{
+            static const std::array<std::pair<QString, QString>, 2> kCandidates = {{
                 {QStringLiteral("org.kde.kiod6"), QStringLiteral("/modules/kmtpd")},
                 {QStringLiteral("org.kde.kiod5"), QStringLiteral("/modules/kmtpd")},
             }};
@@ -646,8 +643,8 @@ namespace loaf {
                     onFound(std::nullopt, {});
                 return;
             }
-            const SKmtpServiceInfo cand = kCandidates[idx];
-            QDBusMessage           msg  = QDBusMessage::createMethodCall(cand.service, cand.daemonPath, QStringLiteral("org.kde.kmtp.Daemon"), QStringLiteral("listDevices"));
+            const SKmtpServiceInfo cand{kCandidates[idx].first, kCandidates[idx].second, {}};
+            QDBusMessage           msg = QDBusMessage::createMethodCall(cand.service, cand.daemonPath, QStringLiteral("org.kde.kmtp.Daemon"), QStringLiteral("listDevices"));
             asyncDbusCall(msg, 1500, [cand, idx, onFound = std::move(onFound)](const QDBusMessage& reply) mutable {
                 if (reply.type() == QDBusMessage::ReplyMessage) {
                     if (onFound)
