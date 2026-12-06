@@ -10,6 +10,7 @@
 #include "../network/mtp_service.hpp"
 #include "archive_entries.hpp"
 #include "archive_service.hpp"
+#include "entry_serializer.hpp"
 #include "file_classifier.hpp"
 #include "file_filter.hpp"
 #include "search_service.hpp"
@@ -53,10 +54,6 @@ namespace loaf {
             }
         }
 
-        QString hexEncodePath(const std::string& path) {
-            return QString::fromLatin1(QByteArray::fromStdString(path).toHex());
-        }
-
         std::optional<SFileEntry> entryFromPath(const std::filesystem::path& path, std::string detail = {}) {
             struct stat st{};
             if (::lstat(path.c_str(), &st) != 0)
@@ -89,66 +86,6 @@ namespace loaf {
                 std::move(detail),
                 name,
             };
-        }
-
-        QJsonObject entryToJson(int rowIndex, const SFileEntry& e, const SDateGroupContext& dateCtx, std::string_view groupBy, bool starred) {
-            QJsonObject obj;
-            obj.insert(QStringLiteral("index"), rowIndex);
-            obj.insert(QStringLiteral("name"), QString::fromStdString(e.name));
-            obj.insert(QStringLiteral("path"), QString::fromStdString(e.path));
-            obj.insert(QStringLiteral("is_dir"), e.isDir);
-            obj.insert(QStringLiteral("is_symlink"), e.isSymlink);
-            obj.insert(QStringLiteral("is_hidden"), e.isHidden);
-            obj.insert(QStringLiteral("size"), static_cast<qint64>(e.size));
-            obj.insert(QStringLiteral("size_str"), e.isDir ? QString{} : QString::fromStdString(formatSize(e.size)));
-            obj.insert(QStringLiteral("modified"), static_cast<qint64>(e.modified));
-            obj.insert(QStringLiteral("icon"), QString::fromLatin1(e.icon));
-            obj.insert(QStringLiteral("system_icon"), QString::fromLatin1(e.systemIcon));
-            obj.insert(QStringLiteral("category"), QString::fromLatin1(e.category));
-            const bool    hasCustomImg = !e.customIconImage.empty();
-            const bool    thumbable    = e.thumbable || hasCustomImg;
-            const QString thumbId      = hasCustomImg ? QStringLiteral("%1-0").arg(hexEncodePath(e.customIconImage)) :
-                                                        (e.thumbable ? QStringLiteral("%1-%2").arg(hexEncodePath(e.path)).arg(e.modified) : QString{});
-            obj.insert(QStringLiteral("thumbable"), thumbable);
-            obj.insert(QStringLiteral("thumb_id"), thumbId);
-            obj.insert(QStringLiteral("detail"), QString::fromStdString(e.detail));
-            obj.insert(QStringLiteral("display_name"), QString::fromStdString(e.displayName));
-            obj.insert(QStringLiteral("starred"), starred);
-            obj.insert(QStringLiteral("parent_path"), QString::fromStdString(std::filesystem::path(e.path).parent_path().string()));
-            obj.insert(QStringLiteral("date_group"), QString::fromStdString(CFileSorter::dateGroupLabel(e.modified, dateCtx)));
-            obj.insert(QStringLiteral("group_label"), QString::fromStdString(CFileSorter::groupLabel(e, groupBy, dateCtx)));
-            obj.insert(QStringLiteral("custom_icon"), e.customIconSpec.empty() ? QString{} : QString::fromStdString(e.customIconSpec));
-            return obj;
-        }
-
-        QVariantMap entryToVariant(int rowIndex, const SFileEntry& e, const SDateGroupContext& dateCtx, std::string_view groupBy, bool starred) {
-            QVariantMap map;
-            map.insert(QStringLiteral("index"), rowIndex);
-            map.insert(QStringLiteral("name"), QString::fromStdString(e.name));
-            map.insert(QStringLiteral("path"), QString::fromStdString(e.path));
-            map.insert(QStringLiteral("is_dir"), e.isDir);
-            map.insert(QStringLiteral("is_symlink"), e.isSymlink);
-            map.insert(QStringLiteral("is_hidden"), e.isHidden);
-            map.insert(QStringLiteral("size"), static_cast<qulonglong>(e.size));
-            map.insert(QStringLiteral("size_str"), e.isDir ? QString{} : QString::fromStdString(formatSize(e.size)));
-            map.insert(QStringLiteral("modified"), static_cast<qlonglong>(e.modified));
-            map.insert(QStringLiteral("icon"), QString::fromLatin1(e.icon));
-            map.insert(QStringLiteral("system_icon"), QString::fromLatin1(e.systemIcon));
-            map.insert(QStringLiteral("category"), QString::fromLatin1(e.category));
-            const bool    hasCustomImg = !e.customIconImage.empty();
-            const bool    thumbable    = e.thumbable || hasCustomImg;
-            const QString thumbId      = hasCustomImg ? QStringLiteral("%1-0").arg(hexEncodePath(e.customIconImage)) :
-                                                        (e.thumbable ? QStringLiteral("%1-%2").arg(hexEncodePath(e.path)).arg(e.modified) : QString{});
-            map.insert(QStringLiteral("thumbable"), thumbable);
-            map.insert(QStringLiteral("thumb_id"), thumbId);
-            map.insert(QStringLiteral("detail"), QString::fromStdString(e.detail));
-            map.insert(QStringLiteral("display_name"), QString::fromStdString(e.displayName));
-            map.insert(QStringLiteral("starred"), starred);
-            map.insert(QStringLiteral("parent_path"), QString::fromStdString(std::filesystem::path(e.path).parent_path().string()));
-            map.insert(QStringLiteral("date_group"), QString::fromStdString(CFileSorter::dateGroupLabel(e.modified, dateCtx)));
-            map.insert(QStringLiteral("group_label"), QString::fromStdString(CFileSorter::groupLabel(e, groupBy, dateCtx)));
-            map.insert(QStringLiteral("custom_icon"), e.customIconSpec.empty() ? QString{} : QString::fromStdString(e.customIconSpec));
-            return map;
         }
 
     } // namespace
@@ -216,15 +153,11 @@ namespace loaf {
             case SystemIconRole: return QString::fromLatin1(e.systemIcon);
             case CategoryRole: return QString::fromLatin1(e.category);
             case ThumbableRole: return e.thumbable || !e.customIconImage.empty();
-            case ThumbIdRole: {
-                if (!e.customIconImage.empty())
-                    return QStringLiteral("%1-0").arg(hexEncodePath(e.customIconImage));
-                return e.thumbable ? QStringLiteral("%1-%2").arg(hexEncodePath(e.path)).arg(e.modified) : QString{};
-            }
+            case ThumbIdRole: return CEntrySerializer::thumbIdFor(e);
             case DetailRole: return QString::fromStdString(e.detail);
             case DisplayNameRole: return QString::fromStdString(e.displayName);
             case StarredRole: return mStarredPaths.contains(e.path);
-            case ParentPathRole: return QString::fromStdString(std::filesystem::path(e.path).parent_path().string());
+            case ParentPathRole: return CEntrySerializer::parentPathString(e.path);
             case DateGroupRole: return QString::fromStdString(CFileSorter::dateGroupLabel(e.modified, mDateCtx));
             case GroupLabelRole: return QString::fromStdString(CFileSorter::groupLabel(e, mSortSpec.groupBy, mDateCtx));
             case CustomIconRole: return e.customIconSpec.empty() ? QString{} : QString::fromStdString(e.customIconSpec);
@@ -538,7 +471,7 @@ namespace loaf {
         if (row < 0 || static_cast<std::size_t>(row) >= mVisibleRows.size())
             return QStringLiteral("{}");
         const SFileEntry& e = *mVisibleRows[static_cast<std::size_t>(row)];
-        return QString::fromUtf8(QJsonDocument(entryToJson(row, e, mDateCtx, mSortSpec.groupBy, mStarredPaths.contains(e.path))).toJson(QJsonDocument::Compact));
+        return QString::fromUtf8(QJsonDocument(CEntrySerializer::entryToJson(row, e, mDateCtx, mSortSpec.groupBy, mStarredPaths.contains(e.path))).toJson(QJsonDocument::Compact));
     }
 
     QString CFilePaneModel::items_json_slice(int start, int count) const {
@@ -549,7 +482,7 @@ namespace loaf {
         const std::size_t end   = std::min(mVisibleRows.size(), begin + static_cast<std::size_t>(count));
         for (std::size_t i = begin; i < end; ++i) {
             const SFileEntry& e = *mVisibleRows[i];
-            arr.append(entryToJson(static_cast<int>(i), e, mDateCtx, mSortSpec.groupBy, mStarredPaths.contains(e.path)));
+            arr.append(CEntrySerializer::entryToJson(static_cast<int>(i), e, mDateCtx, mSortSpec.groupBy, mStarredPaths.contains(e.path)));
         }
         return QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact));
     }
@@ -558,7 +491,7 @@ namespace loaf {
         if (row < 0 || static_cast<std::size_t>(row) >= mVisibleRows.size())
             return {};
         const SFileEntry& e = *mVisibleRows[static_cast<std::size_t>(row)];
-        return entryToVariant(row, e, mDateCtx, mSortSpec.groupBy, mStarredPaths.contains(e.path));
+        return CEntrySerializer::entryToVariant(row, e, mDateCtx, mSortSpec.groupBy, mStarredPaths.contains(e.path));
     }
 
     QVariantList CFilePaneModel::items_slice(int start, int count) const {
@@ -570,7 +503,7 @@ namespace loaf {
         list.reserve(static_cast<qsizetype>(end - begin));
         for (std::size_t i = begin; i < end; ++i) {
             const SFileEntry& e = *mVisibleRows[i];
-            list.append(entryToVariant(static_cast<int>(i), e, mDateCtx, mSortSpec.groupBy, mStarredPaths.contains(e.path)));
+            list.append(CEntrySerializer::entryToVariant(static_cast<int>(i), e, mDateCtx, mSortSpec.groupBy, mStarredPaths.contains(e.path)));
         }
         return list;
     }
@@ -774,7 +707,7 @@ namespace loaf {
         for (std::size_t i = 0; i < mVisibleRows.size(); ++i) {
             const SFileEntry& e = *mVisibleRows[i];
             if (mSelectedPaths.contains(e.path))
-                out.append(entryToVariant(static_cast<int>(i), e, mDateCtx, mSortSpec.groupBy, mStarredPaths.contains(e.path)));
+                out.append(CEntrySerializer::entryToVariant(static_cast<int>(i), e, mDateCtx, mSortSpec.groupBy, mStarredPaths.contains(e.path)));
         }
         return out;
     }
@@ -1001,32 +934,7 @@ namespace loaf {
     }
 
     QString CFilePaneModel::groups_json() const {
-        if (mSortSpec.groupBy == "none" || mVisibleRows.empty())
-            return QStringLiteral("[]");
-        QJsonArray  arr;
-        std::string curTitle;
-        std::size_t curStart = 0;
-        for (std::size_t i = 0; i < mVisibleRows.size(); ++i) {
-            const std::string title = CFileSorter::groupLabel(*mVisibleRows[i], mSortSpec.groupBy, mDateCtx);
-            if (i == 0) {
-                curTitle = title;
-                curStart = 0;
-            } else if (title != curTitle) {
-                QJsonObject g;
-                g.insert(QStringLiteral("title"), QString::fromStdString(curTitle));
-                g.insert(QStringLiteral("start"), static_cast<int>(curStart));
-                g.insert(QStringLiteral("count"), static_cast<int>(i - curStart));
-                arr.append(g);
-                curTitle = title;
-                curStart = i;
-            }
-        }
-        QJsonObject g;
-        g.insert(QStringLiteral("title"), QString::fromStdString(curTitle));
-        g.insert(QStringLiteral("start"), static_cast<int>(curStart));
-        g.insert(QStringLiteral("count"), static_cast<int>(mVisibleRows.size() - curStart));
-        arr.append(g);
-        return QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact));
+        return CEntrySerializer::groupsJson(mVisibleRows, mSortSpec, mDateCtx);
     }
 
     QString CFilePaneModel::getState() const {
