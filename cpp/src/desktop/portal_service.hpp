@@ -1,63 +1,23 @@
 #pragma once
 
-#include "../core/error.hpp"
+#include "portal_dbus_codec.hpp"
 #include "portal_filter.hpp"
 #include "portal_request_normalizer.hpp"
 
 #include "qdbusabstractadaptor.h"
-#include "qdbusargument.h"
 #include "qdbusextratypes.h"
 #include "qdbusmessage.h"
-#include "qjsonobject.h"
-#include "qlist.h"
 #include "qmap.h"
 #include "qobject.h"
 #include "qpointer.h"
 #include "qstring.h"
 #include "qvariant.h"
 
-#include <filesystem>
-#include <functional>
 #include <optional>
-#include <string>
-#include <string_view>
-#include <vector>
 
 namespace loaf {
 
     class CNativeBridge;
-
-    // D-Bus wire types for org.freedesktop.impl.portal.FileChooser.
-    struct SPortalPattern {
-        uint    kind = 0;
-        QString pattern;
-    };
-
-    struct SPortalFilter {
-        QString               name;
-        QList<SPortalPattern> patterns;
-    };
-
-    struct SPortalChoicePair {
-        QString id;
-        QString label;
-    };
-
-    struct SPortalChoice {
-        QString                  label;
-        QString                  id;
-        QList<SPortalChoicePair> values;
-        QString                  selected;
-    };
-
-    QDBusArgument&       operator<<(QDBusArgument& argument, const SPortalPattern& pattern);
-    const QDBusArgument& operator>>(const QDBusArgument& argument, SPortalPattern& pattern);
-    QDBusArgument&       operator<<(QDBusArgument& argument, const SPortalFilter& filter);
-    const QDBusArgument& operator>>(const QDBusArgument& argument, SPortalFilter& filter);
-    QDBusArgument&       operator<<(QDBusArgument& argument, const SPortalChoicePair& pair);
-    const QDBusArgument& operator>>(const QDBusArgument& argument, SPortalChoicePair& pair);
-    QDBusArgument&       operator<<(QDBusArgument& argument, const SPortalChoice& choice);
-    const QDBusArgument& operator>>(const QDBusArgument& argument, SPortalChoice& choice);
 
     // Parented to CNativeBridge (Qt parent-child ownership).
     class CPortalService : public QObject {
@@ -88,8 +48,7 @@ namespace loaf {
         void                                         quitIfIdle();
         [[nodiscard]] std::optional<SPendingRequest> takePending(const QString& handle);
 
-        CNativeBridge*                               mNativeBridge = nullptr;
-        bool                                         mPortalOnly   = false;
+        bool                                         mPortalOnly = false;
         QMap<QString, SPendingRequest>               mPending;
     };
 
@@ -128,12 +87,3 @@ namespace loaf {
     };
 
 } // namespace loaf
-
-Q_DECLARE_METATYPE(loaf::SPortalPattern)
-Q_DECLARE_METATYPE(QList<loaf::SPortalPattern>)
-Q_DECLARE_METATYPE(loaf::SPortalFilter)
-Q_DECLARE_METATYPE(QList<loaf::SPortalFilter>)
-Q_DECLARE_METATYPE(loaf::SPortalChoicePair)
-Q_DECLARE_METATYPE(QList<loaf::SPortalChoicePair>)
-Q_DECLARE_METATYPE(loaf::SPortalChoice)
-Q_DECLARE_METATYPE(QList<loaf::SPortalChoice>)
