@@ -17,6 +17,7 @@ namespace loaf {
         Q_PROPERTY(QVariantMap columnWidths READ columnWidths NOTIFY columnsChanged)
         Q_PROPERTY(QStringList visibleColumnKeys READ visibleColumnKeys NOTIFY columnsChanged)
         Q_PROPERTY(QVariantList activeHeaderColumns READ activeHeaderColumns NOTIFY columnsChanged)
+        Q_PROPERTY(QVariantList activeOptionalColumns READ activeOptionalColumns NOTIFY columnsChanged)
         Q_PROPERTY(QVariantList allOptionalColumns READ allOptionalColumns NOTIFY columnsChanged)
         Q_PROPERTY(QString extraColumnsJson READ extraColumnsJson NOTIFY columnsChanged)
 
@@ -39,6 +40,7 @@ namespace loaf {
             return mVisibleColumnKeys;
         }
         [[nodiscard]] QVariantList             activeHeaderColumns() const;
+        [[nodiscard]] QVariantList             activeOptionalColumns() const;
         [[nodiscard]] QVariantList             allOptionalColumns() const;
         [[nodiscard]] QString                  extraColumnsJson() const;
 

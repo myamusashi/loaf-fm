@@ -21,9 +21,14 @@ Item {
     property string itemIcon: ""
     property string itemSystemIcon: ""
     property string itemCustomIcon: ""
-    readonly property var customIcon: itemCustomIcon.length > 0 ? JSON.parse(itemCustomIcon) : null
-    readonly property bool customGlyph: !!customIcon && customIcon.kind === "glyph" && !isCut
-    readonly property bool customTheme: !!customIcon && customIcon.kind === "theme" && !isCut
+    property string itemCustomIconKind: ""
+    property string itemCustomIconName: ""
+    property string itemCustomIconWeight: ""
+    property string itemCustomIconColor: ""
+    property bool itemSelected: false
+    property bool useModelSelected: false
+    readonly property bool customGlyph: itemCustomIconKind === "glyph" && !isCut
+    readonly property bool customTheme: itemCustomIconKind === "theme" && !isCut
     property bool itemThumbable: false
     property string itemThumbId: ""
     property string itemDisplayName: ""
@@ -40,7 +45,7 @@ Item {
     width: viewPane ? viewPane.cellW : 100
     height: viewPane ? viewPane.cellH : 100
 
-    readonly property bool isSelected: !!(viewPane && viewPane.isSelected(itemPath))
+    readonly property bool isSelected: useModelSelected ? itemSelected : !!(viewPane && viewPane.isSelected(itemPath))
     readonly property bool isCut: !!(hostWindow && hostWindow.cutSet && hostWindow.cutSet[itemPath])
     readonly property bool isRenaming: !!(viewPane && viewPane.renamingPath === itemPath)
     readonly property int cols: viewPane ? viewPane.cols() : 1
@@ -125,16 +130,16 @@ Item {
             LoafIcon {
                 visible: !card.hasThumb && !card.customTheme && (theme.iconSource === "phosphor" || card.customGlyph)
                 anchors.centerIn: parent
-                name: card.customGlyph ? card.customIcon.name : (card.isCut ? (card.itemIsDir ? "folder-dashed" : "file-dashed") : (card.itemIcon || "file"))
-                weight: card.customGlyph ? (card.customIcon.weight || "") : ""
+                name: card.customGlyph ? card.itemCustomIconName : (card.isCut ? (card.itemIsDir ? "folder-dashed" : "file-dashed") : (card.itemIcon || "file"))
+                weight: card.customGlyph ? card.itemCustomIconWeight : ""
                 size: viewPane ? viewPane.iconSize : 24
-                color: card.customGlyph && card.customIcon.color ? card.customIcon.color : card.isSelected ? theme.secondaryContainerFg : (theme.tintIcon(card.itemIsDir) ? theme.iconColorValue : theme.textMain)
+                color: card.customGlyph && card.itemCustomIconColor.length > 0 ? card.itemCustomIconColor : card.isSelected ? theme.secondaryContainerFg : (theme.tintIcon(card.itemIsDir) ? theme.iconColorValue : theme.textMain)
             }
 
             Image {
                 visible: !card.hasThumb && !card.customGlyph && (theme.iconSource !== "phosphor" || card.customTheme)
                 anchors.centerIn: parent
-                source: !hostWindow ? "" : card.customTheme ? hostWindow.systemIcon(card.customIcon.name) : theme.iconSource !== "phosphor" ? hostWindow.systemIcon(card.itemSystemIcon) : ""
+                source: !hostWindow ? "" : card.customTheme ? hostWindow.systemIcon(card.itemCustomIconName) : theme.iconSource !== "phosphor" ? hostWindow.systemIcon(card.itemSystemIcon) : ""
                 width: (viewPane ? viewPane.iconSize : 24) + 2
                 height: (viewPane ? viewPane.iconSize : 24) + 2
                 sourceSize.width: 64 * (viewPane ? viewPane.zoom : 1)

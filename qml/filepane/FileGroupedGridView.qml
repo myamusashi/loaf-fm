@@ -149,6 +149,10 @@ ListView {
                         itemIcon: modelData.icon
                         itemSystemIcon: modelData.system_icon
                         itemCustomIcon: modelData.custom_icon || ""
+                        itemCustomIconKind: modelData.custom_icon_kind || ""
+                        itemCustomIconName: modelData.custom_icon_name || ""
+                        itemCustomIconWeight: modelData.custom_icon_weight || ""
+                        itemCustomIconColor: modelData.custom_icon_color || ""
                         itemThumbable: modelData.thumbable
                         itemThumbId: modelData.thumb_id
                         itemDisplayName: modelData.display_name

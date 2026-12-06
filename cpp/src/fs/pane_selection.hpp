@@ -26,9 +26,14 @@ namespace loaf {
 
     class CPaneSelection {
       public:
-        [[nodiscard]] int                 count() const noexcept;
-        [[nodiscard]] bool                empty() const noexcept;
-        [[nodiscard]] int                 revision() const noexcept;
+        using TPathSet = std::unordered_set<std::string, SStringHash, std::equal_to<>>;
+
+        [[nodiscard]] int             count() const noexcept;
+        [[nodiscard]] bool            empty() const noexcept;
+        [[nodiscard]] int             revision() const noexcept;
+        [[nodiscard]] const TPathSet& selectedPathsSet() const noexcept {
+            return mSelectedPaths;
+        }
         [[nodiscard]] bool                contains(std::string_view path) const;
         [[nodiscard]] bool                isSelected(const QString& path) const;
         [[nodiscard]] QStringList         selectedPaths(const std::vector<EntryPtr>& visibleRows) const;
@@ -51,7 +56,6 @@ namespace loaf {
         void endBand();
 
       private:
-        using TPathSet = std::unordered_set<std::string, SStringHash, std::equal_to<>>;
         TPathSet mSelectedPaths;
         TPathSet mBandBasePaths;
         int      mRevision = 0;

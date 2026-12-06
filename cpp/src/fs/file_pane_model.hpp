@@ -68,27 +68,31 @@ namespace loaf {
 
       public:
         enum ERole : int {
-            NameRole        = Qt::UserRole,
-            PathRole        = Qt::UserRole + 1,
-            IsDirRole       = Qt::UserRole + 2,
-            IsSymlinkRole   = Qt::UserRole + 3,
-            IsHiddenRole    = Qt::UserRole + 4,
-            SizeRole        = Qt::UserRole + 5,
-            SizeStrRole     = Qt::UserRole + 6,
-            ModifiedRole    = Qt::UserRole + 7,
-            IconRole        = Qt::UserRole + 8,
-            SystemIconRole  = Qt::UserRole + 9,
-            CategoryRole    = Qt::UserRole + 10,
-            ThumbableRole   = Qt::UserRole + 11,
-            ThumbIdRole     = Qt::UserRole + 12,
-            DetailRole      = Qt::UserRole + 13,
-            DisplayNameRole = Qt::UserRole + 14,
-            StarredRole     = Qt::UserRole + 15,
-            ParentPathRole  = Qt::UserRole + 16,
-            DateGroupRole   = Qt::UserRole + 17,
-            GroupLabelRole  = Qt::UserRole + 18,
-            CustomIconRole  = Qt::UserRole + 19,
-            SelectedRole    = Qt::UserRole + 20,
+            NameRole             = Qt::UserRole,
+            PathRole             = Qt::UserRole + 1,
+            IsDirRole            = Qt::UserRole + 2,
+            IsSymlinkRole        = Qt::UserRole + 3,
+            IsHiddenRole         = Qt::UserRole + 4,
+            SizeRole             = Qt::UserRole + 5,
+            SizeStrRole          = Qt::UserRole + 6,
+            ModifiedRole         = Qt::UserRole + 7,
+            IconRole             = Qt::UserRole + 8,
+            SystemIconRole       = Qt::UserRole + 9,
+            CategoryRole         = Qt::UserRole + 10,
+            ThumbableRole        = Qt::UserRole + 11,
+            ThumbIdRole          = Qt::UserRole + 12,
+            DetailRole           = Qt::UserRole + 13,
+            DisplayNameRole      = Qt::UserRole + 14,
+            StarredRole          = Qt::UserRole + 15,
+            ParentPathRole       = Qt::UserRole + 16,
+            DateGroupRole        = Qt::UserRole + 17,
+            GroupLabelRole       = Qt::UserRole + 18,
+            CustomIconRole       = Qt::UserRole + 19,
+            SelectedRole         = Qt::UserRole + 20,
+            CustomIconKindRole   = Qt::UserRole + 21,
+            CustomIconNameRole   = Qt::UserRole + 22,
+            CustomIconWeightRole = Qt::UserRole + 23,
+            CustomIconColorRole  = Qt::UserRole + 24,
         };
 
         explicit CFilePaneModel(QObject* parent = nullptr);
@@ -344,6 +348,9 @@ namespace loaf {
         void                           loadStarredSet();
         void                           startMetadataExtraction();
         void                           notifySelectionChanged();
+        void                           emitSelectionDataChanged(const std::vector<int>& changedRows);
+        void                           emitAllSelectionDataChanged();
+        [[nodiscard]] int              findVisibleRow(std::string_view path) const;
         void                           updateSelectionSize();
         void                           updateDirectorySizeSummary();
         void                           scheduleHeapTrim();
@@ -382,33 +389,39 @@ namespace loaf {
             QString           parentPath;
             QString           dateGroup;
             QString           groupLabel;
+            QString           customIconKind;
+            QString           customIconName;
+            QString           customIconWeight;
+            QString           customIconColor;
         };
 
         using TMetaRowMap = std::flat_map<std::string, std::string, std::less<>>;
         using TMetaMap    = std::unordered_map<std::string, TMetaRowMap, SStringHash, std::equal_to<>>;
 
-        std::vector<EntryPtr>                                         mAllRows;
-        std::vector<EntryPtr>                                         mVisibleRows;
-        CPaneSelection                                                mSelection;
-        std::unordered_set<std::string, SStringHash, std::equal_to<>> mStarredPaths;
-        std::vector<std::string>                                      mExtraColumns;
-        TMetaMap                                                      mEntryMeta;
-        SDateGroupContext                                             mDateCtx;
-        mutable std::array<SRowDisplayCache, 256>                     mRowCache;
-        std::uint64_t                                                 mRowCacheEpoch = 1;
-        mutable std::vector<SListGroupSpan>                           mListGroupSpans;
-        mutable std::uint64_t                                         mListGroupSpansEpoch = 0;
-        std::shared_ptr<std::atomic<std::uint64_t>>                   mScanGeneration;
-        std::shared_ptr<std::atomic<std::uint64_t>>                   mMetaGeneration;
-        std::shared_ptr<std::atomic<std::uint64_t>>                   mSelectionSizeGeneration;
-        CGroupedRowsModel*                                            mGroupedRowsModel           = nullptr;
-        int                                                           mGroupedCols                = 0;
-        double                                                        mGroupedCellHeight          = 0.0;
-        double                                                        mGroupedSectionHeaderHeight = 0.0;
-        bool                                                          mNavigating                 = false;
-        CFolderWatcher*                                               mWatcher                    = nullptr;
-        QTimer*                                                       mHeapTrimTimer              = nullptr;
-        CGuiDispatcher                                                mDispatcher;
+        std::vector<EntryPtr>                                                           mAllRows;
+        std::vector<EntryPtr>                                                           mVisibleRows;
+        CPaneSelection                                                                  mSelection;
+        std::unordered_set<std::string, SStringHash, std::equal_to<>>                   mStarredPaths;
+        std::vector<std::string>                                                        mExtraColumns;
+        TMetaMap                                                                        mEntryMeta;
+        SDateGroupContext                                                               mDateCtx;
+        mutable std::array<SRowDisplayCache, 256>                                       mRowCache;
+        std::uint64_t                                                                   mRowCacheEpoch = 1;
+        mutable std::vector<SListGroupSpan>                                             mListGroupSpans;
+        mutable std::uint64_t                                                           mListGroupSpansEpoch = 0;
+        mutable std::unordered_map<std::string_view, int, SStringHash, std::equal_to<>> mPathToRow;
+        mutable std::uint64_t                                                           mPathToRowEpoch = 0;
+        std::shared_ptr<std::atomic<std::uint64_t>>                                     mScanGeneration;
+        std::shared_ptr<std::atomic<std::uint64_t>>                                     mMetaGeneration;
+        std::shared_ptr<std::atomic<std::uint64_t>>                                     mSelectionSizeGeneration;
+        CGroupedRowsModel*                                                              mGroupedRowsModel           = nullptr;
+        int                                                                             mGroupedCols                = 0;
+        double                                                                          mGroupedCellHeight          = 0.0;
+        double                                                                          mGroupedSectionHeaderHeight = 0.0;
+        bool                                                                            mNavigating                 = false;
+        CFolderWatcher*                                                                 mWatcher                    = nullptr;
+        QTimer*                                                                         mHeapTrimTimer              = nullptr;
+        CGuiDispatcher                                                                  mDispatcher;
     };
 
 } // namespace loaf

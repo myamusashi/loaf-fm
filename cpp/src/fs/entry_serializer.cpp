@@ -41,6 +41,21 @@ namespace loaf {
 
     } // namespace
 
+    SParsedCustomIcon CEntrySerializer::parseCustomIcon(std::string_view spec) {
+        SParsedCustomIcon out;
+        if (spec.empty())
+            return out;
+        const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromRawData(spec.data(), static_cast<qsizetype>(spec.size())));
+        if (!doc.isObject())
+            return out;
+        const QJsonObject obj = doc.object();
+        out.kind              = obj.value(QStringLiteral("kind")).toString();
+        out.name              = obj.value(QStringLiteral("name")).toString();
+        out.weight            = obj.value(QStringLiteral("weight")).toString();
+        out.color             = obj.value(QStringLiteral("color")).toString();
+        return out;
+    }
+
     QString CEntrySerializer::hexEncodePath(const std::string& path) {
         QString out;
         out.resize(static_cast<qsizetype>(path.size() * 2));
@@ -115,6 +130,11 @@ namespace loaf {
         map.insert(QStringLiteral("date_group"), QString::fromStdString(CFileSorter::dateGroupLabel(e.modified, dateCtx)));
         map.insert(QStringLiteral("group_label"), QString::fromStdString(CFileSorter::groupLabel(e, groupBy, dateCtx)));
         map.insert(QStringLiteral("custom_icon"), e.customIconSpec.empty() ? QString{} : QString::fromStdString(e.customIconSpec));
+        const SParsedCustomIcon parsedIcon = parseCustomIcon(e.customIconSpec);
+        map.insert(QStringLiteral("custom_icon_kind"), parsedIcon.kind);
+        map.insert(QStringLiteral("custom_icon_name"), parsedIcon.name);
+        map.insert(QStringLiteral("custom_icon_weight"), parsedIcon.weight);
+        map.insert(QStringLiteral("custom_icon_color"), parsedIcon.color);
         return map;
     }
 

@@ -115,6 +115,11 @@ GridView {
         required property string display_name
         required property bool starred
         required property string custom_icon
+        required property string custom_icon_kind
+        required property string custom_icon_name
+        required property string custom_icon_weight
+        required property string custom_icon_color
+        required property bool selected
 
         viewPane: gridView.viewPane
         hostWindow: gridView.hostWindow
@@ -129,6 +134,12 @@ GridView {
         itemIcon: icon
         itemSystemIcon: system_icon
         itemCustomIcon: custom_icon
+        itemCustomIconKind: custom_icon_kind
+        itemCustomIconName: custom_icon_name
+        itemCustomIconWeight: custom_icon_weight
+        itemCustomIconColor: custom_icon_color
+        useModelSelected: true
+        itemSelected: selected
         itemThumbable: thumbable
         itemThumbId: thumb_id
         itemDisplayName: display_name
