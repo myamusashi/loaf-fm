@@ -34,6 +34,7 @@ endif()
 # Build options
 option(LOAF_PRODUCTION "Enable production defaults (LTO, contracts=ignore)" OFF)
 option(LOAF_ENABLE_TESTS "Build Qt Test unit test suite" ON)
+option(LOAF_QML_CACHEGEN "Enable QML AOT compilation via qmlcachegen" ON)
 option(LOAF_ENABLE_SANITIZERS "Enable ASan and UBSan" OFF)
 option(LOAF_ENABLE_ANALYZER "Enable GCC -fanalyzer static analysis" OFF)
 option(LOAF_ENABLE_WERROR "Treat compiler warnings as errors (CI)" OFF)
@@ -426,6 +427,9 @@ loaf_pch(loaf_core_lib)
 # Acyclic QML sub-modules:
 # Loaf.Core -> Loaf.Theme -> Loaf.Shaders -> Loaf.Components -> {Loaf.FilePane, Loaf.Dialogs, Loaf.Settings} -> Loaf.App -> Loaf
 set(QT_QML_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+if(NOT LOAF_QML_CACHEGEN)
+    set(QT_QML_NO_CACHEGEN ON)
+endif()
 
 qt_add_library(loaf_qml_core STATIC)
 target_link_libraries(loaf_qml_core PUBLIC loaf_core_lib PRIVATE loaf_compile_options)
@@ -475,8 +479,6 @@ qt_add_shaders(loaf_qml_shaders "loaf_shaders"
         shaders/rounded_image.frag
         shaders/circular_progress.frag
     GLSL "100 es,120,150"
-    HLSL 50
-    MSL 12
 )
 
 # M3Shapes QML plugin module (preserved as a plugin per architecture rules)
@@ -740,7 +742,10 @@ qt_add_executable(loaf
     cpp/src/main.cpp
     assets/resources.qrc
 )
-set_target_properties(loaf PROPERTIES AUTOMOC OFF)
+set_target_properties(loaf PROPERTIES
+    AUTOMOC OFF
+    QT_QML_MODULE_NO_IMPORT_SCAN TRUE
+)
 
 target_link_libraries(loaf
     PRIVATE
@@ -823,6 +828,7 @@ message(STATUS "loaf ${PROJECT_VERSION} (${LOAF_CHANNEL}, commit ${LOAF_BUILD_CO
 message(STATUS "  Compiler:   ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}")
 message(STATUS "  Qt:         ${Qt6_VERSION}")
 message(STATUS "  PCH disabled: ${LOAF_NO_PCH}")
+message(STATUS "  QML cachegen: ${LOAF_QML_CACHEGEN}")
 message(STATUS "  Contracts:  ${LOAF_CONTRACTS_SEMANTIC}")
 message(STATUS "  Sanitizers: ${LOAF_ENABLE_SANITIZERS}")
 message(STATUS "  Analyzer:   ${LOAF_ENABLE_ANALYZER}")
