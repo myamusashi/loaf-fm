@@ -1,5 +1,6 @@
 #include "../src/desktop/desktop_app_registry.hpp"
 #include "../src/desktop/desktop_integration.hpp"
+#include "../src/desktop/desktop_launcher.hpp"
 #include "../src/desktop/xdg_collections_store.hpp"
 #include "../src/desktop/xdg_user_dirs.hpp"
 #include "../src/core/util.hpp"
@@ -82,7 +83,7 @@ void CDesktopIntegrationTest::execFieldCodes() {
     app.path = "/usr/share/applications/x.desktop";
 
     const std::vector<std::filesystem::path> files{"/a b/c.txt", "/d.txt"};
-    const auto                               argv = CDesktopIntegration::expandExec(app, files);
+    const auto                               argv = CDesktopLauncher::expandExec(app, files);
     QVERIFY(argv.size() >= 6);
     QCOMPARE(argv[0], std::string("x"));
     QCOMPARE(argv[1], std::string("--title=%c"));
@@ -94,11 +95,11 @@ void CDesktopIntegrationTest::execFieldCodes() {
 
     SDesktopApp uriApp = app;
     uriApp.exec        = "open %u";
-    QCOMPARE(CDesktopIntegration::expandExec(uriApp, files)[1], std::string("file:///a%20b/c.txt"));
+    QCOMPARE(CDesktopLauncher::expandExec(uriApp, files)[1], std::string("file:///a%20b/c.txt"));
 
     SDesktopApp flatpak = app;
     flatpak.exec        = "/usr/bin/flatpak run --file-forwarding org.x @@u %U @@";
-    const auto fpArgv   = CDesktopIntegration::expandExec(flatpak, {files[0]});
+    const auto fpArgv   = CDesktopLauncher::expandExec(flatpak, {files[0]});
     QCOMPARE(fpArgv.back(), std::string("file:///a%20b/c.txt"));
 }
 
@@ -137,11 +138,11 @@ void CDesktopIntegrationTest::mimeappsEditKeepsOtherContent() {
 }
 
 void CDesktopIntegrationTest::customCommands() {
-    QCOMPARE(CDesktopIntegration::commandScript("mpv"), std::string("mpv \"$1\""));
-    QCOMPARE(CDesktopIntegration::commandScript("mpv %f --fs"), std::string("mpv \"$1\" --fs"));
-    QCOMPARE(CDesktopIntegration::commandScript("ffmpeg -i \"%f\" o.mp4"), std::string("ffmpeg -i \"$1\" o.mp4"));
-    QCOMPARE(CDesktopIntegration::commandScript("cat '%f'"), std::string("cat \"$1\""));
-    QCOMPARE(CDesktopIntegration::commandScript("echo hi | wc"), std::string("echo hi | wc"));
+    QCOMPARE(CDesktopLauncher::commandScript("mpv"), std::string("mpv \"$1\""));
+    QCOMPARE(CDesktopLauncher::commandScript("mpv %f --fs"), std::string("mpv \"$1\" --fs"));
+    QCOMPARE(CDesktopLauncher::commandScript("ffmpeg -i \"%f\" o.mp4"), std::string("ffmpeg -i \"$1\" o.mp4"));
+    QCOMPARE(CDesktopLauncher::commandScript("cat '%f'"), std::string("cat \"$1\""));
+    QCOMPARE(CDesktopLauncher::commandScript("echo hi | wc"), std::string("echo hi | wc"));
 
     QTemporaryDir tempDir;
     QVERIFY(tempDir.isValid());
@@ -151,7 +152,7 @@ void CDesktopIntegrationTest::customCommands() {
     QProcess                    proc;
     proc.setWorkingDirectory(tempDir.path());
     proc.start(QStringLiteral("sh"),
-               {QStringLiteral("-c"), QString::fromStdString(CDesktopIntegration::commandScript("printf %s \"%f\"")), QStringLiteral("sh"), QString::fromStdString(evil.string())});
+               {QStringLiteral("-c"), QString::fromStdString(CDesktopLauncher::commandScript("printf %s \"%f\"")), QStringLiteral("sh"), QString::fromStdString(evil.string())});
     QVERIFY(proc.waitForFinished(5000));
     QCOMPARE(proc.readAllStandardOutput().toStdString(), evil.string());
     QVERIFY(!std::filesystem::exists(d / "pwned"));
@@ -160,18 +161,18 @@ void CDesktopIntegrationTest::customCommands() {
 
 void CDesktopIntegrationTest::tokenizer() {
     const std::vector<std::string> expected{"a", "b c", "d e", "", "f"};
-    QCOMPARE(CDesktopIntegration::tokenize("a \"b c\" d\\ e '' f"), expected);
+    QCOMPARE(CDesktopLauncher::tokenize("a \"b c\" d\\ e '' f"), expected);
     const std::vector<std::string> unclosed{"a", "unclosed"};
-    QCOMPARE(CDesktopIntegration::tokenize("a \"unclosed"), unclosed);
+    QCOMPARE(CDesktopLauncher::tokenize("a \"unclosed"), unclosed);
     const std::vector<std::string> trailing{"a", "trailing"};
-    QCOMPARE(CDesktopIntegration::tokenize("a trailing\\"), trailing);
+    QCOMPARE(CDesktopLauncher::tokenize("a trailing\\"), trailing);
 
-    const auto strictOk = CDesktopIntegration::tokenizeStrict("a \"b c\" d\\ e '' f");
+    const auto strictOk = CDesktopLauncher::tokenizeStrict("a \"b c\" d\\ e '' f");
     QVERIFY(strictOk.has_value());
     QCOMPARE(*strictOk, expected);
-    QVERIFY(!CDesktopIntegration::tokenizeStrict("a \"unclosed").has_value());
-    QVERIFY(!CDesktopIntegration::tokenizeStrict("a trailing\\").has_value());
-    QVERIFY(!CDesktopIntegration::tokenizeStrict("   ").has_value());
+    QVERIFY(!CDesktopLauncher::tokenizeStrict("a \"unclosed").has_value());
+    QVERIFY(!CDesktopLauncher::tokenizeStrict("a trailing\\").has_value());
+    QVERIFY(!CDesktopLauncher::tokenizeStrict("   ").has_value());
 }
 
 void CDesktopIntegrationTest::terminalSelectionPrecedenceAndArgs() {
@@ -308,7 +309,7 @@ void CDesktopIntegrationTest::terminalSelectionPrecedenceAndArgs() {
     auto [termBin, prefix] = res->forCommand();
     std::vector<std::string> full{termBin.string()};
     full.insert(full.end(), prefix.begin(), prefix.end());
-    auto appArgv = CDesktopIntegration::expandExec(app, {"/tmp/doc.txt"});
+    auto appArgv = CDesktopLauncher::expandExec(app, {"/tmp/doc.txt"});
     full.insert(full.end(), appArgv.begin(), appArgv.end());
     QCOMPARE(full, (std::vector<std::string>{"/bin/kitty", "-T", "`touch pwned`", "$(uname)", "cli-tool", "--opt", "/tmp/doc.txt"}));
 

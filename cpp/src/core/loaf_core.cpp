@@ -3,6 +3,7 @@
 #include "../desktop/custom_icon_store.hpp"
 #include "../desktop/desktop_app_registry.hpp"
 #include "../desktop/desktop_integration.hpp"
+#include "../desktop/desktop_launcher.hpp"
 #include "../desktop/file_info_provider.hpp"
 #include "../desktop/icon_resolver.hpp"
 #include "../desktop/metadata_extractor.hpp"
@@ -1544,12 +1545,12 @@ namespace loaf {
 
     void CLoafCore::run_custom_command(const QString& command, const QString& targetPath) {
         const std::string cmd = command.toStdString();
-        if (CDesktopIntegration::usesShellSyntax(cmd)) {
-            const std::string script = CDesktopIntegration::commandScript(cmd);
+        if (CDesktopLauncher::usesShellSyntax(cmd)) {
+            const std::string script = CDesktopLauncher::commandScript(cmd);
             QProcess::startDetached(QStringLiteral("/bin/sh"), {QStringLiteral("-c"), QString::fromStdString(script), QStringLiteral("loaf"), targetPath});
             return;
         }
-        auto tokens = CDesktopIntegration::tokenize(cmd);
+        auto tokens = CDesktopLauncher::tokenize(cmd);
         if (tokens.empty())
             return;
         const QString prog        = QString::fromStdString(tokens.front());
