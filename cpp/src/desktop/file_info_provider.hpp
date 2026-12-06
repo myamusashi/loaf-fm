@@ -61,14 +61,16 @@ namespace loaf {
         [[nodiscard]] static TResult<void>                                                    setPermissions(const std::filesystem::path& path, std::uint32_t mode, bool recursive);
 
         // Metadata columns (metadata.rs)
+        using TMetadataBatch = std::unordered_map<std::string, std::unordered_map<std::string, std::string>>;
+
         [[nodiscard]] static std::string metadataCatalogJson();
         [[nodiscard]] static bool        isExtraColumn(std::string_view key);
         [[nodiscard]] static std::string formatPermissionBits(std::uint32_t mode);
         static void populateFromExifObject(const QJsonObject& obj, const std::unordered_set<std::string>& want, std::unordered_map<std::string, std::string>& out);
-        [[nodiscard]] static std::unordered_map<std::string, std::unordered_map<std::string, std::string>> extractBatch(const std::vector<std::string>& paths,
-                                                                                                                        const std::vector<std::string>& requested);
-        [[nodiscard]] static std::unordered_map<std::string, std::unordered_map<std::string, std::string>>
-        extractBatch(const std::vector<std::string>& paths, const std::vector<std::string>& requested, std::function_ref<bool()> cancelled);
+        [[nodiscard]] static TMetadataBatch extractBatch(const std::vector<std::string>& paths, const std::vector<std::string>& requested);
+        [[nodiscard]] static TMetadataBatch extractBatch(const std::vector<std::string>& paths, const std::vector<std::string>& requested, std::function_ref<bool()> cancelled);
+        static void                         startExtractBatch(std::vector<std::string> paths, std::vector<std::string> requested, std::function<bool()> cancelled,
+                                                              std::move_only_function<void(TMetadataBatch)> onFinished);
     };
 
 } // namespace loaf

@@ -1693,15 +1693,12 @@ namespace loaf {
         paths.reserve(extractCount);
         for (std::size_t idx = 0; idx < extractCount; ++idx)
             paths.push_back(mVisibleRows[idx]->path);
-        const auto cols   = mExtraColumns;
-        auto       genPtr = mMetaGeneration;
-        const auto token  = mDispatcher.token();
-        runInteractive([this, token, metaGen, genPtr, paths = std::move(paths), cols]() {
-            auto cancelled = [&]() { return genPtr->load(std::memory_order_seq_cst) != metaGen; };
-            if (cancelled())
-                return;
-            auto batch = CFileInfoProvider::extractBatch(paths, cols, cancelled);
-            if (cancelled())
+        const auto cols      = mExtraColumns;
+        auto       genPtr    = mMetaGeneration;
+        const auto token     = mDispatcher.token();
+        auto       cancelled = [genPtr, metaGen]() { return genPtr->load(std::memory_order_seq_cst) != metaGen; };
+        CFileInfoProvider::startExtractBatch(std::move(paths), cols, std::move(cancelled), [this, token, metaGen, genPtr](CFileInfoProvider::TMetadataBatch batch) mutable {
+            if (genPtr->load(std::memory_order_seq_cst) != metaGen)
                 return;
             CGuiDispatcher::post(token, [this, metaGen, genPtr, batch = std::move(batch)]() mutable {
                 if (genPtr->load(std::memory_order_seq_cst) != metaGen)

@@ -1,5 +1,6 @@
 #include "icon_resolver.hpp"
 
+#include "../core/async_process.hpp"
 #include "../core/settings_store.hpp"
 #include "../core/util.hpp"
 #include "../fs/trash_service.hpp"
@@ -7,7 +8,6 @@
 #include "qbytearray.h"
 #include "qjsondocument.h"
 #include "qjsonobject.h"
-#include "qprocess.h"
 #include "qstring.h"
 
 #include <algorithm>
@@ -266,16 +266,12 @@ namespace loaf {
                 args << QStringLiteral("-t") << QStringLiteral("unset") << QString::fromUtf8(path.data(), static_cast<qsizetype>(path.size()))
                      << QStringLiteral("metadata::custom-icon-name");
             }
-            const QString program = QString::fromStdString(gio->string());
-            runInteractive([program, args]() {
-                QProcess proc;
-                proc.setProgram(program);
-                proc.setArguments(args);
-                proc.setStandardOutputFile(QProcess::nullDevice());
-                proc.setStandardErrorFile(QProcess::nullDevice());
-                proc.start();
-                proc.waitForFinished(3000);
-            });
+            SAsyncProcessSpec spec;
+            spec.program       = QString::fromStdString(gio->string());
+            spec.args          = std::move(args);
+            spec.timeoutMs     = 3000;
+            spec.discardOutput = true;
+            CAsyncProcess::start(std::move(spec), {});
         }
 
         void gioSetIcon(std::string_view path, const std::optional<std::filesystem::path>& icon) {
@@ -290,16 +286,12 @@ namespace loaf {
                 args << QStringLiteral("-t") << QStringLiteral("unset") << QString::fromUtf8(path.data(), static_cast<qsizetype>(path.size()))
                      << QStringLiteral("metadata::custom-icon");
             }
-            const QString program = QString::fromStdString(gio->string());
-            runInteractive([program, args]() {
-                QProcess proc;
-                proc.setProgram(program);
-                proc.setArguments(args);
-                proc.setStandardOutputFile(QProcess::nullDevice());
-                proc.setStandardErrorFile(QProcess::nullDevice());
-                proc.start();
-                proc.waitForFinished(3000);
-            });
+            SAsyncProcessSpec spec;
+            spec.program       = QString::fromStdString(gio->string());
+            spec.args          = std::move(args);
+            spec.timeoutMs     = 3000;
+            spec.discardOutput = true;
+            CAsyncProcess::start(std::move(spec), {});
         }
 
     } // namespace

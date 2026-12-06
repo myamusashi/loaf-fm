@@ -1,5 +1,6 @@
 #include "thumbnail_provider.hpp"
 
+#include "../core/async_process.hpp"
 #include "../core/gui_dispatcher.hpp"
 #include "../core/util.hpp"
 #include "ffmpeg_thumbnail_renderer.hpp"
@@ -19,7 +20,6 @@
 #include "qmutex.h"
 #include "qpainter.h"
 #include "qpointer.h"
-#include "qprocess.h"
 #include "qrunnable.h"
 #include "qsavefile.h"
 #include "qset.h"
@@ -589,6 +589,20 @@ namespace loaf {
             Ok,
             Failed,
             Transient,
+            ExternalTool,
+        };
+
+        struct SExternalThumbTask {
+            QString                        program;
+            QStringList                    args;
+            std::shared_ptr<QTemporaryDir> tempDir;
+            QString                        outPath;
+            QString                        cached;
+            QString                        failMarker;
+            QByteArray                     uri;
+            QString                        mtime;
+            qint64                         mtimeSecs  = 0;
+            int                            flavorSize = 128;
         };
 
         class CThumbnailResponse : public QQuickImageResponse {
@@ -646,11 +660,12 @@ namespace loaf {
                 return mCancelled.load(std::memory_order_relaxed) || mShutdown.load(std::memory_order_relaxed);
             }
 
-            QImage  mImage;
-            QString mError;
-            bool    mDidUncachedDecode = false;
+            QImage                            mImage;
+            QString                           mError;
+            bool                              mDidUncachedDecode = false;
+            std::optional<SExternalThumbTask> mExternalTask;
 
-            void    setEmptyFallback() {
+            void                              setEmptyFallback() {
                 // 1x1 transparent sentinel keeps QQuickImage silent while FileGridCard falls back to the icon.
                 mImage = QImage(1, 1, QImage::Format_ARGB32);
                 mImage.fill(Qt::transparent);
@@ -722,6 +737,15 @@ namespace loaf {
                 mDidUncachedDecode = true;
                 QImage           img;
                 const EGenResult result = generate(info, flavor.size, uri, img);
+                if (result == EGenResult::ExternalTool && mExternalTask.has_value()) {
+                    mExternalTask->cached     = cached;
+                    mExternalTask->failMarker = failMarker;
+                    mExternalTask->uri        = uri;
+                    mExternalTask->mtime      = mtime;
+                    mExternalTask->mtimeSecs  = mtimeSecs;
+                    mExternalTask->flavorSize = flavor.size;
+                    return;
+                }
                 {
                     QMutexLocker lock(&gInflightMutex);
                     gInflight.remove(cached);
@@ -746,6 +770,44 @@ namespace loaf {
                 store(img, cached, uri, mtime);
                 finish(img);
                 cacheFinished();
+            }
+
+            void completeExternal(const SExternalThumbTask& task, const SAsyncProcessResult& procResult) {
+                if (stopped())
+                    return;
+                EGenResult result = EGenResult::Failed;
+                QImage     img;
+                if (procResult.cancelled || procResult.timedOut || procResult.failedToStart) {
+                    result = EGenResult::Transient;
+                } else if (procResult.ok) {
+                    QImageReader outReader(task.outPath);
+                    const QSize  outSize = outReader.size();
+                    if (!outSize.isValid() || (outSize.width() <= kMaxImageDimension && outSize.height() <= kMaxImageDimension)) {
+                        img = outReader.read();
+                        if (!img.isNull())
+                            result = EGenResult::Ok;
+                    }
+                }
+
+                if (result != EGenResult::Ok) {
+                    if (result == EGenResult::Failed) {
+                        QImage marker(1, 1, QImage::Format_ARGB32);
+                        marker.fill(Qt::transparent);
+                        store(marker, task.failMarker, task.uri, task.mtime);
+                    }
+                    setEmptyFallback();
+                    return;
+                }
+                if (img.width() > task.flavorSize || img.height() > task.flavorSize)
+                    img = img.scaled(task.flavorSize, task.flavorSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+                if (stopped())
+                    return;
+                store(img, task.cached, task.uri, task.mtime);
+                finish(img);
+                if (!stopped() && !mImage.isNull() && mImage.width() > 1 && mImage.height() > 1) {
+                    const qint64 cacheMtime = mMtimeHint > 0 ? mMtimeHint : task.mtimeSecs;
+                    insertMemoryCache(SMemoryCacheKey{mRawPath, cacheMtime, mRequested.width(), mRequested.height(), mCover, mRoundCorners}, mImage);
+                }
             }
 
             EGenResult generate(const QFileInfo& info, int size, const QByteArray& uri, QImage& img) {
@@ -807,44 +869,21 @@ namespace loaf {
                 const SThumbnailer* thumbnailer = thumbnailerFor(mime);
                 if (!thumbnailer)
                     return EGenResult::Failed;
-                QTemporaryDir tempDir;
-                if (!tempDir.isValid())
+                auto tempDir = std::make_shared<QTemporaryDir>();
+                if (!tempDir->isValid())
                     return EGenResult::Transient;
-                const QString outPath = tempDir.filePath(QStringLiteral("thumb.png"));
+                const QString outPath = tempDir->filePath(QStringLiteral("thumb.png"));
                 QStringList   args    = expandExec(thumbnailer->exec, info.absoluteFilePath(), QString::fromLatin1(uri), outPath, size);
                 if (args.isEmpty())
                     return EGenResult::Failed;
 
-                QProcess proc;
-                proc.setProgram(args.takeFirst());
-                proc.setArguments(args);
-                proc.setStandardOutputFile(QProcess::nullDevice());
-                proc.setStandardErrorFile(QProcess::nullDevice());
-                proc.start();
-                if (!proc.waitForStarted(3000))
-                    return EGenResult::Transient;
-                for (int waited = 0; waited < 15000; waited += 100) {
-                    if (proc.waitForFinished(100))
-                        break;
-                    if (stopped()) {
-                        proc.kill();
-                        proc.waitForFinished(1000);
-                        return EGenResult::Transient;
-                    }
-                }
-                if (proc.state() != QProcess::NotRunning) {
-                    proc.kill();
-                    proc.waitForFinished(1000);
-                    return EGenResult::Transient;
-                }
-                if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0)
-                    return EGenResult::Failed;
-                QImageReader outReader(outPath);
-                const QSize  outSize = outReader.size();
-                if (outSize.isValid() && (outSize.width() > kMaxImageDimension || outSize.height() > kMaxImageDimension))
-                    return EGenResult::Failed;
-                img = outReader.read();
-                return img.isNull() ? EGenResult::Failed : EGenResult::Ok;
+                SExternalThumbTask task;
+                task.program  = args.takeFirst();
+                task.args     = std::move(args);
+                task.tempDir  = std::move(tempDir);
+                task.outPath  = outPath;
+                mExternalTask = std::move(task);
+                return EGenResult::ExternalTool;
             }
 
             static void store(const QImage& src, const QString& file, const QByteArray& uri, const QString& mtime) {
@@ -970,23 +1009,74 @@ namespace loaf {
 
             void run() override {
                 gActiveThumbJobs.fetch_add(1, std::memory_order_relaxed);
+                auto releaseJobSlot = []() {
+                    if (gActiveThumbJobs.fetch_sub(1, std::memory_order_acq_rel) == 1 && gNeedsHeapTrim.load(std::memory_order_relaxed)) {
+                        const std::int64_t nowMs  = monotonicMillis();
+                        std::int64_t       lastMs = gLastHeapTrimMs.load(std::memory_order_relaxed);
+                        if (nowMs - lastMs >= kHeapTrimCooldownMs && gLastHeapTrimMs.compare_exchange_strong(lastMs, nowMs, std::memory_order_acq_rel)) {
+                            gNeedsHeapTrim.store(false, std::memory_order_relaxed);
+                            releaseUnusedHeap();
+                        }
+                    }
+                };
+
                 CThumbnailWork work(mRawPath, mMtimeHint, mRequestedSize, mCover, mRoundCorners, *mCancelled, *mShutdown);
                 if (!mCancelled->load(std::memory_order_relaxed) && !mShutdown->load(std::memory_order_relaxed))
                     work.produce();
                 if (work.mDidUncachedDecode)
                     gNeedsHeapTrim.store(true, std::memory_order_relaxed);
+
+                if (work.mExternalTask.has_value()) {
+                    SExternalThumbTask task = std::move(*work.mExternalTask);
+                    SAsyncProcessSpec  spec;
+                    spec.program       = task.program;
+                    spec.args          = task.args;
+                    spec.timeoutMs     = 15000;
+                    spec.discardOutput = true;
+                    spec.cancelFlag    = mCancelled;
+                    spec.cancelCheck   = [shutdown = mShutdown]() { return shutdown->load(std::memory_order_relaxed); };
+
+                    CAsyncProcess::start(std::move(spec),
+                                         [task = std::move(task), rawPath = mRawPath, mtimeHint = mMtimeHint, requestedSize = mRequestedSize, cover = mCover,
+                                          roundCorners = mRoundCorners, cancelled = mCancelled, shutdown = mShutdown, responseToken = mResponseToken, response = mResponse,
+                                          releaseJobSlot](SAsyncProcessResult procResult) mutable {
+                                             auto finishExternalJob = [task = std::move(task), rawPath = std::move(rawPath), mtimeHint, requestedSize, cover, roundCorners,
+                                                                       cancelled = std::move(cancelled), shutdown = std::move(shutdown), responseToken = std::move(responseToken),
+                                                                       response = std::move(response), procResult = std::move(procResult), releaseJobSlot]() mutable {
+                                                 CThumbnailWork extWork(rawPath, mtimeHint, requestedSize, cover, roundCorners, *cancelled, *shutdown);
+                                                 extWork.completeExternal(task, procResult);
+                                                 {
+                                                     QMutexLocker lock(&gInflightMutex);
+                                                     gInflight.remove(task.cached);
+                                                     gInflightDone.wakeAll();
+                                                 }
+                                                 CGuiDispatcher::post(
+                                                     responseToken,
+                                                     [response = std::move(response), image = std::move(extWork.mImage), error = std::move(extWork.mError)]() mutable {
+                                                         if (response)
+                                                             response->handleDone(image, error);
+                                                     });
+                                                 releaseJobSlot();
+                                             };
+                                             if (shutdown->load(std::memory_order_relaxed)) {
+                                                 {
+                                                     QMutexLocker lock(&gInflightMutex);
+                                                     gInflight.remove(task.cached);
+                                                     gInflightDone.wakeAll();
+                                                 }
+                                                 releaseJobSlot();
+                                                 return;
+                                             }
+                                             runBulk(std::move(finishExternalJob));
+                                         });
+                    return;
+                }
+
                 CGuiDispatcher::post(mResponseToken, [response = std::move(mResponse), image = std::move(work.mImage), error = std::move(work.mError)]() mutable {
                     if (response)
                         response->handleDone(image, error);
                 });
-                if (gActiveThumbJobs.fetch_sub(1, std::memory_order_acq_rel) == 1 && gNeedsHeapTrim.load(std::memory_order_relaxed)) {
-                    const std::int64_t nowMs  = monotonicMillis();
-                    std::int64_t       lastMs = gLastHeapTrimMs.load(std::memory_order_relaxed);
-                    if (nowMs - lastMs >= kHeapTrimCooldownMs && gLastHeapTrimMs.compare_exchange_strong(lastMs, nowMs, std::memory_order_acq_rel)) {
-                        gNeedsHeapTrim.store(false, std::memory_order_relaxed);
-                        releaseUnusedHeap();
-                    }
-                }
+                releaseJobSlot();
             }
 
           private:

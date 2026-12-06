@@ -26,21 +26,29 @@ namespace loaf {
         std::optional<QByteArray>          stdinData;
         int                                timeoutMs      = -1;
         bool                               cLocale        = false;
+        bool                               detachSession  = false;
+        bool                               discardOutput  = false;
+        bool                               failOnOverflow = false;
         std::size_t                        maxOutputBytes = 64U * 1024U * 1024U;
+        std::size_t                        maxStderrBytes = 2U * 1024U * 1024U;
         std::shared_ptr<std::atomic<bool>> cancelFlag;
+        std::function<bool()>              cancelCheck;
     };
 
     struct SAsyncProcessResult {
-        bool        ok        = false;
-        bool        cancelled = false;
-        bool        timedOut  = false;
-        int         exitCode  = -1;
+        bool        ok             = false;
+        bool        cancelled      = false;
+        bool        timedOut       = false;
+        bool        outputOverflow = false;
+        bool        failedToStart  = false;
+        int         exitCode       = -1;
         std::string stdoutText;
         std::string stderrText;
+        std::string errorString;
     };
 
     // Runs an OS subprocess asynchronously on the Qt event loop without blocking the UI thread or CWorkerThread.
-    // Self-deletes via deleteLater() once completion callback has fired.
+    // Safe to invoke from any thread; self-deletes via deleteLater() once the completion callback has fired.
     class CAsyncProcess : public QObject {
         Q_OBJECT
 
@@ -51,21 +59,27 @@ namespace loaf {
 
       private:
         CAsyncProcess(SAsyncProcessSpec spec, TCallback onFinished, QObject* parent);
-        void              launch();
-        void              pollCancel();
-        void              onTimeout();
-        void              finish(bool ok, int exitCode);
+        void               launch();
+        [[nodiscard]] bool isCancellationRequested() const;
+        void               terminateProcess();
+        void               drainPipes();
+        void               pollCancel();
+        void               onTimeout();
+        void               finish(bool ok, int exitCode);
 
-        SAsyncProcessSpec mSpec;
-        TCallback         mCallback;
-        QProcess*         mProcess      = nullptr;
-        QTimer*           mTimeoutTimer = nullptr;
-        QTimer*           mCancelTimer  = nullptr;
-        QByteArray        mStdout;
-        QByteArray        mStderr;
-        bool              mFinished  = false;
-        bool              mCancelled = false;
-        bool              mTimedOut  = false;
+        SAsyncProcessSpec  mSpec;
+        TCallback          mCallback;
+        QProcess*          mProcess      = nullptr;
+        QTimer*            mTimeoutTimer = nullptr;
+        QTimer*            mCancelTimer  = nullptr;
+        QByteArray         mStdout;
+        QByteArray         mStderr;
+        std::string        mErrorString;
+        bool               mFinished       = false;
+        bool               mCancelled      = false;
+        bool               mTimedOut       = false;
+        bool               mOutputOverflow = false;
+        bool               mFailedToStart  = false;
     };
 
 } // namespace loaf
