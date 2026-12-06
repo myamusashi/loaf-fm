@@ -26,8 +26,8 @@ namespace loaf {
     };
 
     struct SPortalChoice {
-        QString                  label;
         QString                  id;
+        QString                  label;
         QList<SPortalChoicePair> values;
         QString                  selected;
     };

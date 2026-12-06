@@ -222,7 +222,7 @@ Window {
 
         Item {
             Layout.fillWidth: true
-            Layout.preferredHeight: 44
+            Layout.preferredHeight: 52
 
             Text {
                 anchors.left: parent.left
@@ -230,10 +230,10 @@ Window {
                 anchors.verticalCenter: parent.verticalCenter
                 text: controller.windowTitle
                 color: theme.textMain
-                font.pixelSize: theme.fs(14)
+                font.pixelSize: theme.fs(18)
                 font.weight: Font.DemiBold
                 elide: Text.ElideRight
-                width: Math.min(implicitWidth, parent.width - (filterRow.visible ? filterRow.width + 32 : 20))
+                width: Math.min(implicitWidth, Math.max(0, parent.width - 40 - (filterRow.visible ? filterRow.width + 12 : 0)))
             }
 
             RowLayout {
