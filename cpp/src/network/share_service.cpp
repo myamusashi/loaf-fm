@@ -17,7 +17,7 @@
 #include <csignal>
 #include <fcntl.h>
 #include <format>
-#include <map>
+#include <optional>
 #include <sys/prctl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -32,11 +32,14 @@ namespace loaf {
         constexpr qint64      kHighWaterBufferBytes = 256 * 1024;
         constexpr qsizetype   kMaxTunnelStderrChars = 16 * 1024;
 
-        std::string           toLowerAscii(std::string_view s) {
-            std::string out(s);
-            for (char& ch : out)
-                ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-            return out;
+        bool                  equalsIgnoreCaseAscii(std::string_view a, std::string_view b) {
+            if (a.size() != b.size())
+                return false;
+            for (std::size_t i = 0; i < a.size(); ++i) {
+                if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i])))
+                    return false;
+            }
+            return true;
         }
 
         std::string_view trimAscii(std::string_view s) {
@@ -296,7 +299,7 @@ namespace loaf {
             return;
         }
 
-        std::map<std::string, std::string> headers;
+        std::optional<std::string_view> providedPassword;
         if (lineEnd != std::string::npos) {
             std::size_t pos = lineEnd + 2;
             while (pos < raw.size()) {
@@ -305,11 +308,8 @@ namespace loaf {
                     next = raw.size();
                 const std::string_view line  = std::string_view(raw).substr(pos, next - pos);
                 const std::size_t      colon = line.find(':');
-                if (colon != std::string_view::npos) {
-                    const std::string key = toLowerAscii(trimAscii(line.substr(0, colon)));
-                    const std::string val(trimAscii(line.substr(colon + 1)));
-                    headers[key] = val;
-                }
+                if (colon != std::string_view::npos && equalsIgnoreCaseAscii(trimAscii(line.substr(0, colon)), "x-loaf-password"))
+                    providedPassword = trimAscii(line.substr(colon + 1));
                 pos = next + 2;
             }
         }
@@ -327,8 +327,7 @@ namespace loaf {
 
         // Constant-time password validation.
         if (!mConfig.password.empty()) {
-            const auto pwIt = headers.find("x-loaf-password");
-            if (pwIt == headers.end() || !constantTimeEqual(pwIt->second, mConfig.password)) {
+            if (!providedPassword.has_value() || !constantTimeEqual(*providedPassword, mConfig.password)) {
                 writeErrorAndClose(socket, "401 Unauthorized", "Password required", "WWW-Authenticate: X-Loaf-Password\r\n");
                 return;
             }
@@ -378,7 +377,8 @@ namespace loaf {
             return;
         }
 
-        std::array<char, kStreamChunkBytes> buf{};
+        // Uninitialized I/O buffer: only the [0, n) bytes filled by ::read() are read.
+        std::array<char, kStreamChunkBytes> buf;
         while (socket->bytesToWrite() < kHighWaterBufferBytes) {
             const ssize_t n = ::read(state->fileFd.get(), buf.data(), buf.size());
             if (n > 0) {
