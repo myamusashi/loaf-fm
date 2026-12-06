@@ -413,6 +413,14 @@ target_link_libraries(loaf_core_lib
 )
 
 qt_extract_metatypes(loaf_core_lib)
+# No .cpp in loaf_core_lib declares Q_OBJECT/Q_GADGET or includes .moc files;
+# skipping AUTOMOC on .cpp avoids re-scanning moc on implementation-only edits.
+get_target_property(LOAF_CORE_SOURCES loaf_core_lib SOURCES)
+foreach(LOAF_SRC IN LISTS LOAF_CORE_SOURCES)
+    if(LOAF_SRC MATCHES "\\.cpp$")
+        set_source_files_properties("${LOAF_SRC}" PROPERTIES SKIP_AUTOMOC ON)
+    endif()
+endforeach()
 loaf_pch(loaf_core_lib)
 
 # Acyclic QML sub-modules:
@@ -732,6 +740,7 @@ qt_add_executable(loaf
     cpp/src/main.cpp
     assets/resources.qrc
 )
+set_target_properties(loaf PROPERTIES AUTOMOC OFF)
 
 target_link_libraries(loaf
     PRIVATE

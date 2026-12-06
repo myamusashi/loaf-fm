@@ -48,8 +48,6 @@ namespace loaf {
     // Runs an OS subprocess asynchronously on the Qt event loop without blocking the UI thread or CWorkerThread.
     // Safe to invoke from any thread; self-deletes via deleteLater() once the completion callback has fired.
     class CAsyncProcess : public QObject {
-        Q_OBJECT
-
       public:
         using TCallback = std::move_only_function<void(SAsyncProcessResult)>;
 
