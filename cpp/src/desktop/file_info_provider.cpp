@@ -1,5 +1,6 @@
 #include "file_info_provider.hpp"
 
+#include "../core/async_process.hpp"
 #include "../core/message.hpp"
 #include "../core/util.hpp"
 #include "../fs/archive_service.hpp"
@@ -807,6 +808,131 @@ namespace loaf {
         }
 
         return result;
+    }
+
+    namespace {
+
+        struct SAsyncExifState {
+            QString                                                          exiftoolProgram;
+            std::unordered_set<std::string>                                  want;
+            std::vector<std::string>                                         regularFiles;
+            std::size_t                                                      offset = 0;
+            CFileInfoProvider::TMetadataBatch                                result;
+            std::function<bool()>                                            cancelled;
+            std::move_only_function<void(CFileInfoProvider::TMetadataBatch)> onFinished;
+        };
+
+        void runNextExifChunk(std::shared_ptr<SAsyncExifState> state) {
+            constexpr std::size_t kExifChunkSize = 64;
+            if (!state || (state->cancelled && state->cancelled()))
+                return;
+            if (state->offset >= state->regularFiles.size()) {
+                if (state->onFinished)
+                    state->onFinished(std::move(state->result));
+                return;
+            }
+            const std::size_t end = std::min(state->regularFiles.size(), state->offset + kExifChunkSize);
+            QStringList       qArgs{QStringLiteral("-j"), QStringLiteral("-q"), QStringLiteral("-q"), QStringLiteral("--")};
+            for (std::size_t idx = state->offset; idx < end; ++idx)
+                qArgs << QString::fromStdString(state->regularFiles[idx]);
+            state->offset = end;
+
+            SAsyncProcessSpec spec;
+            spec.program     = state->exiftoolProgram;
+            spec.args        = std::move(qArgs);
+            spec.timeoutMs   = 15000;
+            spec.cancelCheck = state->cancelled;
+
+            CAsyncProcess::start(std::move(spec), [state = std::move(state)](SAsyncProcessResult res) mutable {
+                if (!state || (state->cancelled && state->cancelled()) || res.cancelled)
+                    return;
+                if (res.ok && !res.stdoutText.empty()) {
+                    const QJsonDocument doc = QJsonDocument::fromJson(QByteArray(res.stdoutText.data(), static_cast<qsizetype>(res.stdoutText.size())));
+                    if (doc.isArray()) {
+                        for (const QJsonValue& val : doc.array()) {
+                            if (!val.isObject())
+                                continue;
+                            const QJsonObject obj = val.toObject();
+                            const QString     src = obj.value(QStringLiteral("SourceFile")).toString();
+                            if (src.isEmpty())
+                                continue;
+                            CFileInfoProvider::populateFromExifObject(obj, state->want, state->result[src.toStdString()]);
+                        }
+                    }
+                }
+                runNextExifChunk(std::move(state));
+            });
+        }
+
+    } // namespace
+
+    void CFileInfoProvider::startExtractBatch(std::vector<std::string> paths, std::vector<std::string> requested, std::function<bool()> cancelled,
+                                              std::move_only_function<void(TMetadataBatch)> onFinished) {
+        runInteractive([paths = std::move(paths), requested = std::move(requested), cancelled = std::move(cancelled), onFinished = std::move(onFinished)]() mutable {
+            if (cancelled && cancelled())
+                return;
+            std::unordered_set<std::string> want;
+            bool                            needsExternal = false;
+            std::vector<std::string>        statRequested;
+            for (const std::string& key : requested) {
+                for (const SColumnDef& c : kExtraColumns) {
+                    if (c.key == key) {
+                        want.insert(key);
+                        if (c.needsExternal)
+                            needsExternal = true;
+                        else
+                            statRequested.push_back(key);
+                        break;
+                    }
+                }
+            }
+            if (want.empty()) {
+                if (onFinished)
+                    onFinished({});
+                return;
+            }
+
+            auto           isCancelled = [&]() { return cancelled && cancelled(); };
+            TMetadataBatch result      = statRequested.empty() ? TMetadataBatch{} : extractBatch(paths, statRequested, isCancelled);
+            if (isCancelled())
+                return;
+
+            if (!needsExternal) {
+                if (onFinished)
+                    onFinished(std::move(result));
+                return;
+            }
+
+            const auto exifBin = which("exiftool");
+            if (!exifBin) {
+                if (onFinished)
+                    onFinished(std::move(result));
+                return;
+            }
+
+            std::vector<std::string> regularFiles;
+            for (const std::string& p : paths) {
+                if (isCancelled())
+                    return;
+                struct stat st{};
+                if (::lstat(p.c_str(), &st) == 0 && S_ISREG(st.st_mode))
+                    regularFiles.push_back(p);
+            }
+            if (regularFiles.empty()) {
+                if (onFinished)
+                    onFinished(std::move(result));
+                return;
+            }
+
+            auto state             = std::make_shared<SAsyncExifState>();
+            state->exiftoolProgram = QString::fromStdString(exifBin->string());
+            state->want            = std::move(want);
+            state->regularFiles    = std::move(regularFiles);
+            state->result          = std::move(result);
+            state->cancelled       = std::move(cancelled);
+            state->onFinished      = std::move(onFinished);
+            runNextExifChunk(std::move(state));
+        });
     }
 
 } // namespace loaf
