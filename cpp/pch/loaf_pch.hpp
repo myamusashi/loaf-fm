@@ -24,7 +24,6 @@
 #include "qregularexpression.h"
 #include "qstring.h"
 #include "qstringlist.h"
-#include "qthreadpool.h"
 #include "qtimer.h"
 #include "qurl.h"
 #include "qvariant.h"

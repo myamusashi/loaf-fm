@@ -1,6 +1,7 @@
 #include "core/settings_store.hpp"
 #include "core/startup.hpp"
 #include "core/util.hpp"
+#include "core/worker_thread.hpp"
 #include "desktop/native_bridge.hpp"
 #include "desktop/thumbnail_provider.hpp"
 
@@ -111,6 +112,6 @@ int main(int argc, char* argv[]) {
         QTimer::singleShot(250, &app, &QCoreApplication::quit);
 
     const int rc = app.exec();
-    loaf::shutdownThreadPools();
+    loaf::CWorkerThread::shared().shutdown();
     return rc;
 }

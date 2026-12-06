@@ -17,7 +17,6 @@
 #include "qjsonobject.h"
 #include "qmetaobject.h"
 #include "qpointer.h"
-#include "qthreadpool.h"
 #include "qtimer.h"
 #include "qurl.h"
 

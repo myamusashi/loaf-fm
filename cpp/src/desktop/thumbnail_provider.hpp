@@ -6,7 +6,6 @@
 #include "qquickimageprovider.h"
 #include "qsize.h"
 #include "qstring.h"
-#include "qthreadpool.h"
 
 #include <atomic>
 #include <cstddef>
@@ -30,7 +29,6 @@ namespace loaf {
         static void evictCache(const QString& root, qint64 maxBytes = 256LL * 1024 * 1024, qint64 targetBytes = 200LL * 1024 * 1024);
 
       private:
-        QThreadPool                        mPool;
         std::shared_ptr<std::atomic<bool>> mShutdown;
     };
 
