@@ -1,0 +1,52 @@
+#pragma once
+
+#include "../core/error.hpp"
+
+#include <filesystem>
+#include <functional>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace loaf {
+
+    enum class EWorkdirStrategyKind {
+        FlagSep,
+        FlagJoin,
+        WeztermStart,
+    };
+
+    struct SWorkdirStrategy {
+        EWorkdirStrategyKind kind = EWorkdirStrategyKind::FlagSep;
+        std::string          flag;
+
+        bool                 operator==(const SWorkdirStrategy&) const = default;
+    };
+
+    struct SResolvedTerminal {
+        std::filesystem::path                                                    bin;
+        std::vector<std::string>                                                 args;
+        std::vector<std::string>                                                 execFlag;
+        std::optional<SWorkdirStrategy>                                          workdirStrategy;
+
+        [[nodiscard]] std::pair<std::filesystem::path, std::vector<std::string>> forCommand() const;
+        [[nodiscard]] std::pair<std::filesystem::path, std::vector<std::string>> forOpenIn(const std::filesystem::path& dir) const;
+    };
+
+    class CTerminalResolver {
+      public:
+        using WhichFn = std::function<std::optional<std::filesystem::path>(std::string_view)>;
+
+        [[nodiscard]] static std::string                      availableTerminalOptionsJson(std::string_view themeName);
+        [[nodiscard]] static std::optional<SResolvedTerminal> resolveTerminalWith(std::optional<std::string_view> envTerm, std::string_view desktop, const WhichFn& whichFn,
+                                                                                  const std::filesystem::path& cfgDir);
+        [[nodiscard]] static std::optional<SResolvedTerminal> resolveTerminalWithPreference(std::optional<std::string_view> preferredTerminal,
+                                                                                            std::optional<std::string_view> envTerm, std::string_view desktop,
+                                                                                            const WhichFn& whichFn, const std::filesystem::path& cfgDir);
+        [[nodiscard]] static std::optional<std::pair<std::filesystem::path, std::vector<std::string>>> terminalCommand();
+        [[nodiscard]] static TResult<void>                                                             openTerminalIn(const std::filesystem::path& dir);
+    };
+
+} // namespace loaf

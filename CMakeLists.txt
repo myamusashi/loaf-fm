@@ -248,6 +248,8 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/desktop/desktop_app_registry.cpp
     cpp/src/desktop/desktop_launcher.hpp
     cpp/src/desktop/desktop_launcher.cpp
+    cpp/src/desktop/terminal_resolver.hpp
+    cpp/src/desktop/terminal_resolver.cpp
     cpp/src/desktop/desktop_integration.hpp
     cpp/src/desktop/desktop_integration.cpp
     cpp/src/desktop/drive_manager.hpp

@@ -1,6 +1,7 @@
 #include "../src/desktop/desktop_app_registry.hpp"
 #include "../src/desktop/desktop_integration.hpp"
 #include "../src/desktop/desktop_launcher.hpp"
+#include "../src/desktop/terminal_resolver.hpp"
 #include "../src/desktop/xdg_collections_store.hpp"
 #include "../src/desktop/xdg_user_dirs.hpp"
 #include "../src/core/util.hpp"
@@ -220,7 +221,7 @@ void CDesktopIntegrationTest::terminalSelectionPrecedenceAndArgs() {
 
     // 1. Konsole must not win over configured Kitty in kdeglobals.
     writeFile(d, "kdeglobals", "[General]\nTerminalApplication=kitty -1\n");
-    auto res = CDesktopIntegration::resolveTerminalWith(std::nullopt, "KDE", fakeNoXdg, d);
+    auto res = CTerminalResolver::resolveTerminalWith(std::nullopt, "KDE", fakeNoXdg, d);
     QVERIFY(res.has_value());
     QCOMPARE(res->bin, std::filesystem::path("/bin/kitty"));
     QCOMPARE(res->args, (std::vector<std::string>{"-1"}));
@@ -229,7 +230,7 @@ void CDesktopIntegrationTest::terminalSelectionPrecedenceAndArgs() {
     QCOMPARE(openArgs, (std::vector<std::string>{"-1", "-d", "/home/user/my dir"}));
 
     // 2. TERMINAL override beats xdg-terminal-exec and desktop config.
-    res = CDesktopIntegration::resolveTerminalWith("custom-term --flag 'with space'", "KDE", fakeWhich, d);
+    res = CTerminalResolver::resolveTerminalWith("custom-term --flag 'with space'", "KDE", fakeWhich, d);
     QVERIFY(res.has_value());
     QCOMPARE(res->bin, std::filesystem::path("/usr/local/bin/custom-term"));
     QCOMPARE(res->args, (std::vector<std::string>{"--flag", "with space"}));
@@ -239,51 +240,51 @@ void CDesktopIntegrationTest::terminalSelectionPrecedenceAndArgs() {
     QCOMPARE(cmdArgs, (std::vector<std::string>{"--flag", "with space", "-e"}));
 
     // Saved preference beats env and desktop settings.
-    res = CDesktopIntegration::resolveTerminalWithPreference("kitty", "custom-term --flag", "KDE", fakeWhich, d);
+    res = CTerminalResolver::resolveTerminalWithPreference("kitty", "custom-term --flag", "KDE", fakeWhich, d);
     QVERIFY(res.has_value());
     QCOMPARE(res->bin, std::filesystem::path("/bin/kitty"));
     QCOMPARE(res->forOpenIn("/tmp").second, (std::vector<std::string>{"-d", "/tmp"}));
 
     // Unavailable saved preference is not silently replaced.
-    QVERIFY(!CDesktopIntegration::resolveTerminalWithPreference("missing-terminal", std::nullopt, "KDE", fakeWhich, d).has_value());
+    QVERIFY(!CTerminalResolver::resolveTerminalWithPreference("missing-terminal", std::nullopt, "KDE", fakeWhich, d).has_value());
 
     // 3. xdg-terminal-exec beats desktop config when no TERMINAL override.
-    res = CDesktopIntegration::resolveTerminalWith(std::nullopt, "KDE", fakeWhich, d);
+    res = CTerminalResolver::resolveTerminalWith(std::nullopt, "KDE", fakeWhich, d);
     QVERIFY(res.has_value());
     QCOMPARE(res->bin, std::filesystem::path("/bin/xdg-terminal-exec"));
     QCOMPARE(res->forOpenIn("/tmp/test dir").second, (std::vector<std::string>{"--dir=/tmp/test dir"}));
 
     // Explicit TERMINAL="xdg-terminal-exec".
-    res = CDesktopIntegration::resolveTerminalWith("xdg-terminal-exec", "KDE", fakeWhich, d);
+    res = CTerminalResolver::resolveTerminalWith("xdg-terminal-exec", "KDE", fakeWhich, d);
     QVERIFY(res.has_value());
     QCOMPARE(res->forOpenIn("/tmp").second, (std::vector<std::string>{"--dir=/tmp"}));
 
     // 4. Stale executable in desktop preference falls back to installed terminal.
     writeFile(d, "kdeglobals", "[General]\nTerminalApplication=nonexistent-term --opt\n");
-    res = CDesktopIntegration::resolveTerminalWith(std::nullopt, "KDE", fakeNoXdg, d);
+    res = CTerminalResolver::resolveTerminalWith(std::nullopt, "KDE", fakeNoXdg, d);
     QVERIFY(res.has_value());
     QCOMPARE(res->bin, std::filesystem::path("/bin/konsole"));
     QCOMPARE(res->forOpenIn("/tmp").second, (std::vector<std::string>{"--workdir", "/tmp"}));
 
     // 5. Malformed preference strings fall back safely.
     writeFile(d, "kdeglobals", "[General]\nTerminalApplication=kitty \"unclosed\n");
-    res = CDesktopIntegration::resolveTerminalWith(std::nullopt, "KDE", fakeNoXdg, d);
+    res = CTerminalResolver::resolveTerminalWith(std::nullopt, "KDE", fakeNoXdg, d);
     QVERIFY(res.has_value());
     QCOMPARE(res->bin, std::filesystem::path("/bin/konsole"));
 
     writeFile(d, "kdeglobals", "[General]\nTerminalApplication=kitty trailing\\\n");
-    res = CDesktopIntegration::resolveTerminalWith(std::nullopt, "KDE", fakeNoXdg, d);
+    res = CTerminalResolver::resolveTerminalWith(std::nullopt, "KDE", fakeNoXdg, d);
     QVERIFY(res.has_value());
     QCOMPARE(res->bin, std::filesystem::path("/bin/konsole"));
 
     writeFile(d, "kdeglobals", "[General]\nTerminalApplication=\"   \"\n");
-    res = CDesktopIntegration::resolveTerminalWith(std::nullopt, "KDE", fakeNoXdg, d);
+    res = CTerminalResolver::resolveTerminalWith(std::nullopt, "KDE", fakeNoXdg, d);
     QVERIFY(res.has_value());
     QCOMPARE(res->bin, std::filesystem::path("/bin/konsole"));
 
     // 6. Shell metacharacters are treated as data.
     writeFile(d, "kdeglobals", "[General]\nTerminalApplication=kitty -T \"`touch pwned`\" $(uname)\n");
-    res = CDesktopIntegration::resolveTerminalWith(std::nullopt, "KDE", fakeNoXdg, d);
+    res = CTerminalResolver::resolveTerminalWith(std::nullopt, "KDE", fakeNoXdg, d);
     QVERIFY(res.has_value());
     QCOMPARE(res->bin, std::filesystem::path("/bin/kitty"));
     QCOMPARE(res->args, (std::vector<std::string>{"-T", "`touch pwned`", "$(uname)"}));
@@ -291,11 +292,11 @@ void CDesktopIntegrationTest::terminalSelectionPrecedenceAndArgs() {
 
     // 7. No terminal installed returns nullopt.
     const auto fakeNone = [](std::string_view) -> std::optional<std::filesystem::path> { return std::nullopt; };
-    QVERIFY(!CDesktopIntegration::resolveTerminalWith(std::nullopt, "KDE", fakeNone, d).has_value());
+    QVERIFY(!CTerminalResolver::resolveTerminalWith(std::nullopt, "KDE", fakeNone, d).has_value());
 
     // 8. Non-directory rejected by openTerminalIn.
     const auto nonDir  = writeFile(d, "file.txt", "content");
-    const auto openErr = CDesktopIntegration::openTerminalIn(nonDir);
+    const auto openErr = CTerminalResolver::openTerminalIn(nonDir);
     QVERIFY(!openErr.has_value());
     QCOMPARE(openErr.error().code, EErrorCode::NotFound);
 
@@ -315,14 +316,14 @@ void CDesktopIntegrationTest::terminalSelectionPrecedenceAndArgs() {
 
     // 10. Quoted executable path with spaces.
     writeFile(d, "kdeglobals", "[General]\nTerminalApplication=\"/opt/My Term/kitty\" -1\n");
-    res = CDesktopIntegration::resolveTerminalWith(std::nullopt, "KDE", fakeNoXdg, d);
+    res = CTerminalResolver::resolveTerminalWith(std::nullopt, "KDE", fakeNoXdg, d);
     QVERIFY(res.has_value());
     QCOMPARE(res->bin, std::filesystem::path("/opt/My Term/kitty"));
     QCOMPARE(res->args, (std::vector<std::string>{"-1"}));
 
     // 11. Unsectioned XFCE helpers.rc support.
     writeFile(d / "xfce4", "helpers.rc", "TerminalEmulator=kitty -1\n");
-    res = CDesktopIntegration::resolveTerminalWith(std::nullopt, "XFCE", fakeNoXdg, d);
+    res = CTerminalResolver::resolveTerminalWith(std::nullopt, "XFCE", fakeNoXdg, d);
     QVERIFY(res.has_value());
     QCOMPARE(res->bin, std::filesystem::path("/bin/kitty"));
     QCOMPARE(res->args, (std::vector<std::string>{"-1"}));
@@ -331,11 +332,11 @@ void CDesktopIntegrationTest::terminalSelectionPrecedenceAndArgs() {
     const auto fakeWez = [](std::string_view name) -> std::optional<std::filesystem::path> {
         return name == "wezterm" ? std::optional<std::filesystem::path>("/bin/wezterm") : std::nullopt;
     };
-    res = CDesktopIntegration::resolveTerminalWith(std::nullopt, "", fakeWez, d);
+    res = CTerminalResolver::resolveTerminalWith(std::nullopt, "", fakeWez, d);
     QVERIFY(res.has_value());
     QCOMPARE(res->forOpenIn("/tmp/my folder").second, (std::vector<std::string>{"start", "--cwd", "/tmp/my folder"}));
 
-    res = CDesktopIntegration::resolveTerminalWith("wezterm start --some-flag", "", fakeWhich, d);
+    res = CTerminalResolver::resolveTerminalWith("wezterm start --some-flag", "", fakeWhich, d);
     QVERIFY(res.has_value());
     QCOMPARE(res->forOpenIn("/tmp/my folder").second, (std::vector<std::string>{"start", "--some-flag", "--cwd", "/tmp/my folder"}));
     QCOMPARE(res->forCommand().second, (std::vector<std::string>{"start", "--some-flag", "--"}));
@@ -346,14 +347,13 @@ void CDesktopIntegrationTest::terminalSelectionPrecedenceAndArgs() {
             return name == target ? std::optional<std::filesystem::path>("/bin/" + target) : std::nullopt;
         };
     };
-    QCOMPARE(CDesktopIntegration::resolveTerminalWith(std::nullopt, "", singleWhich("gnome-terminal"), d)->forOpenIn("/tmp").second,
+    QCOMPARE(CTerminalResolver::resolveTerminalWith(std::nullopt, "", singleWhich("gnome-terminal"), d)->forOpenIn("/tmp").second,
              (std::vector<std::string>{"--working-directory=/tmp"}));
-    QCOMPARE(CDesktopIntegration::resolveTerminalWith(std::nullopt, "", singleWhich("kgx"), d)->forOpenIn("/tmp").second, (std::vector<std::string>{"--working-directory=/tmp"}));
-    QCOMPARE(CDesktopIntegration::resolveTerminalWith(std::nullopt, "", singleWhich("ghostty"), d)->forOpenIn("/tmp").second,
+    QCOMPARE(CTerminalResolver::resolveTerminalWith(std::nullopt, "", singleWhich("kgx"), d)->forOpenIn("/tmp").second, (std::vector<std::string>{"--working-directory=/tmp"}));
+    QCOMPARE(CTerminalResolver::resolveTerminalWith(std::nullopt, "", singleWhich("ghostty"), d)->forOpenIn("/tmp").second, (std::vector<std::string>{"--working-directory=/tmp"}));
+    QCOMPARE(CTerminalResolver::resolveTerminalWith(std::nullopt, "", singleWhich("xfce4-terminal"), d)->forOpenIn("/tmp").second,
              (std::vector<std::string>{"--working-directory=/tmp"}));
-    QCOMPARE(CDesktopIntegration::resolveTerminalWith(std::nullopt, "", singleWhich("xfce4-terminal"), d)->forOpenIn("/tmp").second,
-             (std::vector<std::string>{"--working-directory=/tmp"}));
-    QCOMPARE(CDesktopIntegration::resolveTerminalWith(std::nullopt, "", singleWhich("tilix"), d)->forOpenIn("/tmp").second, (std::vector<std::string>{"-w", "/tmp"}));
+    QCOMPARE(CTerminalResolver::resolveTerminalWith(std::nullopt, "", singleWhich("tilix"), d)->forOpenIn("/tmp").second, (std::vector<std::string>{"-w", "/tmp"}));
 }
 
 void CDesktopIntegrationTest::terminalSpawnCapturesArgvAndCwd() {
@@ -388,7 +388,7 @@ void CDesktopIntegrationTest::terminalSpawnCapturesArgvAndCwd() {
         return std::nullopt;
     };
 
-    const auto resolved = CDesktopIntegration::resolveTerminalWith(std::nullopt, "KDE", whichFn, d);
+    const auto resolved = CTerminalResolver::resolveTerminalWith(std::nullopt, "KDE", whichFn, d);
     QVERIFY(resolved.has_value());
     const auto [bin, args] = resolved->forOpenIn(targetDir);
     QStringList qArgs;

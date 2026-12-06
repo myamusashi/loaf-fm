@@ -9,6 +9,7 @@
 #include "../desktop/metadata_extractor.hpp"
 #include "../desktop/native_bridge.hpp"
 #include "../desktop/quick_look_provider.hpp"
+#include "../desktop/terminal_resolver.hpp"
 #include "../desktop/theme_engine.hpp"
 #include "../desktop/thumbnail_provider.hpp"
 #include "../desktop/xdg_collections_store.hpp"
@@ -1575,12 +1576,12 @@ namespace loaf {
     }
 
     void CLoafCore::open_terminal(const QString& dir) {
-        if (const auto res = CDesktopIntegration::openTerminalIn(std::filesystem::path(dir.toStdString())); !res.has_value())
+        if (const auto res = CTerminalResolver::openTerminalIn(std::filesystem::path(dir.toStdString())); !res.has_value())
             emit notify(QStringLiteral("error"), res.error().toQString());
     }
 
     QString CLoafCore::available_terminal_options_json() const {
-        return QString::fromStdString(CDesktopIntegration::availableTerminalOptionsJson(mIconTheme.toStdString()));
+        return QString::fromStdString(CTerminalResolver::availableTerminalOptionsJson(mIconTheme.toStdString()));
     }
 
     void CLoafCore::open_new_window(const QString& path) {
