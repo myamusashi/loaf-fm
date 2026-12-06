@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../core/error.hpp"
-#include "file_pane_model.hpp"
+#include "archive_entries.hpp"
 
 #include "qstringlist.h"
 

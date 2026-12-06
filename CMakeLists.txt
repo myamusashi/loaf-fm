@@ -204,6 +204,8 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/fs/file_operation_runner.cpp
     cpp/src/fs/trash_service.hpp
     cpp/src/fs/trash_service.cpp
+    cpp/src/fs/archive_entries.hpp
+    cpp/src/fs/archive_entries.cpp
     cpp/src/fs/archive_service.hpp
     cpp/src/fs/archive_service.cpp
     cpp/src/fs/search_service.hpp
