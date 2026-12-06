@@ -1,9 +1,9 @@
 #include "icon_resolver.hpp"
 
 #include "../core/async_process.hpp"
+#include "../core/mount_uri_util.hpp"
 #include "../core/settings_store.hpp"
 #include "../core/util.hpp"
-#include "../fs/trash_service.hpp"
 
 #include "qbytearray.h"
 #include "qjsondocument.h"
@@ -280,7 +280,7 @@ namespace loaf {
                 return;
             QStringList args{QStringLiteral("set")};
             if (icon) {
-                const std::string uri = "file://" + CTrashService::encodePath(*icon);
+                const std::string uri = "file://" + encodeFilePath(*icon);
                 args << QString::fromUtf8(path.data(), static_cast<qsizetype>(path.size())) << QStringLiteral("metadata::custom-icon") << QString::fromStdString(uri);
             } else {
                 args << QStringLiteral("-t") << QStringLiteral("unset") << QString::fromUtf8(path.data(), static_cast<qsizetype>(path.size()))
@@ -504,7 +504,7 @@ namespace loaf {
                 break;
         }
 
-        const std::string url = found ? ("file://" + CTrashService::encodePath(*found)) : std::string{};
+        const std::string url = found ? ("file://" + encodeFilePath(*found)) : std::string{};
         std::scoped_lock  lock(gIconCacheMutex);
         if (const auto it = gIconCacheIndex.find(key); it != gIconCacheIndex.end()) {
             it->second->second = url;

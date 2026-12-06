@@ -1,5 +1,6 @@
 #include "../src/fs/trash_service.hpp"
 
+#include "../src/core/mount_uri_util.hpp"
 #include "../src/core/util.hpp"
 
 #include "qtemporarydir.h"
@@ -28,10 +29,10 @@ namespace loaf {
 
     void CTrashServiceTest::encodesAndDecodesPaths() {
         const std::filesystem::path p("/home/a b/\xC3\xBCn\xC3\xAF%.txt");
-        QCOMPARE(CTrashService::decodePath(CTrashService::encodePath(p)), p);
-        QCOMPARE(CTrashService::decodePath("/x/%zz"), std::filesystem::path("/x/%zz"));
-        QCOMPARE(CTrashService::decodePath("/x/%\xC3\xA9"), std::filesystem::path("/x/%\xC3\xA9"));
-        QCOMPARE(CTrashService::decodePath("/x/%4"), std::filesystem::path("/x/%4"));
+        QCOMPARE(decodeFilePath(encodeFilePath(p)), p);
+        QCOMPARE(decodeFilePath("/x/%zz"), std::filesystem::path("/x/%zz"));
+        QCOMPARE(decodeFilePath("/x/%\xC3\xA9"), std::filesystem::path("/x/%\xC3\xA9"));
+        QCOMPARE(decodeFilePath("/x/%4"), std::filesystem::path("/x/%4"));
     }
 
     void CTrashServiceTest::parsesInfo() {
@@ -43,9 +44,9 @@ namespace loaf {
     }
 
     void CTrashServiceTest::unescapesMountPoints() {
-        QCOMPARE(CTrashService::unescapeMount("/run/media/u/Extra\\040Volume"), std::string("/run/media/u/Extra Volume"));
-        QCOMPARE(CTrashService::unescapeMount("/a\\04"), std::string("/a\\04"));
-        QCOMPARE(CTrashService::unescapeMount("/a\\777b"), std::string("/a\\777b"));
+        QCOMPARE(unescapeMountPath("/run/media/u/Extra\\040Volume"), std::string("/run/media/u/Extra Volume"));
+        QCOMPARE(unescapeMountPath("/a\\04"), std::string("/a\\04"));
+        QCOMPARE(unescapeMountPath("/a\\777b"), std::string("/a\\777b"));
     }
 
     void CTrashServiceTest::plantedTrashSymlinksAreIgnored() {
@@ -149,7 +150,7 @@ namespace loaf {
     }
 
     void CTrashServiceTest::decodePathRejectsNullByte() {
-        QVERIFY(CTrashService::decodePath("/tmp/a%00b").empty());
+        QVERIFY(decodeFilePath("/tmp/a%00b").empty());
         QVERIFY(!CTrashService::parseInfo("[Trash Info]\nPath=/tmp/a%00b\nDeletionDate=2026-01-02T03:04:05\n").has_value());
     }
 
