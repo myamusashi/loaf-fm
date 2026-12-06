@@ -62,12 +62,9 @@ namespace loaf {
 
     class CNetworkService {
       public:
-        static constexpr std::string_view                                              kGvfsSchema = "org.gnome.keyring.NetworkPassword";
-
         [[nodiscard]] static std::pair<std::string_view, std::optional<std::uint16_t>> splitServer(std::string_view value);
         [[nodiscard]] static std::string                                               normalizedServer(std::string_view server);
         [[nodiscard]] static std::string                                               buildUri(const SNetworkProfile& profile);
-        [[nodiscard]] static std::vector<std::string>                                  keyringAttributes(const SNetworkProfile& profile);
 
         [[nodiscard]] static std::optional<SSmbMountEntry>                             parseSmbMountEntry(std::string_view name);
         [[nodiscard]] static std::optional<SDavMountEntry>                             parseDavMountEntry(std::string_view name);
@@ -78,11 +75,8 @@ namespace loaf {
         [[nodiscard]] static std::tuple<std::uint64_t, std::uint64_t, std::uint64_t, double> computeUsage(std::uint64_t totalBytes, std::uint64_t freeBytes);
         [[nodiscard]] static std::optional<std::string>                                      friendlyGvfsMountName(std::string_view mountDir);
 
-        // Live SMB/WebDAV mount/unmount & libsecret keyring integration
+        // Live SMB/WebDAV mount/unmount
         [[nodiscard]] static std::optional<std::filesystem::path> findMountPoint(const SNetworkProfile& profile);
-        [[nodiscard]] static std::optional<std::string>           lookupKeyringPassword(const SNetworkProfile& profile);
-        [[nodiscard]] static bool                                 storeKeyringPassword(const SNetworkProfile& profile, std::string_view password);
-        static void                                               clearKeyringPassword(const SNetworkProfile& profile);
         [[nodiscard]] static SMountResult                         mountProfile(const SNetworkProfile& profile, std::optional<std::string_view> password, bool remember);
         [[nodiscard]] static TResult<void>                        unmountProfile(const SNetworkProfile& profile);
 
