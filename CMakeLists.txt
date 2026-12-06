@@ -248,6 +248,8 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/desktop/file_info_provider.cpp
     cpp/src/desktop/metadata_extractor.hpp
     cpp/src/desktop/metadata_extractor.cpp
+    cpp/src/desktop/quick_look_provider.hpp
+    cpp/src/desktop/quick_look_provider.cpp
     cpp/src/desktop/portal_filter.hpp
     cpp/src/desktop/portal_filter.cpp
     cpp/src/desktop/portal_request_normalizer.hpp
