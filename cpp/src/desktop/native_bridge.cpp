@@ -25,6 +25,7 @@
 #include "qqmlengine.h"
 #include "qquickwindow.h"
 #include "qtranslator.h"
+#include "qurl.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -448,6 +449,30 @@ namespace loaf {
 
     QStringList CNativeBridge::phosphorGlyphNames() const {
         return phosphorGlyphCache().sortedNames;
+    }
+
+    QString CNativeBridge::fileUri(const QString& path) const {
+        if (path.startsWith(QLatin1StringView("mtp://")) || path.startsWith(QLatin1StringView("file://")))
+            return path;
+        return QUrl::fromLocalFile(path).toString(QUrl::FullyEncoded);
+    }
+
+    QStringList CNativeBridge::urlsToPaths(const QVariantList& urls) const {
+        QStringList out;
+        out.reserve(urls.size());
+        for (const QVariant& item : urls) {
+            const QString u = (item.metaType().id() == QMetaType::QUrl) ? item.toUrl().toString() : item.toString();
+            if (u.startsWith(QLatin1StringView("mtp://"))) {
+                out.append(u);
+                continue;
+            }
+            if (!u.startsWith(QLatin1StringView("file://")))
+                continue;
+            const QString raw     = u.mid(7);
+            const QString decoded = QUrl::fromPercentEncoding(raw.toUtf8());
+            out.append(decoded.isEmpty() && !raw.isEmpty() ? raw : decoded);
+        }
+        return out;
     }
 
 } // namespace loaf

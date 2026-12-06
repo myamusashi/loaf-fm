@@ -13,6 +13,7 @@
 #include "ui/pc_dashboard_controller.hpp"
 #include "ui/picker_controller.hpp"
 #include "ui/properties_controller.hpp"
+#include "ui/session_controller.hpp"
 #include "ui/sidebar_model.hpp"
 #include "ui/sidebar_preferences.hpp"
 #include "ui/theme_palette.hpp"
@@ -111,6 +112,12 @@ namespace loaf {
         Q_GADGET
         QML_FOREIGN(CContextMenuController)
         QML_NAMED_ELEMENT(ContextMenuController)
+    };
+
+    struct SSessionControllerForeign {
+        Q_GADGET
+        QML_FOREIGN(CSessionController)
+        QML_NAMED_ELEMENT(SessionController)
     };
 
     struct SLoafCoreForeign {

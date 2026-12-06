@@ -1,9 +1,11 @@
+#include "../src/desktop/native_bridge.hpp"
 #include "../src/ui/batch_rename_model.hpp"
 #include "../src/ui/context_menu_controller.hpp"
 #include "../src/ui/keymap_registry.hpp"
 #include "../src/ui/loaf_format.hpp"
 #include "../src/ui/pc_dashboard_controller.hpp"
 #include "../src/ui/properties_controller.hpp"
+#include "../src/ui/session_controller.hpp"
 #include "../src/ui/sidebar_model.hpp"
 #include "../src/ui/theme_palette.hpp"
 
@@ -312,6 +314,46 @@ namespace loaf {
             QCOMPARE(ordered.at(1).toMap().value(QStringLiteral("id")).toString(), QStringLiteral("open"));
             QCOMPARE(ordered.at(2).toMap().value(QStringLiteral("id")).toString(), QStringLiteral("copy"));
             controller.resetActionOrder();
+        }
+
+        void sessionControllerRoundTripSanitizeAndLocationParse() {
+            CSessionController controller;
+            QTemporaryDir      existingDir;
+            QVERIFY(existingDir.isValid());
+            const QString home = existingDir.path();
+
+            const QString missingState = QStringLiteral("{\"location\":\"/nonexistent/path/loaf-test-xyz\",\"back\":[],\"forward\":[]}");
+            const QString sanitized    = controller.sanitizeState(missingState, home);
+            QVERIFY(sanitized.contains(home));
+            QCOMPARE(controller.titleFromState(QStringLiteral("{\"location\":\"trash:///\"}"), home), QStringLiteral("Trash"));
+            QCOMPARE(controller.titleFromState(QStringLiteral("{\"location\":\"archive:///tmp/data.zip#dir/sub\"}"), home), QStringLiteral("data.zip"));
+
+            const QVariantList tabs{QVariantMap{
+                {QStringLiteral("states"), QVariantList{QStringLiteral("{\"location\":\"") + home + QStringLiteral("\"}"), QString{}}},
+                {QStringLiteral("split"), false},
+                {QStringLiteral("active"), 0},
+                {QStringLiteral("view"), QStringLiteral("files")},
+            }};
+            controller.saveSession(tabs, 0, 1280, 800, true, true);
+            const QVariantMap loaded = controller.loadSession(home, QStringLiteral("This PC"), QStringLiteral("Settings"), false);
+            QCOMPARE(loaded.value(QStringLiteral("valid")).toBool(), true);
+            QCOMPARE(loaded.value(QStringLiteral("width")).toInt(), 1280);
+            QCOMPARE(loaded.value(QStringLiteral("maximized")).toBool(), true);
+            QCOMPARE(loaded.value(QStringLiteral("tabs")).toList().size(), 1);
+            QCOMPARE(loaded.value(QStringLiteral("tabs")).toList().first().toMap().value(QStringLiteral("title")).toString(), QStringLiteral("Home"));
+
+            const QStringList slugs{QStringLiteral("appearance"), QStringLiteral("files"), QStringLiteral("behavior")};
+            QCOMPARE(controller.parseLocationInput(QStringLiteral("pc://"), slugs).value(QStringLiteral("kind")).toString(), QStringLiteral("pc"));
+            const QVariantMap legacy = controller.parseLocationInput(QStringLiteral("settings://interface"), slugs);
+            QCOMPARE(legacy.value(QStringLiteral("kind")).toString(), QStringLiteral("settings"));
+            QCOMPARE(legacy.value(QStringLiteral("tabIndex")).toInt(), 0);
+            const QVariantMap filesTab = controller.parseLocationInput(QStringLiteral("settings://files"), slugs);
+            QCOMPARE(filesTab.value(QStringLiteral("tabIndex")).toInt(), 1);
+
+            const QStringList decoded = CNativeBridge::instance()->urlsToPaths(
+                QVariantList{QStringLiteral("file:///tmp/my%20file.txt"), QStringLiteral("mtp://phone/DCIM"), QStringLiteral("https://example.com")});
+            QCOMPARE(decoded, (QStringList{QStringLiteral("/tmp/my file.txt"), QStringLiteral("mtp://phone/DCIM")}));
+            QCOMPARE(CNativeBridge::instance()->fileUri(QStringLiteral("/tmp/a b.txt")), QStringLiteral("file:///tmp/a%20b.txt"));
         }
 
       private:
