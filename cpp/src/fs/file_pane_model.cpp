@@ -2,6 +2,7 @@
 
 #include "../core/settings_store.hpp"
 #include "../core/util.hpp"
+#include "../core/visit_tracker.hpp"
 #include "../desktop/xdg_collections_store.hpp"
 #include "../desktop/metadata_extractor.hpp"
 #include "../desktop/custom_icon_store.hpp"
@@ -1584,7 +1585,7 @@ namespace loaf {
         mLocation = std::move(next);
         if (mLocation.kind == ELocationKind::Dir) {
             const std::string visitPath = mLocation.path.string();
-            runBulk([visitPath]() { CSettingsStore::recordVisit(visitPath); });
+            runBulk([visitPath]() { CVisitTracker::recordVisit(visitPath); });
             mWatcher->watch(mLocation.path);
         } else {
             mWatcher->unwatch();

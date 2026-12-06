@@ -190,6 +190,8 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/core/admin_snapshot.cpp
     cpp/src/core/settings_store.hpp
     cpp/src/core/settings_store.cpp
+    cpp/src/core/visit_tracker.hpp
+    cpp/src/core/visit_tracker.cpp
     cpp/src/core/startup.hpp
     cpp/src/core/startup.cpp
     cpp/src/core/undo_stack.hpp

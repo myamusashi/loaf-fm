@@ -1,5 +1,6 @@
 #include "../src/core/admin_snapshot.hpp"
 #include "../src/core/settings_store.hpp"
+#include "../src/core/visit_tracker.hpp"
 
 #include "qjsonarray.h"
 #include "qjsondocument.h"
@@ -24,6 +25,7 @@ namespace loaf {
         void importedFontFactorIsBounded();
         void customSidebarSnapshotExcludesRemoteAndUnknownData();
         void corruptConfigCreatesBackupFile();
+        void visitTrackerRanksExistingDirectoriesByFrequency();
     };
 
     void CSettingsStoreTest::parseRejectsCorruptWrongVersionAndOversized() {
@@ -154,6 +156,34 @@ namespace loaf {
                 foundBackup = true;
         }
         QVERIFY(foundBackup);
+
+        if (oldXdg.isEmpty())
+            qunsetenv("XDG_CONFIG_HOME");
+        else
+            qputenv("XDG_CONFIG_HOME", oldXdg);
+    }
+
+    void CSettingsStoreTest::visitTrackerRanksExistingDirectoriesByFrequency() {
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+        const QByteArray oldXdg = qgetenv("XDG_CONFIG_HOME");
+        qputenv("XDG_CONFIG_HOME", tempDir.path().toUtf8());
+
+        const std::filesystem::path root(tempDir.path().toStdString());
+        const auto                  alpha = root / "alpha";
+        const auto                  beta  = root / "beta";
+        const auto                  gone  = root / "gone";
+        std::filesystem::create_directories(alpha);
+        std::filesystem::create_directories(beta);
+
+        CVisitTracker::recordVisit("/");
+        CVisitTracker::recordVisit(alpha.string());
+        CVisitTracker::recordVisit(beta.string());
+        CVisitTracker::recordVisit(beta.string());
+        CVisitTracker::recordVisit(gone.string());
+
+        const auto top = CVisitTracker::frequent(5);
+        QCOMPARE(top, (std::vector<std::string>{beta.string(), alpha.string()}));
 
         if (oldXdg.isEmpty())
             qunsetenv("XDG_CONFIG_HOME");

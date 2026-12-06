@@ -29,6 +29,7 @@
 #include "settings_store.hpp"
 #include "startup.hpp"
 #include "util.hpp"
+#include "visit_tracker.hpp"
 
 #include "qcoreapplication.h"
 #include "qdbusconnection.h"
@@ -695,7 +696,7 @@ namespace loaf {
         const auto token = mDispatcher.token();
         runInteractive([this, token]() {
             QJsonArray arr;
-            for (const auto& dir : CSettingsStore::frequent(12)) {
+            for (const auto& dir : CVisitTracker::frequent(12)) {
                 const std::filesystem::path p(dir);
                 std::error_code             ec;
                 if (!std::filesystem::is_directory(p, ec) || ec)
