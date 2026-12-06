@@ -528,7 +528,16 @@ qt_add_qml_module(loaf_qml_dialogs
         qml/dialogs/NetworkDriveDialog.qml
         qml/dialogs/PasswordDialog.qml
         qml/dialogs/PlaceEditDialog.qml
+        qml/dialogs/PropertiesChecksumsTab.qml
+        qml/dialogs/PropertiesDetailsTab.qml
         qml/dialogs/PropertiesDialog.qml
+        qml/dialogs/PropertiesHeroCard.qml
+        qml/dialogs/PropertiesInfoRow.qml
+        qml/dialogs/PropertiesOpenWithTab.qml
+        qml/dialogs/PropertiesOverviewTab.qml
+        qml/dialogs/PropertiesPermissionsTab.qml
+        qml/dialogs/PropertiesStatTile.qml
+        qml/dialogs/PropertiesStorageTab.qml
         qml/dialogs/QuickLook.qml
         qml/dialogs/QuickLookFallbackView.qml
         qml/dialogs/QuickLookImageView.qml
