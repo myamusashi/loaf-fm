@@ -2,8 +2,23 @@
     "version": 6,
     "configurePresets": [
         {
+            "name": "dev",
+            "displayName": "Fast Dev (-O0 -g1, ccache, No Cachegen, No Tests)",
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/build/dev",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug",
+                "CMAKE_CXX_FLAGS_DEBUG": "-g1",
+                "LOAF_PRODUCTION": "OFF",
+                "LOAF_NO_PCH": "ON",
+                "LOAF_ENABLE_TESTS": "OFF",
+                "LOAF_QML_CACHEGEN": "OFF",
+                "LOAF_CONTRACTS": "enforce"
+            }
+        },
+        {
             "name": "debug",
-            "displayName": "Debug (ccache, Contracts Enforce)",
+            "displayName": "Debug (-O0, ccache, Cachegen, Tests, Contracts Enforce)",
             "generator": "Ninja",
             "binaryDir": "${sourceDir}/build/debug",
             "cacheVariables": {
@@ -11,6 +26,7 @@
                 "LOAF_PRODUCTION": "OFF",
                 "LOAF_NO_PCH": "ON",
                 "LOAF_ENABLE_TESTS": "ON",
+                "LOAF_QML_CACHEGEN": "ON",
                 "LOAF_CONTRACTS": "enforce"
             }
         },
@@ -67,6 +83,7 @@
         }
     ],
     "buildPresets": [
+        { "name": "dev", "configurePreset": "dev" },
         { "name": "debug", "configurePreset": "debug" },
         { "name": "debug-pch", "configurePreset": "debug-pch" },
         { "name": "production", "configurePreset": "production" },
