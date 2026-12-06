@@ -526,8 +526,18 @@ qt_add_qml_module(loaf_qml_filepane
     OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/Loaf/FilePane"
     DEPENDENCIES Loaf.Core Loaf.Theme Loaf.Shaders Loaf.Components M3Shapes
     QML_FILES
+        qml/filepane/ColumnPickerDialog.qml
         qml/filepane/FileGridCard.qml
+        qml/filepane/FileGridView.qml
+        qml/filepane/FileGroupedGridView.qml
+        qml/filepane/FileListHeader.qml
+        qml/filepane/FileListRow.qml
+        qml/filepane/FileListView.qml
         qml/filepane/FilePane.qml
+        qml/filepane/FilePaneEmptyState.qml
+        qml/filepane/FilePaneHeader.qml
+        qml/filepane/FilePaneSelectionOverlay.qml
+        qml/filepane/RubberBandArea.qml
 )
 
 qt_add_library(loaf_qml_dialogs STATIC)
