@@ -3,24 +3,24 @@
     "configurePresets": [
         {
             "name": "debug",
-            "displayName": "Debug (PCH, Contracts Enforce)",
+            "displayName": "Debug (ccache, Contracts Enforce)",
             "generator": "Ninja",
             "binaryDir": "${sourceDir}/build/debug",
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Debug",
                 "LOAF_PRODUCTION": "OFF",
-                "LOAF_NO_PCH": "OFF",
+                "LOAF_NO_PCH": "ON",
                 "LOAF_ENABLE_TESTS": "ON",
                 "LOAF_CONTRACTS": "enforce"
             }
         },
         {
-            "name": "debug-nopch",
-            "displayName": "Debug (No PCH)",
+            "name": "debug-pch",
+            "displayName": "Debug (PCH, No ccache)",
             "inherits": "debug",
-            "binaryDir": "${sourceDir}/build/debug-nopch",
+            "binaryDir": "${sourceDir}/build/debug-pch",
             "cacheVariables": {
-                "LOAF_NO_PCH": "ON"
+                "LOAF_NO_PCH": "OFF"
             }
         },
         {
@@ -68,7 +68,7 @@
     ],
     "buildPresets": [
         { "name": "debug", "configurePreset": "debug" },
-        { "name": "debug-nopch", "configurePreset": "debug-nopch" },
+        { "name": "debug-pch", "configurePreset": "debug-pch" },
         { "name": "production", "configurePreset": "production" },
         { "name": "asan", "configurePreset": "asan" },
         { "name": "analyzer", "configurePreset": "analyzer" },
