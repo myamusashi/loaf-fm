@@ -52,16 +52,7 @@ namespace loaf {
         bool                                              operator==(const SPaneLocation&) const = default;
     };
 
-    struct SArchiveListEntry {
-        std::string   path;
-        bool          isDir = false;
-        std::uint64_t size  = 0;
-        std::string   modified;
-    };
-
-    [[nodiscard]] bool                           fnmatchGlob(std::string_view pattern, std::string_view text);
-    [[nodiscard]] std::vector<SFileEntry>        archiveChildren(const std::filesystem::path& archiveFile, std::string_view innerDir, std::span<const SArchiveListEntry> entries);
-    [[nodiscard]] std::vector<SArchiveListEntry> withImpliedArchiveDirs(std::vector<SArchiveListEntry> entries);
+    [[nodiscard]] bool fnmatchGlob(std::string_view pattern, std::string_view text);
 
     // Virtualized visual-row projection for grouped grid view. Owned by CFilePaneModel.
     class CGroupedRowsModel : public QAbstractListModel {

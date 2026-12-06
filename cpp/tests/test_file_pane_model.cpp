@@ -1,4 +1,5 @@
 #include "../src/core/util.hpp"
+#include "../src/fs/archive_entries.hpp"
 #include "../src/fs/file_pane_model.hpp"
 
 #include "qelapsedtimer.h"
