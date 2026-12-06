@@ -24,11 +24,7 @@ namespace loaf {
     class CTrashService {
       public:
         [[nodiscard]] static std::filesystem::path                                        homeTrash();
-        [[nodiscard]] static std::string                                                  encodePath(const std::filesystem::path& path);
-        [[nodiscard]] static std::filesystem::path                                        decodePath(std::string_view encoded);
         [[nodiscard]] static std::string                                                  localTimestamp();
-        [[nodiscard]] static std::string                                                  unescapeMount(std::string_view escaped);
-        [[nodiscard]] static bool                                                         isVirtualFs(std::string_view fsType);
 
         [[nodiscard]] static std::optional<std::pair<std::filesystem::path, std::string>> parseInfo(std::string_view content);
         [[nodiscard]] static std::vector<std::filesystem::path>                           allTrashDirs();

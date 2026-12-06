@@ -2,10 +2,10 @@
 
 #include "../core/async_process.hpp"
 #include "../core/message.hpp"
+#include "../core/mount_uri_util.hpp"
 #include "../core/util.hpp"
 #include "../fs/archive_service.hpp"
 #include "../fs/directory_scanner.hpp"
-#include "../fs/trash_service.hpp"
 #include "drive_manager.hpp"
 #include "icon_resolver.hpp"
 
@@ -294,7 +294,7 @@ namespace loaf {
 
         if (CDirectoryScanner::isImageExt(ext) || q.mime.starts_with("image/")) {
             q.kind     = "image";
-            q.imageUrl = "file://" + CTrashService::encodePath(path);
+            q.imageUrl = "file://" + encodeFilePath(path);
             q.thumbId  = std::format("{}-{}", hexEncodePath(q.path), q.modified);
             q.note.clear();
             return q;
@@ -380,9 +380,9 @@ namespace loaf {
             std::string        fsType;
             if (!(ss >> dev >> mp >> fsType))
                 continue;
-            mp = CTrashService::unescapeMount(mp);
+            mp = unescapeMountPath(mp);
             if (isPathUnderMount(target, mp) && (!best || mp.size() >= std::get<0>(*best).size()))
-                best = std::make_tuple(mp, fsType, CTrashService::unescapeMount(dev));
+                best = std::make_tuple(mp, fsType, unescapeMountPath(dev));
         }
         return best;
     }

@@ -1,8 +1,8 @@
 #include "network_service.hpp"
 
 #include "../core/async_process.hpp"
+#include "../core/mount_uri_util.hpp"
 #include "../core/util.hpp"
-#include "../fs/trash_service.hpp"
 
 #include <unistd.h>
 
@@ -93,13 +93,6 @@ namespace loaf {
             replaceStr("\\012", "\n");
             replaceStr("\\134", "\\");
             return out;
-        }
-
-        bool isRemoteFilesystem(std::string_view fstype) {
-            if (fstype == "nfs" || fstype == "nfs4" || fstype == "cifs" || fstype == "smb3" || fstype == "smbfs" || fstype == "sshfs" || fstype == "9p" || fstype == "afs" ||
-                fstype == "ceph" || fstype == "glusterfs")
-                return true;
-            return fstype.starts_with("fuse.") && fstype != "fuse.ntfs-3g" && fstype != "fuse.ntfs" && fstype != "fuse.exfat";
         }
 
         void addFoundServer(std::map<std::string, SDiscoveredServer>& found, std::string server, std::string name, std::string address, std::string_view source) {
@@ -400,7 +393,7 @@ namespace loaf {
             std::string        fstype;
             if (!(ls >> source >> rawMp >> fstype))
                 continue;
-            const std::string mp = CTrashService::unescapeMount(rawMp);
+            const std::string mp = unescapeMountPath(rawMp);
             const bool isPrefix  = pathStr == mp || (mp == "/" && pathStr.starts_with('/')) || (pathStr.starts_with(mp) && pathStr.size() > mp.size() && pathStr[mp.size()] == '/');
             if (isPrefix && (!matched || mp.size() >= matched->first))
                 matched = std::make_pair(mp.size(), isRemoteFilesystem(fstype));

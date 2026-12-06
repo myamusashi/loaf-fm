@@ -1,9 +1,9 @@
 #include "desktop_integration.hpp"
 
 #include "../core/message.hpp"
+#include "../core/mount_uri_util.hpp"
 #include "../core/settings_store.hpp"
 #include "../core/util.hpp"
-#include "../fs/trash_service.hpp"
 #include "icon_resolver.hpp"
 
 #include "qjsonarray.h"
@@ -494,7 +494,7 @@ namespace loaf {
     std::optional<std::filesystem::path> SBookmark::path() const {
         if (!uri.starts_with("file://"))
             return std::nullopt;
-        return CTrashService::decodePath(std::string_view(uri).substr(7));
+        return decodeFilePath(std::string_view(uri).substr(7));
     }
 
     std::string SBookmark::displayName() const {
@@ -849,7 +849,7 @@ namespace loaf {
         cleaned                         = replaceAll(std::move(cleaned), "@@", "");
         const auto               tokens = tokenize(cleaned);
         std::vector<std::string> out;
-        const auto               toUri = [](const std::filesystem::path& p) { return "file://" + CTrashService::encodePath(p); };
+        const auto               toUri = [](const std::filesystem::path& p) { return "file://" + encodeFilePath(p); };
 
         for (const std::string& tok : tokens) {
             if (tok == "%f") {
@@ -1224,7 +1224,7 @@ namespace loaf {
     }
 
     std::string CDesktopIntegration::uriFor(const std::filesystem::path& path) {
-        return "file://" + CTrashService::encodePath(path);
+        return "file://" + encodeFilePath(path);
     }
 
     TResult<void> CDesktopIntegration::addBookmark(const std::filesystem::path& path) {
@@ -1293,7 +1293,7 @@ namespace loaf {
                         stamp = xmlAttr(tag, "visited");
                     if (!stamp)
                         stamp = xmlAttr(tag, "added");
-                    out.emplace_back(CTrashService::decodePath(std::string_view(href).substr(7)), stamp ? std::string(*stamp) : std::string{});
+                    out.emplace_back(decodeFilePath(std::string_view(href).substr(7)), stamp ? std::string(*stamp) : std::string{});
                 }
             }
             pos = tagEnd < content.size() ? tagEnd + 1 : content.size();

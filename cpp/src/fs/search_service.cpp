@@ -1,7 +1,7 @@
 #include "search_service.hpp"
 
+#include "../core/mount_uri_util.hpp"
 #include "../core/util.hpp"
-#include "trash_service.hpp"
 
 #include "qstring.h"
 
@@ -46,12 +46,8 @@ namespace loaf {
                 if (!(post >> fs))
                     continue;
 
-                static constexpr std::array<std::string_view, 10> kRemote = {
-                    "nfs", "nfs4", "cifs", "smb3", "smbfs", "sshfs", "9p", "afs", "ceph", "glusterfs",
-                };
-                const bool isFuseRemote = fs.starts_with("fuse.") && fs != "fuse.ntfs-3g" && fs != "fuse.ntfs" && fs != "fuse.exfat";
-                const bool isRemote     = (std::ranges::find(kRemote, fs) != kRemote.end()) || isFuseRemote;
-                const bool isVirtual    = CTrashService::isVirtualFs(fs) && fs != "tmpfs";
+                const bool isRemote  = isRemoteFilesystem(fs);
+                const bool isVirtual = isVirtualFilesystem(fs) && fs != "tmpfs";
                 if (!isRemote && !isVirtual)
                     continue;
                 try {

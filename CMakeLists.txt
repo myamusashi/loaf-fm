@@ -178,6 +178,8 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/core/reflection_util.hpp
     cpp/src/core/util.hpp
     cpp/src/core/util.cpp
+    cpp/src/core/mount_uri_util.hpp
+    cpp/src/core/mount_uri_util.cpp
     cpp/src/core/worker_thread.hpp
     cpp/src/core/worker_thread.cpp
     cpp/src/core/async_process.hpp
