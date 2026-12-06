@@ -3,7 +3,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import M3Shapes
-import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
 
@@ -11,10 +10,7 @@ ColumnLayout {
     id: permTab
 
     required property Theme appTheme
-    required property LoafCore appCore
     required property var info
-    required property var paths
-    required property bool dialogOpened
     required property int mode
     required property string octalModeText
     required property bool recursive
@@ -23,8 +19,6 @@ ColumnLayout {
     signal bitToggled(int mask)
     signal recursiveToggled(bool checked)
     signal applyRequested
-    signal toastRequested(string kind, string text)
-    signal infoReloadRequested
 
     spacing: 8
 
@@ -264,20 +258,6 @@ ColumnLayout {
             variant: "filled"
             enabled: permTab.permissionsDirty
             onClicked: permTab.applyRequested()
-        }
-
-        Connections {
-            target: permTab.appCore
-            function onPermissions_changed(path, err) {
-                if (!permTab.dialogOpened || permTab.paths.length === 0 || path !== permTab.paths[0])
-                    return;
-                if (err.length > 0) {
-                    permTab.toastRequested("error", err);
-                } else {
-                    permTab.toastRequested("info", qsTr("Permissions updated"));
-                    permTab.infoReloadRequested();
-                }
-            }
         }
     }
 }
