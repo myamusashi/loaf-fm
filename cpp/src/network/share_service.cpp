@@ -10,8 +10,6 @@
 #include "qtcpsocket.h"
 #include "qtimer.h"
 
-#include <qrencode.h>
-
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -34,14 +32,7 @@ namespace loaf {
         constexpr qint64      kHighWaterBufferBytes = 256 * 1024;
         constexpr qsizetype   kMaxTunnelStderrChars = 16 * 1024;
 
-        struct SQrCodeDeleter {
-            void operator()(QRcode* qr) const noexcept {
-                if (qr != nullptr)
-                    QRcode_free(qr);
-            }
-        };
-
-        std::string toLowerAscii(std::string_view s) {
+        std::string           toLowerAscii(std::string_view s) {
             std::string out(s);
             for (char& ch : out)
                 ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
@@ -122,29 +113,6 @@ namespace loaf {
         }
         if (out.empty())
             return "download";
-        return out;
-    }
-
-    SQrMatrix CShareService::encodeQr(std::string_view text) {
-        SQrMatrix result;
-        if (text.empty())
-            return result;
-        const std::string                       owned(text);
-        std::unique_ptr<QRcode, SQrCodeDeleter> qr(QRcode_encodeString(owned.c_str(), 0, QR_ECLEVEL_M, QR_MODE_8, 1));
-        if (!qr)
-            return result;
-        result.size = qr->width;
-        result.bits.reserve(static_cast<std::size_t>(qr->width) * static_cast<std::size_t>(qr->width));
-        for (int i = 0; i < qr->width * qr->width; ++i)
-            result.bits.push_back((qr->data[i] & 1U) != 0U ? '1' : '0');
-        return result;
-    }
-
-    QVariantMap CShareService::encodeQrVariant(const QString& text) {
-        const SQrMatrix m = encodeQr(text.toStdString());
-        QVariantMap     out;
-        out.insert(QStringLiteral("size"), m.size);
-        out.insert(QStringLiteral("bits"), QString::fromStdString(m.bits));
         return out;
     }
 

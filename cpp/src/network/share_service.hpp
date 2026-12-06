@@ -5,7 +5,6 @@
 #include "qhash.h"
 #include "qobject.h"
 #include "qstring.h"
-#include "qvariant.h"
 
 #include <chrono>
 #include <cstdint>
@@ -30,12 +29,7 @@ namespace loaf {
         bool                  useCloudflared       = false;
     };
 
-    struct SQrMatrix {
-        int         size = 0;
-        std::string bits;
-    };
-
-    // P2P file HTTP share server using QTcpServer + optional cloudflared tunnel + libqrencode.
+    // P2P file HTTP share server using QTcpServer + optional cloudflared tunnel.
     // Ownership: Qt parent-child (parented to CLoafCore or caller QObject).
     class CShareService : public QObject {
         Q_OBJECT
@@ -56,8 +50,6 @@ namespace loaf {
             return mTunnelUrl;
         }
 
-        [[nodiscard]] static SQrMatrix   encodeQr(std::string_view text);
-        [[nodiscard]] static QVariantMap encodeQrVariant(const QString& text);
         [[nodiscard]] static QString     localLanAddress();
         [[nodiscard]] static bool        constantTimeEqual(std::string_view a, std::string_view b);
         [[nodiscard]] static std::string sanitizeDispositionFilename(std::string_view rawName);

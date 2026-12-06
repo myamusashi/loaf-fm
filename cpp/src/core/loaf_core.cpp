@@ -11,6 +11,7 @@
 #include "../fs/folder_watcher.hpp"
 #include "../fs/size_totals.hpp"
 #include "../fs/trash_service.hpp"
+#include "../graphics/qr_encoder.hpp"
 #include "../network/mtp_service.hpp"
 #include "../network/share_service.hpp"
 #include "core_helpers.hpp"
@@ -1889,7 +1890,7 @@ namespace loaf {
 
     QString CLoafCore::share_links_json(const QString& shareId) const {
         auto makeEntry = [](const QString& kind, const QString& label, const QString& url) {
-            const SQrMatrix qr = CShareService::encodeQr(url.toStdString());
+            const SQrMatrix qr = CQrEncoder::encode(url.toStdString());
             QJsonObject     qrObj;
             qrObj.insert(QStringLiteral("size"), qr.size);
             qrObj.insert(QStringLiteral("bits"), QString::fromStdString(qr.bits));
