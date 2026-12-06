@@ -3,7 +3,10 @@
 #include "../src/ui/loaf_format.hpp"
 #include "../src/ui/pc_dashboard_controller.hpp"
 #include "../src/ui/properties_controller.hpp"
+#include "../src/ui/sidebar_model.hpp"
 #include "../src/ui/theme_palette.hpp"
+
+#include "qsignalspy.h"
 
 #include "qjsondocument.h"
 #include "qtemporarydir.h"
@@ -240,6 +243,52 @@ namespace loaf {
             model.updatePreview(2, QString(), QString(), false, false, QString(), 1, QStringLiteral("upper"));
             QVERIFY(model.valid());
             QCOMPARE(model.data(model.index(0, 0), CBatchRenameModel::NewNameRole).toString(), QStringLiteral("PHOTO_1.jpg"));
+        }
+
+        void sidebarModelSectionsFilteringAndIncrementalDiff() {
+            CSidebarModel model;
+            const QString placesJson = QStringLiteral("[{\"id\":\"pc\",\"kind\":\"pc\",\"name\":\"This PC\",\"path\":\"pc://\"},"
+                                                      "{\"id\":\"home\",\"kind\":\"place\",\"name\":\"Home\",\"path\":\"/home/u\"},"
+                                                      "{\"id\":\"smb1\",\"kind\":\"smb\",\"name\":\"NAS\",\"path\":\"/mnt/nas\"},"
+                                                      "{\"id\":\"trash\",\"kind\":\"trash\",\"name\":\"Trash\",\"path\":\"trash:///\"}]");
+            const QString drivesJson =
+                QStringLiteral("[{\"device\":\"/dev/sda1\",\"name\":\"Root\",\"is_external\":false,\"is_mounted\":true,\"mount_point\":\"/\"},"
+                               "{\"device\":\"/dev/sdb1\",\"name\":\"USB\",\"is_external\":true,\"is_mounted\":true,\"mount_point\":\"/media/usb\"},"
+                               "{\"device\":\"mtp:1\",\"name\":\"Phone\",\"provider\":\"mtp\",\"is_external\":true,\"is_mounted\":false,\"mount_point\":\"\"}]");
+            const QVariantList customTabs{QVariantMap{
+                {QStringLiteral("id"), QStringLiteral("tab_1")},
+                {QStringLiteral("name"), QStringLiteral("Work")},
+                {QStringLiteral("items"),
+                 QVariantList{QVariantMap{
+                     {QStringLiteral("id"), QStringLiteral("i1")}, {QStringLiteral("name"), QStringLiteral("Code")}, {QStringLiteral("path"), QStringLiteral("/home/u/code")}}}},
+            }};
+
+            model.rebuild(placesJson, drivesJson, false, true, {}, {}, customTabs);
+            QVERIFY(model.indexOfId(QStringLiteral("section:places")) >= 0);
+            QVERIFY(model.indexOfId(QStringLiteral("home")) >= 0);
+            QVERIFY(model.indexOfId(QStringLiteral("custom_item:tab_1:i1")) >= 0);
+            QVERIFY(model.indexOfId(QStringLiteral("device:/dev/sda1")) >= 0);
+            QVERIFY(model.indexOfId(QStringLiteral("device:mtp:1")) >= 0);
+            QVERIFY(model.indexOfId(QStringLiteral("smb1")) >= 0);
+            QCOMPARE(model.indexOfId(QStringLiteral("trash")), -1);
+            QCOMPARE(model.trashPlace().value(QStringLiteral("id")).toString(), QStringLiteral("trash"));
+
+            // Collapsing drives removes drive rows incrementally while keeping the section header.
+            QSignalSpy removeSpy(&model, &QAbstractItemModel::rowsRemoved);
+            QSignalSpy resetSpy(&model, &QAbstractItemModel::modelReset);
+            model.rebuild(placesJson, drivesJson, false, true, {}, QVariantMap{{QStringLiteral("drives"), true}}, customTabs);
+            QCOMPARE(resetSpy.count(), 0);
+            QVERIFY(removeSpy.count() > 0);
+            QVERIFY(model.indexOfId(QStringLiteral("section:drives")) >= 0);
+            QCOMPARE(model.indexOfId(QStringLiteral("device:/dev/sda1")), -1);
+
+            // Picker mode hides section headers, pc, smb, and mtp drives.
+            model.rebuild(placesJson, drivesJson, true, true, {}, {}, customTabs);
+            QCOMPARE(model.indexOfId(QStringLiteral("section:places")), -1);
+            QCOMPARE(model.indexOfId(QStringLiteral("pc")), -1);
+            QCOMPARE(model.indexOfId(QStringLiteral("device:mtp:1")), -1);
+            QVERIFY(model.indexOfId(QStringLiteral("home")) >= 0);
+            QVERIFY(model.indexOfId(QStringLiteral("device:/dev/sdb1")) >= 0);
         }
 
       private:
