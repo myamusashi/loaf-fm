@@ -16,6 +16,7 @@ namespace loaf {
     class CDriveController;
     class CNetworkController;
     class COperationTracker;
+    class CPlacesController;
     class CShareController;
 
     // Ownership: QML-parented when instantiated in the root window, or C++-parented in tests.
@@ -59,14 +60,10 @@ namespace loaf {
         [[nodiscard]] QString deviceType() const;
         [[nodiscard]] QString pcName() const;
         [[nodiscard]] QString iconTheme() const;
-        [[nodiscard]] QString placesJson() const {
-            return mPlacesJson;
-        }
+        [[nodiscard]] QString placesJson() const;
         [[nodiscard]] QString drivesJson() const;
         [[nodiscard]] QString operationsJson() const;
-        [[nodiscard]] QString frequentDirsJson() const {
-            return mFrequentDirsJson;
-        }
+        [[nodiscard]] QString frequentDirsJson() const;
         [[nodiscard]] QString networkProfilesJson() const;
         [[nodiscard]] QString smbProfilesJson() const;
         [[nodiscard]] QString smbDiscoveredJson() const;
@@ -252,10 +249,9 @@ namespace loaf {
         CAppearanceController* mAppearance       = nullptr;
         CAppLaunchService*     mAppLaunch        = nullptr;
         CNetworkController*    mNetwork          = nullptr;
+        CPlacesController*     mPlaces           = nullptr;
 
-        QString                mPlacesJson       = QStringLiteral("[]");
-        QString                mFrequentDirsJson = QStringLiteral("[]");
-        bool                   mTrashEmpty       = true;
+        bool                   mTrashEmpty = true;
 
         CUndoStack             mUndoStack;
         bool                   mUndoBusy = false;
