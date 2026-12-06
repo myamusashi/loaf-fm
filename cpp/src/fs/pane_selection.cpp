@@ -177,12 +177,17 @@ namespace loaf {
                     mSelectedPaths.insert(visibleRows[static_cast<std::size_t>(idx)]->path);
             }
         } else {
-            const int r1 = fromRow / safeCols;
-            const int r2 = toRow / safeCols;
-            const int c1 = fromRow % safeCols;
-            const int c2 = toRow % safeCols;
-            for (int r = std::min(r1, r2); r <= std::max(r1, r2); ++r) {
-                for (int c = std::min(c1, c2); c <= std::max(c1, c2); ++c) {
+            const int r1   = fromRow / safeCols;
+            const int r2   = toRow / safeCols;
+            const int c1   = fromRow % safeCols;
+            const int c2   = toRow % safeCols;
+            const int minR = std::min(r1, r2);
+            const int maxR = std::max(r1, r2);
+            const int minC = std::min(c1, c2);
+            const int maxC = std::max(c1, c2);
+            mSelectedPaths.reserve(static_cast<std::size_t>(maxR - minR + 1) * static_cast<std::size_t>(maxC - minC + 1));
+            for (int r = minR; r <= maxR; ++r) {
+                for (int c = minC; c <= maxC; ++c) {
                     const int idx = r * safeCols + c;
                     if (idx >= 0 && static_cast<std::size_t>(idx) < visibleRows.size())
                         mSelectedPaths.insert(visibleRows[static_cast<std::size_t>(idx)]->path);
@@ -195,7 +200,7 @@ namespace loaf {
     bool CPaneSelection::trim(const std::vector<EntryPtr>& visibleRows) {
         if (mSelectedPaths.empty())
             return false;
-        std::unordered_set<std::string> present;
+        std::unordered_set<std::string_view> present;
         present.reserve(visibleRows.size());
         for (const auto& e : visibleRows)
             present.insert(e->path);

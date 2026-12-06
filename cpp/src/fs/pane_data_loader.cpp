@@ -80,6 +80,7 @@ namespace loaf {
             std::vector<EntryPtr> collected;
             const SSearchQuery    q{loc.query, loc.path, showHidden, loc.searchContents, 1000};
             (void)CSearchService::run(q, cancelled, [&](std::vector<SFileEntry> batch) {
+                collected.reserve(collected.size() + batch.size());
                 for (auto& e : batch) {
                     applyCustomIcon(e, customMap);
                     collected.push_back(std::make_shared<const SFileEntry>(std::move(e)));
@@ -100,10 +101,10 @@ namespace loaf {
                     SPaneLoadResult result;
                     if (listed.has_value()) {
                         const auto implied  = withImpliedArchiveDirs(*listed);
-                        const auto children = archiveChildren(loc.path, loc.inner, implied);
+                        auto       children = archiveChildren(loc.path, loc.inner, implied);
                         result.entries.reserve(children.size());
-                        for (const auto& e : children)
-                            result.entries.push_back(std::make_shared<const SFileEntry>(e));
+                        for (auto& e : children)
+                            result.entries.push_back(std::make_shared<const SFileEntry>(std::move(e)));
                     } else {
                         result.errorText = listed.error().toQString();
                     }
