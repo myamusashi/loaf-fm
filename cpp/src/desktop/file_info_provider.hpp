@@ -6,14 +6,10 @@
 
 #include <cstdint>
 #include <filesystem>
-#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <tuple>
-#include <unordered_map>
-#include <unordered_set>
-#include <vector>
 
 namespace loaf {
 
@@ -38,16 +34,6 @@ namespace loaf {
         bool        looksBinary = false;
     };
 
-    struct SColumnDef {
-        std::string_view key;
-        std::string_view label;
-        std::string_view category;
-        int              width         = 100;
-        bool             quick         = false;
-        bool             defaultAsc    = true;
-        bool             needsExternal = false;
-    };
-
     class CFileInfoProvider {
       public:
         static constexpr std::uint64_t                                                        kPreviewBytes = 256 * 1024;
@@ -59,18 +45,6 @@ namespace loaf {
         [[nodiscard]] static std::optional<std::tuple<std::string, std::string, std::string>> matchMountFromTable(std::string_view target, std::string_view mountsContent);
         [[nodiscard]] static QJsonObject                                                      itemInfo(const std::filesystem::path& path);
         [[nodiscard]] static TResult<void>                                                    setPermissions(const std::filesystem::path& path, std::uint32_t mode, bool recursive);
-
-        // Metadata columns (metadata.rs)
-        using TMetadataBatch = std::unordered_map<std::string, std::unordered_map<std::string, std::string>>;
-
-        [[nodiscard]] static std::string metadataCatalogJson();
-        [[nodiscard]] static bool        isExtraColumn(std::string_view key);
-        [[nodiscard]] static std::string formatPermissionBits(std::uint32_t mode);
-        static void populateFromExifObject(const QJsonObject& obj, const std::unordered_set<std::string>& want, std::unordered_map<std::string, std::string>& out);
-        [[nodiscard]] static TMetadataBatch extractBatch(const std::vector<std::string>& paths, const std::vector<std::string>& requested);
-        [[nodiscard]] static TMetadataBatch extractBatch(const std::vector<std::string>& paths, const std::vector<std::string>& requested, std::function_ref<bool()> cancelled);
-        static void                         startExtractBatch(std::vector<std::string> paths, std::vector<std::string> requested, std::function<bool()> cancelled,
-                                                              std::move_only_function<void(TMetadataBatch)> onFinished);
     };
 
 } // namespace loaf

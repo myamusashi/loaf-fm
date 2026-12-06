@@ -3,7 +3,7 @@
 #include "../core/settings_store.hpp"
 #include "../core/util.hpp"
 #include "../desktop/desktop_integration.hpp"
-#include "../desktop/file_info_provider.hpp"
+#include "../desktop/metadata_extractor.hpp"
 #include "../desktop/custom_icon_store.hpp"
 #include "../desktop/thumbnail_provider.hpp"
 #include "../network/mtp_service.hpp"
@@ -1435,7 +1435,7 @@ namespace loaf {
     }
 
     QString CFilePaneModel::all_columns_json() const {
-        return QString::fromStdString(CFileInfoProvider::metadataCatalogJson());
+        return QString::fromStdString(CMetadataExtractor::metadataCatalogJson());
     }
 
     void CFilePaneModel::set_extra_columns(const QString& columnsJson) {
@@ -1444,7 +1444,7 @@ namespace loaf {
         if (doc.isArray()) {
             for (const QJsonValue& v : doc.array()) {
                 const std::string key = v.toString().toStdString();
-                if (CFileInfoProvider::isExtraColumn(key))
+                if (CMetadataExtractor::isExtraColumn(key))
                     next.push_back(key);
             }
         }
@@ -1547,7 +1547,7 @@ namespace loaf {
         auto       genPtr    = mMetaGeneration;
         const auto token     = mDispatcher.token();
         auto       cancelled = [genPtr, metaGen]() { return genPtr->load(std::memory_order_seq_cst) != metaGen; };
-        CFileInfoProvider::startExtractBatch(std::move(paths), cols, std::move(cancelled), [this, token, metaGen, genPtr](CFileInfoProvider::TMetadataBatch batch) mutable {
+        CMetadataExtractor::startExtractBatch(std::move(paths), cols, std::move(cancelled), [this, token, metaGen, genPtr](CMetadataExtractor::TMetadataBatch batch) mutable {
             if (genPtr->load(std::memory_order_seq_cst) != metaGen)
                 return;
             CGuiDispatcher::post(token, [this, metaGen, genPtr, batch = std::move(batch)]() mutable {

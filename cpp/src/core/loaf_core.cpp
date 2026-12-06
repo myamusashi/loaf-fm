@@ -4,6 +4,7 @@
 #include "../desktop/desktop_integration.hpp"
 #include "../desktop/file_info_provider.hpp"
 #include "../desktop/icon_resolver.hpp"
+#include "../desktop/metadata_extractor.hpp"
 #include "../desktop/native_bridge.hpp"
 #include "../desktop/theme_engine.hpp"
 #include "../desktop/thumbnail_provider.hpp"
@@ -1379,7 +1380,7 @@ namespace loaf {
         const std::string p     = path.toStdString();
         runInteractive([this, token, path, p]() {
             const std::vector<std::string> cols = {"dimensions", "duration", "camera", "date_taken", "artist", "album", "title", "bitrate", "codec", "pages"};
-            const auto                     map  = CFileInfoProvider::extractBatch({p}, cols);
+            const auto                     map  = CMetadataExtractor::extractBatch({p}, cols);
             QJsonArray                     arr;
             if (const auto it = map.find(p); it != map.end()) {
                 for (const auto& [k, v] : it->second) {

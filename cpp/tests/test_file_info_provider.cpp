@@ -1,4 +1,5 @@
 #include "../src/desktop/file_info_provider.hpp"
+#include "../src/desktop/metadata_extractor.hpp"
 
 #include "qjsondocument.h"
 #include "qjsonobject.h"
@@ -93,8 +94,8 @@ void CFileInfoProviderTest::recursivePermissionsKeepFileExecBits() {
 }
 
 void CFileInfoProviderTest::formatsPermissionsAndParsesExifFields() {
-    QCOMPARE(CFileInfoProvider::formatPermissionBits(0100755), std::string("rwxr-xr-x"));
-    QCOMPARE(CFileInfoProvider::formatPermissionBits(0100640), std::string("rw-r-----"));
+    QCOMPARE(CMetadataExtractor::formatPermissionBits(0100755), std::string("rwxr-xr-x"));
+    QCOMPARE(CMetadataExtractor::formatPermissionBits(0100640), std::string("rw-r-----"));
 
     const QJsonObject sample = QJsonDocument::fromJson(
                                    R"json({
@@ -112,7 +113,7 @@ void CFileInfoProviderTest::formatsPermissionsAndParsesExifFields() {
         "camera_make", "camera_model", "camera_id", "iso", "aperture", "dimensions",
     };
     std::unordered_map<std::string, std::string> out;
-    CFileInfoProvider::populateFromExifObject(sample, want, out);
+    CMetadataExtractor::populateFromExifObject(sample, want, out);
     QCOMPARE(out["camera_make"], std::string("Canon"));
     QCOMPARE(out["camera_model"], std::string("EOS R5"));
     QCOMPARE(out["camera_id"], std::string("042021001234"));

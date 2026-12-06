@@ -1,6 +1,7 @@
 #include "../src/core/undo_stack.hpp"
 #include "../src/core/util.hpp"
 #include "../src/desktop/file_info_provider.hpp"
+#include "../src/desktop/metadata_extractor.hpp"
 #include "../src/desktop/thumbnail_provider.hpp"
 #include "../src/network/network_service.hpp"
 
@@ -90,7 +91,7 @@ namespace loaf {
             QCOMPARE(info.value(QStringLiteral("exists")).toBool(), true);
             QCOMPARE(info.value(QStringLiteral("dimensions")).toString(), QStringLiteral("64 x 48"));
 
-            const auto batch = CFileInfoProvider::extractBatch({fsPath.string()}, {"dimensions", "created", "extension"});
+            const auto batch = CMetadataExtractor::extractBatch({fsPath.string()}, {"dimensions", "created", "extension"});
             QVERIFY(batch.contains(fsPath.string()));
             const auto& meta = batch.at(fsPath.string());
             QCOMPARE(meta.at("dimensions"), std::string("64 x 48"));
