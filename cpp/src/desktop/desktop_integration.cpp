@@ -1,9 +1,9 @@
 #include "desktop_integration.hpp"
 
 #include "../core/message.hpp"
-#include "../core/mount_uri_util.hpp"
 #include "../core/settings_store.hpp"
 #include "../core/util.hpp"
+#include "desktop_launcher.hpp"
 #include "icon_resolver.hpp"
 
 #include "qjsonarray.h"
@@ -11,25 +11,12 @@
 #include "qjsonobject.h"
 
 #include <algorithm>
-#include <array>
 #include <cctype>
-#include <format>
 #include <fstream>
 #include <sstream>
 
 namespace loaf {
     namespace {
-
-        std::string replaceAll(std::string text, std::string_view from, std::string_view to) {
-            if (from.empty())
-                return text;
-            std::size_t pos = 0;
-            while ((pos = text.find(from, pos)) != std::string::npos) {
-                text.replace(pos, from.size(), to);
-                pos += to.size();
-            }
-            return text;
-        }
 
         std::optional<std::string> readTextFile(const std::filesystem::path& path) {
             std::ifstream in(path);
@@ -54,44 +41,6 @@ namespace loaf {
                 start = end < text.size() ? end + 1 : end;
             }
             return lines;
-        }
-
-        std::pair<std::vector<std::string>, bool> tokenizeCore(std::string_view input) {
-            std::vector<std::string> tokens;
-            std::string              current;
-            std::optional<char>      quote;
-            bool                     escaped  = false;
-            bool                     hasToken = false;
-            bool                     valid    = true;
-
-            for (const char ch : input) {
-                if (escaped) {
-                    current.push_back(ch);
-                    escaped = false;
-                    continue;
-                }
-                if (ch == '\\' && quote != '\'') {
-                    escaped = true;
-                } else if ((ch == '"' || ch == '\'') && !quote) {
-                    quote    = ch;
-                    hasToken = true;
-                } else if (quote && ch == *quote) {
-                    quote.reset();
-                } else if (std::isspace(static_cast<unsigned char>(ch)) != 0 && !quote) {
-                    if (hasToken || !current.empty()) {
-                        tokens.push_back(std::move(current));
-                        current.clear();
-                        hasToken = false;
-                    }
-                } else {
-                    current.push_back(ch);
-                }
-            }
-            if (escaped || quote)
-                valid = false;
-            if (hasToken || !current.empty())
-                tokens.push_back(std::move(current));
-            return {std::move(tokens), valid};
         }
 
         struct STerminalSpec {
@@ -147,7 +96,7 @@ namespace loaf {
         }
 
         std::optional<SResolvedTerminal> parseTerminalCandidate(std::string_view cmdStr, const CDesktopIntegration::WhichFn& whichFn) {
-            const auto tokens = CDesktopIntegration::tokenizeStrict(cmdStr);
+            const auto tokens = CDesktopLauncher::tokenizeStrict(cmdStr);
             if (!tokens || tokens->empty())
                 return std::nullopt;
             const auto p = whichFn((*tokens)[0]);
@@ -284,62 +233,6 @@ namespace loaf {
         return {bin, std::move(fullArgs)};
     }
 
-    std::vector<std::string> CDesktopIntegration::expandExec(const SDesktopApp& app, const std::vector<std::filesystem::path>& files) {
-        std::string cleaned             = replaceAll(app.exec, "@@u", "");
-        cleaned                         = replaceAll(std::move(cleaned), "@@", "");
-        const auto               tokens = tokenize(cleaned);
-        std::vector<std::string> out;
-        const auto               toUri = [](const std::filesystem::path& p) { return "file://" + encodeFilePath(p); };
-
-        for (const std::string& tok : tokens) {
-            if (tok == "%f") {
-                if (!files.empty())
-                    out.push_back(files.front().string());
-            } else if (tok == "%F") {
-                for (const auto& f : files)
-                    out.push_back(f.string());
-            } else if (tok == "%u") {
-                if (!files.empty())
-                    out.push_back(toUri(files.front()));
-            } else if (tok == "%U") {
-                for (const auto& f : files)
-                    out.push_back(toUri(f));
-            } else if (tok == "%i") {
-                if (!app.icon.empty()) {
-                    out.emplace_back("--icon");
-                    out.push_back(app.icon);
-                }
-            } else if (tok == "%c") {
-                out.push_back(app.name);
-            } else if (tok == "%k") {
-                out.push_back(app.path.string());
-            } else if (tok == "%d" || tok == "%D" || tok == "%n" || tok == "%N" || tok == "%v" || tok == "%m") {
-                continue;
-            } else {
-                std::string t = tok;
-                if (t.find("%f") != std::string::npos)
-                    t = replaceAll(std::move(t), "%f", files.empty() ? std::string_view{} : std::string_view(files.front().string()));
-                if (t.find("%u") != std::string::npos)
-                    t = replaceAll(std::move(t), "%u", files.empty() ? std::string{} : toUri(files.front()));
-                t = replaceAll(std::move(t), "%%", "%");
-                if (!t.empty())
-                    out.push_back(std::move(t));
-            }
-        }
-        return out;
-    }
-
-    std::vector<std::string> CDesktopIntegration::tokenize(std::string_view input) {
-        return tokenizeCore(input).first;
-    }
-
-    std::optional<std::vector<std::string>> CDesktopIntegration::tokenizeStrict(std::string_view input) {
-        auto [tokens, valid] = tokenizeCore(input);
-        if (valid && !tokens.empty())
-            return std::move(tokens);
-        return std::nullopt;
-    }
-
     std::string CDesktopIntegration::availableTerminalOptionsJson(std::string_view themeName) {
         const auto installed = CDesktopAppRegistry::allApps();
         QJsonArray options;
@@ -348,7 +241,7 @@ namespace loaf {
                 continue;
             std::string iconName = "utilities-terminal";
             for (const auto& app : installed) {
-                const auto toks = tokenize(app.exec);
+                const auto toks = CDesktopLauncher::tokenize(app.exec);
                 if (!toks.empty() && std::filesystem::path(toks.front()).filename().string() == spec.bin && !app.icon.empty()) {
                     iconName = app.icon;
                     break;
@@ -442,7 +335,7 @@ namespace loaf {
     }
 
     TResult<void> CDesktopIntegration::launchApp(const SDesktopApp& app, const std::vector<std::filesystem::path>& files) {
-        auto argv = expandExec(app, files);
+        auto argv = CDesktopLauncher::expandExec(app, files);
         if (argv.empty())
             return std::unexpected(SError::invalidArgument(SMessage::key(EMessageKey::NotifyEmptyExec).toJsonString()));
         if (app.terminal) {
@@ -467,27 +360,6 @@ namespace loaf {
         if (!spawnDetached(QString::fromStdString(argv.front()), qArgs, cwd))
             return std::unexpected(SError::io("failed to launch app"));
         return {};
-    }
-
-    bool CDesktopIntegration::usesShellSyntax(std::string_view command) {
-        return command.find_first_of("|&;><`$(){}*?\n") != std::string_view::npos;
-    }
-
-    std::string CDesktopIntegration::commandScript(std::string_view command) {
-        static constexpr std::array<std::string_view, 4> kPlaceholders = {"%f", "%F", "%u", "%U"};
-        std::string                                      out(command);
-        bool                                             replaced = false;
-        for (const std::string_view ph : kPlaceholders) {
-            if (out.find(ph) != std::string::npos) {
-                out      = replaceAll(std::move(out), std::format("\"{}\"", ph), "\"$1\"");
-                out      = replaceAll(std::move(out), std::format("'{}'", ph), "\"$1\"");
-                out      = replaceAll(std::move(out), ph, "\"$1\"");
-                replaced = true;
-            }
-        }
-        if (!replaced && !usesShellSyntax(out))
-            out += " \"$1\"";
-        return out;
     }
 
 } // namespace loaf

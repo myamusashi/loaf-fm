@@ -40,20 +40,15 @@ namespace loaf {
       public:
         using WhichFn = std::function<std::optional<std::filesystem::path>(std::string_view)>;
 
-        [[nodiscard]] static std::vector<std::string>                expandExec(const SDesktopApp& app, const std::vector<std::filesystem::path>& files);
-        [[nodiscard]] static std::vector<std::string>                tokenize(std::string_view input);
-        [[nodiscard]] static std::optional<std::vector<std::string>> tokenizeStrict(std::string_view input);
-        [[nodiscard]] static std::string                             availableTerminalOptionsJson(std::string_view themeName);
-        [[nodiscard]] static std::optional<SResolvedTerminal>        resolveTerminalWith(std::optional<std::string_view> envTerm, std::string_view desktop, const WhichFn& whichFn,
-                                                                                         const std::filesystem::path& cfgDir);
-        [[nodiscard]] static std::optional<SResolvedTerminal>        resolveTerminalWithPreference(std::optional<std::string_view> preferredTerminal,
-                                                                                                   std::optional<std::string_view> envTerm, std::string_view desktop,
-                                                                                                   const WhichFn& whichFn, const std::filesystem::path& cfgDir);
+        [[nodiscard]] static std::string                      availableTerminalOptionsJson(std::string_view themeName);
+        [[nodiscard]] static std::optional<SResolvedTerminal> resolveTerminalWith(std::optional<std::string_view> envTerm, std::string_view desktop, const WhichFn& whichFn,
+                                                                                  const std::filesystem::path& cfgDir);
+        [[nodiscard]] static std::optional<SResolvedTerminal> resolveTerminalWithPreference(std::optional<std::string_view> preferredTerminal,
+                                                                                            std::optional<std::string_view> envTerm, std::string_view desktop,
+                                                                                            const WhichFn& whichFn, const std::filesystem::path& cfgDir);
         [[nodiscard]] static std::optional<std::pair<std::filesystem::path, std::vector<std::string>>> terminalCommand();
         [[nodiscard]] static TResult<void>                                                             openTerminalIn(const std::filesystem::path& dir);
         [[nodiscard]] static TResult<void> launchApp(const SDesktopApp& app, const std::vector<std::filesystem::path>& files);
-        [[nodiscard]] static bool          usesShellSyntax(std::string_view command);
-        [[nodiscard]] static std::string   commandScript(std::string_view command);
     };
 
 } // namespace loaf
