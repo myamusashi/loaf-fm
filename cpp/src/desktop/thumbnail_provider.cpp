@@ -5,14 +5,13 @@
 #include "external_thumbnailer_runner.hpp"
 #include "ffmpeg_thumbnail_renderer.hpp"
 #include "mupdf_thumbnail_renderer.hpp"
+#include "thumbnail_disk_cache.hpp"
 #include "thumbnail_memory_cache.hpp"
 #include "thumbnail_png_codec.hpp"
 
 #include "qbrush.h"
 #include "qcryptographichash.h"
 #include "qdatetime.h"
-#include "qdir.h"
-#include "qdiriterator.h"
 #include "qfile.h"
 #include "qfileinfo.h"
 #include "qimageiohandler.h"
@@ -22,69 +21,22 @@
 #include "qmutex.h"
 #include "qpainter.h"
 #include "qpointer.h"
-#include "qsavefile.h"
-#include "qset.h"
 
-#include <algorithm>
 #include <chrono>
-#include <cstring>
 #include <memory>
-#include <string>
+#include <optional>
 #include <string_view>
-#include <unordered_map>
 #include <vector>
 
 namespace loaf {
     namespace {
 
-        QString cacheRoot() {
-            QString base = qEnvironmentVariable("XDG_CACHE_HOME");
-            if (base.isEmpty())
-                base = QDir::homePath() + QStringLiteral("/.cache");
-            return base + QStringLiteral("/thumbnails");
-        }
-
-        struct SFlavor {
-            const char* directory = "normal";
-            int         size      = 128;
-        };
-
-        SFlavor flavorFor(int wanted) {
-            if (wanted <= 128)
-                return {"normal", 128};
-            if (wanted <= 256)
-                return {"large", 256};
-            if (wanted <= 512)
-                return {"x-large", 512};
-            return {"xx-large", 1024};
-        }
-
-        QMutex                                                                        gInflightMutex;
-        QSet<QString>                                                                 gInflight;
-        std::unordered_map<std::string, std::vector<std::move_only_function<void()>>> gInflightWaiters;
-
-        void                                                                          releaseInflightAndWake(const QString& cached) {
-            std::vector<std::move_only_function<void()>> waiters;
-            {
-                QMutexLocker lock(&gInflightMutex);
-                gInflight.remove(cached);
-                if (const auto it = gInflightWaiters.find(cached.toStdString()); it != gInflightWaiters.end()) {
-                    waiters = std::move(it->second);
-                    gInflightWaiters.erase(it);
-                }
-            }
-            for (auto& waiter : waiters)
-                runBulk(std::move(waiter));
-        }
-        std::atomic<std::uint64_t> gThumbnailStoreCount{0};
-        std::atomic<bool>          gThumbnailEvictRunning{false};
-        std::atomic<std::int64_t>  gActiveThumbJobs{0};
-        std::atomic<bool>          gNeedsHeapTrim{false};
-        std::atomic<std::int64_t>  gLastHeapTrimMs{0};
-        constexpr std::uint64_t    kEvictEveryNStores          = 256;
-        constexpr std::int64_t     kStreamingPngPixelThreshold = 4LL * 1024LL * 1024LL;
-        constexpr auto             kNativeRendererTimeout      = std::chrono::milliseconds(10000);
-        constexpr std::int64_t     kHeapTrimCooldownMs         = 2000;
+        std::atomic<std::int64_t> gActiveThumbJobs{0};
+        std::atomic<bool>         gNeedsHeapTrim{false};
+        std::atomic<std::int64_t> gLastHeapTrimMs{0};
+        constexpr std::int64_t    kStreamingPngPixelThreshold = 4LL * 1024LL * 1024LL;
+        constexpr auto            kNativeRendererTimeout      = std::chrono::milliseconds(10000);
+        constexpr std::int64_t    kHeapTrimCooldownMs         = 2000;
 
         struct SActiveThumbRequest {
             QByteArray                       directory;
@@ -115,6 +67,14 @@ namespace loaf {
             return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
         }
 
+        void ensureImageReaderAllocationLimit() {
+            static const bool kLimitSet = []() {
+                QImageReader::setAllocationLimit(64);
+                return true;
+            }();
+            (void)kLimitSet;
+        }
+
         const CFfmpegThumbnailRenderer& ffmpegRenderer() {
             static const CFfmpegThumbnailRenderer instance;
             return instance;
@@ -123,28 +83,6 @@ namespace loaf {
         const CMupdfThumbnailRenderer& mupdfRenderer() {
             static const CMupdfThumbnailRenderer instance;
             return instance;
-        }
-
-        QByteArray glibFileUri(const QByteArray& rawPath) {
-            static constexpr const char* kSafe = "-_.!~*'()/&=:@+$,";
-            QByteArray                   out("file://");
-            for (const char raw : rawPath) {
-                const auto c = static_cast<unsigned char>(raw);
-                if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || (c != 0 && std::strchr(kSafe, c) != nullptr)) {
-                    out.append(static_cast<char>(c));
-                } else {
-                    out.append('%');
-                    out.append(QByteArray::number(c, 16).toUpper().rightJustified(2, '0'));
-                }
-            }
-            return out;
-        }
-
-        void makePrivateDir(const QString& dir) {
-            if (QFileInfo(dir).isDir())
-                return;
-            makePrivateDir(QFileInfo(dir).absolutePath());
-            QDir().mkdir(dir, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
         }
 
         enum class EGenResult {
@@ -209,17 +147,24 @@ namespace loaf {
                 return mCancelled.load(std::memory_order_relaxed) || mShutdown.load(std::memory_order_relaxed) || workerStopRequested();
             }
 
-            QImage                                mImage;
-            QString                               mError;
-            bool                                  mDidUncachedDecode = false;
-            std::optional<SExternalThumbnailTask> mExternalTask;
-            QString                               mDeferredCacheKey;
+            [[nodiscard]] QImage takeImage() {
+                return std::move(mImage);
+            }
 
-            void                                  setEmptyFallback() {
-                // 1x1 transparent sentinel keeps QQuickImage silent while FileGridCard falls back to the icon.
-                mImage = QImage(1, 1, QImage::Format_ARGB32);
-                mImage.fill(Qt::transparent);
-                mError.clear();
+            [[nodiscard]] QString takeError() {
+                return std::move(mError);
+            }
+
+            [[nodiscard]] bool didUncachedDecode() const noexcept {
+                return mDidUncachedDecode;
+            }
+
+            [[nodiscard]] const QString& deferredCacheKey() const noexcept {
+                return mDeferredCacheKey;
+            }
+
+            [[nodiscard]] std::optional<SExternalThumbnailTask> takeExternalTask() {
+                return std::move(mExternalTask);
             }
 
             void produce() {
@@ -228,24 +173,24 @@ namespace loaf {
                     setEmptyFallback();
                     return;
                 }
-                const QString root = cacheRoot();
+                const QString root = CThumbnailDiskCache::cacheRoot();
                 if (info.absoluteFilePath().startsWith(root + QLatin1Char('/'))) {
                     mDidUncachedDecode = true;
                     loadPlain(info);
                     return;
                 }
 
-                const int        wanted     = qMax(mRequested.width(), mRequested.height()) > 0 ? qMax(mRequested.width(), mRequested.height()) : 128;
-                const int        targetWant = mCover ? (wanted <= 256 ? qMin(wanted * 2, 256) : wanted) : wanted;
-                const SFlavor    flavor     = flavorFor(targetWant);
-                const QByteArray uri        = glibFileUri(mRawPath);
-                const QString    md5        = QString::fromLatin1(QCryptographicHash::hash(uri, QCryptographicHash::Md5).toHex());
-                const qint64     mtimeSecs  = info.lastModified().toSecsSinceEpoch();
-                const QString    mtime      = QString::number(mtimeSecs);
-                const QString    cached     = root + QLatin1Char('/') + QLatin1StringView(flavor.directory) + QLatin1Char('/') + md5 + QStringLiteral(".png");
-                const QString    failMarker = root + QStringLiteral("/fail/loaf-1.0/") + md5 + QStringLiteral(".png");
+                const int              wanted     = qMax(mRequested.width(), mRequested.height()) > 0 ? qMax(mRequested.width(), mRequested.height()) : 128;
+                const int              targetWant = mCover ? (wanted <= 256 ? qMin(wanted * 2, 256) : wanted) : wanted;
+                const SThumbnailFlavor flavor     = CThumbnailDiskCache::flavorFor(targetWant);
+                const QByteArray       uri        = CThumbnailDiskCache::glibFileUri(mRawPath);
+                const QString          md5        = QString::fromLatin1(QCryptographicHash::hash(uri, QCryptographicHash::Md5).toHex());
+                const qint64           mtimeSecs  = info.lastModified().toSecsSinceEpoch();
+                const QString          mtime      = QString::number(mtimeSecs);
+                const QString          cached     = root + QLatin1Char('/') + QLatin1StringView(flavor.directory) + QLatin1Char('/') + md5 + QStringLiteral(".png");
+                const QString          failMarker = root + QStringLiteral("/fail/loaf-1.0/") + md5 + QStringLiteral(".png");
 
-                auto             cacheFinished = [&]() {
+                auto                   cacheFinished = [&]() {
                     if (stopped() || mImage.isNull() || mImage.width() <= 1 || mImage.height() <= 1)
                         return;
                     const qint64 cacheMtime = mMtimeHint > 0 ? mMtimeHint : mtimeSecs;
@@ -264,13 +209,9 @@ namespace loaf {
                 if (stopped())
                     return;
 
-                {
-                    QMutexLocker lock(&gInflightMutex);
-                    if (gInflight.contains(cached)) {
-                        mDeferredCacheKey = cached;
-                        return;
-                    }
-                    gInflight.insert(cached);
+                if (!CThumbnailDiskCache::tryAcquireInflight(cached)) {
+                    mDeferredCacheKey = cached;
+                    return;
                 }
 
                 mDidUncachedDecode = true;
@@ -285,7 +226,7 @@ namespace loaf {
                     mExternalTask->flavorSize = flavor.size;
                     return;
                 }
-                releaseInflightAndWake(cached);
+                CThumbnailDiskCache::releaseInflightAndWake(cached);
                 if (stopped())
                     return;
 
@@ -293,7 +234,7 @@ namespace loaf {
                     if (result == EGenResult::Failed) {
                         QImage marker(1, 1, QImage::Format_ARGB32);
                         marker.fill(Qt::transparent);
-                        store(marker, failMarker, uri, mtime);
+                        CThumbnailDiskCache::store(marker, failMarker, uri, mtime);
                     }
                     setEmptyFallback();
                     return;
@@ -302,7 +243,7 @@ namespace loaf {
                     img = img.scaled(flavor.size, flavor.size, Qt::KeepAspectRatio, Qt::SmoothTransformation);
                 if (stopped())
                     return;
-                store(img, cached, uri, mtime);
+                CThumbnailDiskCache::store(img, cached, uri, mtime);
                 finish(img);
                 cacheFinished();
             }
@@ -328,7 +269,7 @@ namespace loaf {
                     if (result == EGenResult::Failed) {
                         QImage marker(1, 1, QImage::Format_ARGB32);
                         marker.fill(Qt::transparent);
-                        store(marker, task.failMarker, task.uri, task.mtime);
+                        CThumbnailDiskCache::store(marker, task.failMarker, task.uri, task.mtime);
                     }
                     setEmptyFallback();
                     return;
@@ -337,7 +278,7 @@ namespace loaf {
                     img = img.scaled(task.flavorSize, task.flavorSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
                 if (stopped())
                     return;
-                store(img, task.cached, task.uri, task.mtime);
+                CThumbnailDiskCache::store(img, task.cached, task.uri, task.mtime);
                 finish(img);
                 if (!stopped() && !mImage.isNull() && mImage.width() > 1 && mImage.height() > 1) {
                     const qint64 cacheMtime = mMtimeHint > 0 ? mMtimeHint : task.mtimeSecs;
@@ -345,12 +286,16 @@ namespace loaf {
                 }
             }
 
+          private:
+            void setEmptyFallback() {
+                // 1x1 transparent sentinel keeps QQuickImage silent while FileGridCard falls back to the icon.
+                mImage = QImage(1, 1, QImage::Format_ARGB32);
+                mImage.fill(Qt::transparent);
+                mError.clear();
+            }
+
             EGenResult generate(const QFileInfo& info, int size, const QByteArray& uri, QImage& img) {
-                static const bool kLimitSet = []() {
-                    QImageReader::setAllocationLimit(64);
-                    return true;
-                }();
-                (void)kLimitSet;
+                ensureImageReaderAllocationLimit();
 
                 QImageReader reader(info.absoluteFilePath());
                 reader.setAutoTransform(true);
@@ -411,33 +356,8 @@ namespace loaf {
                 return EGenResult::ExternalTool;
             }
 
-            static void store(const QImage& src, const QString& file, const QByteArray& uri, const QString& mtime) {
-                QImage img = CThumbnailPngCodec::stripTextChunks(src);
-                img.setText(QStringLiteral("Thumb::URI"), QString::fromLatin1(uri));
-                img.setText(QStringLiteral("Thumb::MTime"), mtime);
-                img.setText(QStringLiteral("Software"), QStringLiteral("Loaf"));
-                makePrivateDir(QFileInfo(file).absolutePath());
-                QSaveFile out(file);
-                if (!out.open(QIODevice::WriteOnly))
-                    return;
-                out.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
-                if (img.save(&out, "PNG")) {
-                    out.commit();
-                    const std::uint64_t count = gThumbnailStoreCount.fetch_add(1, std::memory_order_relaxed) + 1;
-                    if (count % kEvictEveryNStores == 0 && !gThumbnailEvictRunning.exchange(true, std::memory_order_acq_rel)) {
-                        const QString root = cacheRoot();
-                        runBulk([root]() {
-                            CThumbnailProvider::evictCache(root);
-                            gThumbnailEvictRunning.store(false, std::memory_order_release);
-                        });
-                    }
-                } else {
-                    out.cancelWriting();
-                }
-            }
-
             void loadPlain(const QFileInfo& info) {
-                QImageReader::setAllocationLimit(64);
+                ensureImageReaderAllocationLimit();
                 QImageReader reader(info.absoluteFilePath());
                 const QSize  sz = reader.size();
                 if (sz.isValid() && (sz.width() > CThumbnailPngCodec::kMaxImageDimension || sz.height() > CThumbnailPngCodec::kMaxImageDimension))
@@ -476,14 +396,20 @@ namespace loaf {
                 return out;
             }
 
-            QByteArray               mRawPath;
-            qint64                   mMtimeHint = 0;
-            QString                  mPath;
-            QSize                    mRequested;
-            bool                     mCover        = false;
-            bool                     mRoundCorners = false;
-            const std::atomic<bool>& mCancelled;
-            const std::atomic<bool>& mShutdown;
+            QByteArray                            mRawPath;
+            qint64                                mMtimeHint = 0;
+            QString                               mPath;
+            QSize                                 mRequested;
+            bool                                  mCover        = false;
+            bool                                  mRoundCorners = false;
+            const std::atomic<bool>&              mCancelled;
+            const std::atomic<bool>&              mShutdown;
+
+            QImage                                mImage;
+            QString                               mError;
+            bool                                  mDidUncachedDecode = false;
+            std::optional<SExternalThumbnailTask> mExternalTask;
+            QString                               mDeferredCacheKey;
         };
 
         struct SParsedThumbId {
@@ -528,31 +454,24 @@ namespace loaf {
             CThumbnailWork work(rawPath, mtimeHint, requestedSize, cover, roundCorners, *cancelled, *shutdown);
             if (!cancelled->load(std::memory_order_relaxed) && !shutdown->load(std::memory_order_relaxed))
                 work.produce();
-            if (work.mDidUncachedDecode)
+            if (work.didUncachedDecode())
                 gNeedsHeapTrim.store(true, std::memory_order_relaxed);
 
-            if (!work.mDeferredCacheKey.isEmpty()) {
-                auto retry = [rawPath = std::move(rawPath), mtimeHint, requestedSize, cover, roundCorners, cancelled = std::move(cancelled), shutdown = std::move(shutdown),
-                              responseToken = std::move(responseToken), response = std::move(response)]() mutable {
+            if (!work.deferredCacheKey().isEmpty()) {
+                std::move_only_function<void()> retry = [rawPath = std::move(rawPath), mtimeHint, requestedSize, cover, roundCorners, cancelled = std::move(cancelled),
+                                                         shutdown = std::move(shutdown), responseToken = std::move(responseToken), response = std::move(response)]() mutable {
                     runThumbnailJob(std::move(rawPath), mtimeHint, requestedSize, cover, roundCorners, std::move(cancelled), std::move(shutdown), std::move(responseToken),
                                     std::move(response));
                 };
-                bool queuedAsWaiter = false;
-                {
-                    QMutexLocker lock(&gInflightMutex);
-                    if (gInflight.contains(work.mDeferredCacheKey)) {
-                        gInflightWaiters[work.mDeferredCacheKey.toStdString()].push_back(std::move(retry));
-                        queuedAsWaiter = true;
-                    }
-                }
+                const bool queuedAsWaiter = CThumbnailDiskCache::enqueueInflightWaiter(work.deferredCacheKey(), retry);
                 releaseJobSlot();
                 if (!queuedAsWaiter)
                     runBulk(std::move(retry));
                 return;
             }
 
-            if (work.mExternalTask.has_value()) {
-                SExternalThumbnailTask task = std::move(*work.mExternalTask);
+            if (auto externalTask = work.takeExternalTask(); externalTask.has_value()) {
+                SExternalThumbnailTask task = std::move(*externalTask);
                 SAsyncProcessSpec      spec = CExternalThumbnailerRunner::buildProcessSpec(task, cancelled, shutdown);
 
                 CAsyncProcess::start(std::move(spec),
@@ -564,16 +483,16 @@ namespace loaf {
                                                                    response = std::move(response), procResult = std::move(procResult), releaseJobSlot]() mutable {
                                              CThumbnailWork extWork(rawPath, mtimeHint, requestedSize, cover, roundCorners, *cancelled, *shutdown);
                                              extWork.completeExternal(task, procResult);
-                                             releaseInflightAndWake(task.cached);
+                                             CThumbnailDiskCache::releaseInflightAndWake(task.cached);
                                              CGuiDispatcher::post(responseToken,
-                                                                  [response = std::move(response), image = std::move(extWork.mImage), error = std::move(extWork.mError)]() mutable {
+                                                                  [response = std::move(response), image = extWork.takeImage(), error = extWork.takeError()]() mutable {
                                                                       if (response)
                                                                           response->handleDone(image, error);
                                                                   });
                                              releaseJobSlot();
                                          };
                                          if (shutdown->load(std::memory_order_relaxed)) {
-                                             releaseInflightAndWake(task.cached);
+                                             CThumbnailDiskCache::releaseInflightAndWake(task.cached);
                                              releaseJobSlot();
                                              return;
                                          }
@@ -582,7 +501,7 @@ namespace loaf {
                 return;
             }
 
-            CGuiDispatcher::post(responseToken, [response = std::move(response), image = std::move(work.mImage), error = std::move(work.mError)]() mutable {
+            CGuiDispatcher::post(responseToken, [response = std::move(response), image = work.takeImage(), error = work.takeError()]() mutable {
                 if (response)
                     response->handleDone(image, error);
             });
@@ -595,8 +514,7 @@ namespace loaf {
 
     CThumbnailProvider::~CThumbnailProvider() {
         mShutdown->store(true, std::memory_order_seq_cst);
-        QMutexLocker lock(&gInflightMutex);
-        gInflightWaiters.clear();
+        CThumbnailDiskCache::clearInflightWaiters();
     }
 
     QQuickImageResponse* CThumbnailProvider::requestImageResponse(const QString& id, const QSize& requestedSize) {
@@ -649,44 +567,7 @@ namespace loaf {
     }
 
     void CThumbnailProvider::evictCache(const QString& root, qint64 maxBytes, qint64 targetBytes) {
-        if (root.isEmpty() || maxBytes <= 0)
-            return;
-        const qint64 effectiveTarget = std::clamp<qint64>(targetBytes, 0, maxBytes);
-
-        struct SCachedEntry {
-            QString path;
-            qint64  mtime = 0;
-            qint64  size  = 0;
-        };
-
-        std::vector<SCachedEntry>    entries;
-        qint64                       totalBytes = 0;
-
-        static constexpr const char* kSubDirs[] = {"normal", "large", "x-large", "xx-large", "fail/loaf-1.0"};
-        for (const char* sub : kSubDirs) {
-            const QString dirPath = root + QLatin1Char('/') + QLatin1StringView(sub);
-            QDirIterator  it(dirPath, {QStringLiteral("*.png")}, QDir::Files);
-            while (it.hasNext()) {
-                it.next();
-                const QFileInfo fi = it.fileInfo();
-                const qint64    sz = fi.size();
-                if (sz <= 0)
-                    continue;
-                totalBytes += sz;
-                entries.push_back(SCachedEntry{fi.absoluteFilePath(), fi.lastModified().toMSecsSinceEpoch(), sz});
-            }
-        }
-
-        if (totalBytes <= maxBytes)
-            return;
-
-        std::ranges::sort(entries, [](const SCachedEntry& a, const SCachedEntry& b) { return a.mtime < b.mtime; });
-        for (const SCachedEntry& entry : entries) {
-            if (totalBytes <= effectiveTarget)
-                break;
-            if (QFile::remove(entry.path))
-                totalBytes -= entry.size;
-        }
+        CThumbnailDiskCache::evictCache(root, maxBytes, targetBytes);
     }
 
 } // namespace loaf

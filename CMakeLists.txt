@@ -244,6 +244,8 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/desktop/mupdf_thumbnail_renderer.cpp
     cpp/src/desktop/thumbnail_memory_cache.hpp
     cpp/src/desktop/thumbnail_memory_cache.cpp
+    cpp/src/desktop/thumbnail_disk_cache.hpp
+    cpp/src/desktop/thumbnail_disk_cache.cpp
     cpp/src/desktop/thumbnail_png_codec.hpp
     cpp/src/desktop/thumbnail_png_codec.cpp
     cpp/src/desktop/thumbnail_provider.hpp

@@ -2,6 +2,7 @@
 #include "../src/desktop/external_thumbnailer_runner.hpp"
 #include "../src/desktop/ffmpeg_thumbnail_renderer.hpp"
 #include "../src/desktop/mupdf_thumbnail_renderer.hpp"
+#include "../src/desktop/thumbnail_disk_cache.hpp"
 #include "../src/desktop/thumbnail_memory_cache.hpp"
 #include "../src/desktop/thumbnail_png_codec.hpp"
 #include "../src/desktop/thumbnail_provider.hpp"
@@ -49,6 +50,7 @@ namespace loaf {
         void memoryCacheEvictsLeastRecentlyUsedWithinByteCap();
         void pngCodecStreamsScalesCachesAndStripsMetadata();
         void externalThumbnailerExpandsExecTokens();
+        void diskCacheFlavorsUrisAndInflightDeduplication();
     };
 
     void CThumbnailRenderersTest::mupdfRendersValidPdfAndRespectsCancellation() {
@@ -322,6 +324,32 @@ namespace loaf {
             QStringLiteral("file:///tmp/my%20file.txt"), QStringLiteral("/tmp/out.png"),
         };
         QCOMPARE(args, expected);
+    }
+
+    void CThumbnailRenderersTest::diskCacheFlavorsUrisAndInflightDeduplication() {
+        QCOMPARE(QString::fromLatin1(CThumbnailDiskCache::flavorFor(64).directory), QStringLiteral("normal"));
+        QCOMPARE(CThumbnailDiskCache::flavorFor(64).size, 128);
+        QCOMPARE(QString::fromLatin1(CThumbnailDiskCache::flavorFor(200).directory), QStringLiteral("large"));
+        QCOMPARE(CThumbnailDiskCache::flavorFor(200).size, 256);
+        QCOMPARE(QString::fromLatin1(CThumbnailDiskCache::flavorFor(400).directory), QStringLiteral("x-large"));
+        QCOMPARE(CThumbnailDiskCache::flavorFor(400).size, 512);
+        QCOMPARE(QString::fromLatin1(CThumbnailDiskCache::flavorFor(800).directory), QStringLiteral("xx-large"));
+        QCOMPARE(CThumbnailDiskCache::flavorFor(800).size, 1024);
+
+        QCOMPARE(CThumbnailDiskCache::glibFileUri(QByteArrayLiteral("/tmp/a b#1.png")), QByteArrayLiteral("file:///tmp/a%20b%231.png"));
+
+        const QString key = QStringLiteral("/tmp/test-inflight-key.png");
+        QVERIFY(CThumbnailDiskCache::tryAcquireInflight(key));
+        QVERIFY(!CThumbnailDiskCache::tryAcquireInflight(key));
+
+        std::atomic<bool>               woke{false};
+        std::move_only_function<void()> waiter = [&woke]() { woke.store(true, std::memory_order_release); };
+        QVERIFY(CThumbnailDiskCache::enqueueInflightWaiter(key, waiter));
+        CThumbnailDiskCache::releaseInflightAndWake(key);
+
+        QTRY_VERIFY_WITH_TIMEOUT(woke.load(std::memory_order_acquire), 3000);
+        QVERIFY(CThumbnailDiskCache::tryAcquireInflight(key));
+        CThumbnailDiskCache::releaseInflightAndWake(key);
     }
 
 } // namespace loaf
