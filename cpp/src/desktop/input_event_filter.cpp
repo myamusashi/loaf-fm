@@ -7,7 +7,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <functional>
 
 namespace loaf {
     namespace {
@@ -15,7 +14,7 @@ namespace loaf {
         QQuickItem* findFlickableAt(QQuickWindow* window, const QPointF& scenePos) {
             if (window == nullptr || window->contentItem() == nullptr)
                 return nullptr;
-            std::function<QQuickItem*(QQuickItem*, const QPointF&)> walk = [&](QQuickItem* item, const QPointF& localPos) -> QQuickItem* {
+            const auto walk = [](this auto&& self, QQuickItem* item, const QPointF& localPos) -> QQuickItem* {
                 if (item == nullptr || !item->isVisible() || !item->isEnabled())
                     return nullptr;
                 const QList<QQuickItem*> children = item->childItems();
@@ -25,7 +24,7 @@ namespace loaf {
                         continue;
                     const QPointF mapped = item->mapToItem(child, localPos);
                     if (child->contains(mapped)) {
-                        if (QQuickItem* deeper = walk(child, mapped))
+                        if (QQuickItem* deeper = self(child, mapped))
                             return deeper;
                     }
                 }

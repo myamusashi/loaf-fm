@@ -1,8 +1,11 @@
 #include "list_diff.hpp"
 
+#include "../core/util.hpp"
+
 #include <string_view>
 #include <unordered_set>
 #include <utility>
+#include <variant>
 
 namespace loaf {
 
@@ -79,16 +82,21 @@ namespace loaf {
         template <typename T>
         void applyImpl(std::vector<T>& list, std::span<const TListChange<T>> changes) {
             for (const auto& change : changes) {
-                if (const auto* rem = std::get_if<SChangeRemove<T>>(&change)) {
-                    contract_assert(rem->at + rem->count <= list.size());
-                    list.erase(list.begin() + static_cast<std::ptrdiff_t>(rem->at), list.begin() + static_cast<std::ptrdiff_t>(rem->at + rem->count));
-                } else if (const auto* ins = std::get_if<SChangeInsert<T>>(&change)) {
-                    contract_assert(ins->at <= list.size());
-                    list.insert(list.begin() + static_cast<std::ptrdiff_t>(ins->at), ins->items.begin(), ins->items.end());
-                } else if (const auto* upd = std::get_if<SChangeUpdate<T>>(&change)) {
-                    contract_assert(upd->at < list.size());
-                    list[upd->at] = upd->item;
-                }
+                std::visit(SOverloaded{
+                               [&](const SChangeRemove<T>& rem) {
+                                   contract_assert(rem.at + rem.count <= list.size());
+                                   list.erase(list.begin() + static_cast<std::ptrdiff_t>(rem.at), list.begin() + static_cast<std::ptrdiff_t>(rem.at + rem.count));
+                               },
+                               [&](const SChangeInsert<T>& ins) {
+                                   contract_assert(ins.at <= list.size());
+                                   list.insert(list.begin() + static_cast<std::ptrdiff_t>(ins.at), ins.items.begin(), ins.items.end());
+                               },
+                               [&](const SChangeUpdate<T>& upd) {
+                                   contract_assert(upd.at < list.size());
+                                   list[upd.at] = upd.item;
+                               },
+                           },
+                           change);
             }
         }
 

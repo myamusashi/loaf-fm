@@ -1293,32 +1293,41 @@ namespace loaf {
             }
         };
 
+        auto& visibleRows = mVisibleRows;
         for (const auto& change : changes) {
-            if (const auto* rem = std::get_if<SChangeRemove<EntryPtr>>(&change)) {
-                flushUpdates();
-                const int first = static_cast<int>(rem->at);
-                const int last  = static_cast<int>(rem->at + rem->count - 1);
-                beginRemoveRows(QModelIndex(), first, last);
-                mVisibleRows.erase(mVisibleRows.begin() + static_cast<std::ptrdiff_t>(rem->at), mVisibleRows.begin() + static_cast<std::ptrdiff_t>(rem->at + rem->count));
-                endRemoveRows();
-            } else if (const auto* ins = std::get_if<SChangeInsert<EntryPtr>>(&change)) {
-                flushUpdates();
-                const int first = static_cast<int>(ins->at);
-                const int last  = static_cast<int>(ins->at + ins->items.size() - 1);
-                beginInsertRows(QModelIndex(), first, last);
-                mVisibleRows.insert(mVisibleRows.begin() + static_cast<std::ptrdiff_t>(ins->at), ins->items.begin(), ins->items.end());
-                endInsertRows();
-            } else if (const auto* upd = std::get_if<SChangeUpdate<EntryPtr>>(&change)) {
-                mVisibleRows[upd->at] = upd->item;
-                const int row         = static_cast<int>(upd->at);
-                if (pendingUpdateFirst >= 0 && row == pendingUpdateLast + 1) {
-                    pendingUpdateLast = row;
-                } else {
-                    flushUpdates();
-                    pendingUpdateFirst = row;
-                    pendingUpdateLast  = row;
-                }
-            }
+            std::visit(SOverloaded{
+                           [&](const SChangeRemove<EntryPtr>& rem) {
+                               contract_assert(rem.at + rem.count <= visibleRows.size());
+                               flushUpdates();
+                               const int first = static_cast<int>(rem.at);
+                               const int last  = static_cast<int>(rem.at + rem.count - 1);
+                               beginRemoveRows(QModelIndex(), first, last);
+                               visibleRows.erase(visibleRows.begin() + static_cast<std::ptrdiff_t>(rem.at), visibleRows.begin() + static_cast<std::ptrdiff_t>(rem.at + rem.count));
+                               endRemoveRows();
+                           },
+                           [&](const SChangeInsert<EntryPtr>& ins) {
+                               contract_assert(ins.at <= visibleRows.size());
+                               flushUpdates();
+                               const int first = static_cast<int>(ins.at);
+                               const int last  = static_cast<int>(ins.at + ins.items.size() - 1);
+                               beginInsertRows(QModelIndex(), first, last);
+                               visibleRows.insert(visibleRows.begin() + static_cast<std::ptrdiff_t>(ins.at), ins.items.begin(), ins.items.end());
+                               endInsertRows();
+                           },
+                           [&](const SChangeUpdate<EntryPtr>& upd) {
+                               contract_assert(upd.at < visibleRows.size());
+                               visibleRows[upd.at] = upd.item;
+                               const int row       = static_cast<int>(upd.at);
+                               if (pendingUpdateFirst >= 0 && row == pendingUpdateLast + 1) {
+                                   pendingUpdateLast = row;
+                               } else {
+                                   flushUpdates();
+                                   pendingUpdateFirst = row;
+                                   pendingUpdateLast  = row;
+                               }
+                           },
+                       },
+                       change);
         }
         flushUpdates();
         if (mVisibleRows.size() != oldCount)

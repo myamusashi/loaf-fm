@@ -115,6 +115,7 @@ namespace loaf {
         bool isNearBlack(const QImage& image) {
             if (image.isNull() || image.width() <= 0 || image.height() <= 0)
                 return true;
+            contract_assert(image.format() == QImage::Format_RGBA8888);
             const int    stepX     = std::max(1, image.width() / 16);
             const int    stepY     = std::max(1, image.height() / 16);
             double       lumaSum   = 0.0;
@@ -140,6 +141,7 @@ namespace loaf {
         }
 
         QImage frameToScaledImage(const AVFrame* frame, const AVStream* stream, int targetSize, CSwsContextPtr& cachedSws) {
+            contract_assert(stream != nullptr && targetSize > 0);
             if (frame == nullptr || frame->width <= 0 || frame->height <= 0)
                 return {};
             AVRational sampleAspect = frame->sample_aspect_ratio;

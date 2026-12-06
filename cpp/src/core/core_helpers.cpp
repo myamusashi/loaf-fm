@@ -243,6 +243,7 @@ namespace loaf {
     }
 
     SAdminCommandSpec buildAdminCommand(const std::filesystem::path& pkexec, const std::filesystem::path& exe, const std::filesystem::path& dir, std::string_view snapshotJson) {
+        contract_assert(!pkexec.empty() && !exe.empty());
         SAdminCommandSpec spec;
         spec.program = pkexec;
         spec.args.emplace_back("env");

@@ -2,8 +2,10 @@
 
 #include "../fs/file_operation_runner.hpp"
 #include "core_helpers.hpp"
+#include "util.hpp"
 
 #include <algorithm>
+#include <variant>
 
 namespace loaf {
 
@@ -62,95 +64,87 @@ namespace loaf {
         outcome.label = entry.label;
         CSilentMonitor silent;
 
-        if (const auto* ren = std::get_if<SUndoRename>(&entry.action)) {
-            std::vector<std::pair<std::filesystem::path, std::filesystem::path>> reversed;
-            reversed.reserve(ren->pairs.size());
-            for (const auto& [from, to] : ren->pairs)
-                reversed.emplace_back(to, from);
-            if (auto r = batchRenamePairs(reversed); !r.has_value()) {
-                outcome.remaining = std::move(entry);
-                outcome.error     = r.error();
-                return outcome;
-            }
-            outcome.completed = std::move(entry);
-            return outcome;
-        }
-
-        if (const auto* crt = std::get_if<SUndoCreate>(&entry.action)) {
-            std::vector<STrashedItem> trashed;
-            for (std::size_t i = 0; i < crt->paths.size(); ++i) {
-                auto t = CTrashService::trash(crt->paths[i]);
-                if (!t.has_value()) {
-                    if (!trashed.empty())
-                        outcome.completed = SUndoEntry{entry.label, SUndoTrash{std::move(trashed)}};
-                    std::vector<std::filesystem::path> rest(crt->paths.begin() + static_cast<std::ptrdiff_t>(i), crt->paths.end());
-                    outcome.remaining = SUndoEntry{entry.label, SUndoCreate{std::move(rest)}};
-                    outcome.error     = t.error();
-                    return outcome;
-                }
-                trashed.push_back(std::move(*t));
-            }
-            outcome.completed = SUndoEntry{entry.label, SUndoTrash{std::move(trashed)}};
-            return outcome;
-        }
-
-        if (const auto* mv = std::get_if<SUndoMove>(&entry.action)) {
-            std::vector<std::pair<std::filesystem::path, std::filesystem::path>> donePairs;
-            for (std::size_t idx = mv->pairs.size(); idx > 0; --idx) {
-                const auto& [from, to] = mv->pairs[idx - 1];
-                if (auto r = CFileOperationRunner::movePath(to, from, silent); !r.has_value()) {
-                    if (!donePairs.empty()) {
-                        std::ranges::reverse(donePairs);
-                        outcome.completed = SUndoEntry{entry.label, SUndoMove{std::move(donePairs)}};
-                    }
-                    std::vector<std::pair<std::filesystem::path, std::filesystem::path>> rest(mv->pairs.begin(), mv->pairs.begin() + static_cast<std::ptrdiff_t>(idx));
-                    outcome.remaining = SUndoEntry{entry.label, SUndoMove{std::move(rest)}};
-                    outcome.error     = r.error();
-                    return outcome;
-                }
-                donePairs.emplace_back(from, to);
-            }
-            outcome.completed = std::move(entry);
-            return outcome;
-        }
-
-        if (const auto* cp = std::get_if<SUndoCopy>(&entry.action)) {
-            std::vector<STrashedItem> trashed;
-            for (std::size_t i = 0; i < cp->pairs.size(); ++i) {
-                auto t = CTrashService::trash(cp->pairs[i].second);
-                if (!t.has_value()) {
-                    if (!trashed.empty())
-                        outcome.completed = SUndoEntry{entry.label, SUndoTrash{std::move(trashed)}};
-                    std::vector<std::pair<std::filesystem::path, std::filesystem::path>> rest(cp->pairs.begin() + static_cast<std::ptrdiff_t>(i), cp->pairs.end());
-                    outcome.remaining = SUndoEntry{entry.label, SUndoCopy{std::move(rest)}};
-                    outcome.error     = t.error();
-                    return outcome;
-                }
-                trashed.push_back(std::move(*t));
-            }
-            outcome.completed = SUndoEntry{entry.label, SUndoTrash{std::move(trashed)}};
-            return outcome;
-        }
-
-        if (const auto* tr = std::get_if<SUndoTrash>(&entry.action)) {
-            std::vector<std::filesystem::path> restored;
-            for (std::size_t i = 0; i < tr->items.size(); ++i) {
-                auto r = CTrashService::restore(tr->items[i]);
-                if (!r.has_value()) {
-                    if (!restored.empty())
-                        outcome.completed = SUndoEntry{entry.label, SUndoCreate{std::move(restored)}};
-                    std::vector<STrashedItem> rest(tr->items.begin() + static_cast<std::ptrdiff_t>(i), tr->items.end());
-                    outcome.remaining = SUndoEntry{entry.label, SUndoTrash{std::move(rest)}};
-                    outcome.error     = r.error();
-                    return outcome;
-                }
-                restored.push_back(std::move(*r));
-            }
-            outcome.completed = SUndoEntry{entry.label, SUndoCreate{std::move(restored)}};
-            return outcome;
-        }
-
-        outcome.completed = std::move(entry);
+        std::visit(SOverloaded{
+                       [&](const SUndoRename& ren) {
+                           std::vector<std::pair<std::filesystem::path, std::filesystem::path>> reversed;
+                           reversed.reserve(ren.pairs.size());
+                           for (const auto& [from, to] : ren.pairs)
+                               reversed.emplace_back(to, from);
+                           if (auto r = batchRenamePairs(reversed); !r.has_value()) {
+                               outcome.remaining = std::move(entry);
+                               outcome.error     = r.error();
+                               return;
+                           }
+                           outcome.completed = std::move(entry);
+                       },
+                       [&](const SUndoCreate& crt) {
+                           std::vector<STrashedItem> trashed;
+                           for (std::size_t i = 0; i < crt.paths.size(); ++i) {
+                               auto t = CTrashService::trash(crt.paths[i]);
+                               if (!t.has_value()) {
+                                   if (!trashed.empty())
+                                       outcome.completed = SUndoEntry{entry.label, SUndoTrash{std::move(trashed)}};
+                                   std::vector<std::filesystem::path> rest(crt.paths.begin() + static_cast<std::ptrdiff_t>(i), crt.paths.end());
+                                   outcome.remaining = SUndoEntry{entry.label, SUndoCreate{std::move(rest)}};
+                                   outcome.error     = t.error();
+                                   return;
+                               }
+                               trashed.push_back(std::move(*t));
+                           }
+                           outcome.completed = SUndoEntry{entry.label, SUndoTrash{std::move(trashed)}};
+                       },
+                       [&](const SUndoMove& mv) {
+                           std::vector<std::pair<std::filesystem::path, std::filesystem::path>> donePairs;
+                           for (std::size_t idx = mv.pairs.size(); idx > 0; --idx) {
+                               const auto& [from, to] = mv.pairs[idx - 1];
+                               if (auto r = CFileOperationRunner::movePath(to, from, silent); !r.has_value()) {
+                                   if (!donePairs.empty()) {
+                                       std::ranges::reverse(donePairs);
+                                       outcome.completed = SUndoEntry{entry.label, SUndoMove{std::move(donePairs)}};
+                                   }
+                                   std::vector<std::pair<std::filesystem::path, std::filesystem::path>> rest(mv.pairs.begin(), mv.pairs.begin() + static_cast<std::ptrdiff_t>(idx));
+                                   outcome.remaining = SUndoEntry{entry.label, SUndoMove{std::move(rest)}};
+                                   outcome.error     = r.error();
+                                   return;
+                               }
+                               donePairs.emplace_back(from, to);
+                           }
+                           outcome.completed = std::move(entry);
+                       },
+                       [&](const SUndoCopy& cp) {
+                           std::vector<STrashedItem> trashed;
+                           for (std::size_t i = 0; i < cp.pairs.size(); ++i) {
+                               auto t = CTrashService::trash(cp.pairs[i].second);
+                               if (!t.has_value()) {
+                                   if (!trashed.empty())
+                                       outcome.completed = SUndoEntry{entry.label, SUndoTrash{std::move(trashed)}};
+                                   std::vector<std::pair<std::filesystem::path, std::filesystem::path>> rest(cp.pairs.begin() + static_cast<std::ptrdiff_t>(i), cp.pairs.end());
+                                   outcome.remaining = SUndoEntry{entry.label, SUndoCopy{std::move(rest)}};
+                                   outcome.error     = t.error();
+                                   return;
+                               }
+                               trashed.push_back(std::move(*t));
+                           }
+                           outcome.completed = SUndoEntry{entry.label, SUndoTrash{std::move(trashed)}};
+                       },
+                       [&](const SUndoTrash& tr) {
+                           std::vector<std::filesystem::path> restored;
+                           for (std::size_t i = 0; i < tr.items.size(); ++i) {
+                               auto r = CTrashService::restore(tr.items[i]);
+                               if (!r.has_value()) {
+                                   if (!restored.empty())
+                                       outcome.completed = SUndoEntry{entry.label, SUndoCreate{std::move(restored)}};
+                                   std::vector<STrashedItem> rest(tr.items.begin() + static_cast<std::ptrdiff_t>(i), tr.items.end());
+                                   outcome.remaining = SUndoEntry{entry.label, SUndoTrash{std::move(rest)}};
+                                   outcome.error     = r.error();
+                                   return;
+                               }
+                               restored.push_back(std::move(*r));
+                           }
+                           outcome.completed = SUndoEntry{entry.label, SUndoCreate{std::move(restored)}};
+                       },
+                   },
+                   entry.action);
         return outcome;
     }
 
@@ -159,89 +153,81 @@ namespace loaf {
         outcome.label = entry.label;
         CSilentMonitor silent;
 
-        if (const auto* ren = std::get_if<SUndoRename>(&entry.action)) {
-            if (auto r = batchRenamePairs(ren->pairs); !r.has_value()) {
-                outcome.remaining = std::move(entry);
-                outcome.error     = r.error();
-                return outcome;
-            }
-            outcome.completed = std::move(entry);
-            return outcome;
-        }
-
-        if (const auto* crt = std::get_if<SUndoCreate>(&entry.action)) {
-            std::vector<STrashedItem> trashed;
-            for (std::size_t i = 0; i < crt->paths.size(); ++i) {
-                auto t = CTrashService::trash(crt->paths[i]);
-                if (!t.has_value()) {
-                    if (!trashed.empty())
-                        outcome.completed = SUndoEntry{entry.label, SUndoTrash{std::move(trashed)}};
-                    std::vector<std::filesystem::path> rest(crt->paths.begin() + static_cast<std::ptrdiff_t>(i), crt->paths.end());
-                    outcome.remaining = SUndoEntry{entry.label, SUndoCreate{std::move(rest)}};
-                    outcome.error     = t.error();
-                    return outcome;
-                }
-                trashed.push_back(std::move(*t));
-            }
-            outcome.completed = SUndoEntry{entry.label, SUndoTrash{std::move(trashed)}};
-            return outcome;
-        }
-
-        if (const auto* mv = std::get_if<SUndoMove>(&entry.action)) {
-            std::vector<std::pair<std::filesystem::path, std::filesystem::path>> donePairs;
-            for (std::size_t i = 0; i < mv->pairs.size(); ++i) {
-                const auto& [from, to] = mv->pairs[i];
-                if (auto r = CFileOperationRunner::movePath(from, to, silent); !r.has_value()) {
-                    if (!donePairs.empty())
-                        outcome.completed = SUndoEntry{entry.label, SUndoMove{std::move(donePairs)}};
-                    std::vector<std::pair<std::filesystem::path, std::filesystem::path>> rest(mv->pairs.begin() + static_cast<std::ptrdiff_t>(i), mv->pairs.end());
-                    outcome.remaining = SUndoEntry{entry.label, SUndoMove{std::move(rest)}};
-                    outcome.error     = r.error();
-                    return outcome;
-                }
-                donePairs.emplace_back(from, to);
-            }
-            outcome.completed = std::move(entry);
-            return outcome;
-        }
-
-        if (const auto* cp = std::get_if<SUndoCopy>(&entry.action)) {
-            std::vector<std::pair<std::filesystem::path, std::filesystem::path>> donePairs;
-            for (std::size_t i = 0; i < cp->pairs.size(); ++i) {
-                const auto& [src, dst] = cp->pairs[i];
-                if (auto r = CFileOperationRunner::copyTree(src, dst, silent); !r.has_value()) {
-                    if (!donePairs.empty())
-                        outcome.completed = SUndoEntry{entry.label, SUndoCopy{std::move(donePairs)}};
-                    std::vector<std::pair<std::filesystem::path, std::filesystem::path>> rest(cp->pairs.begin() + static_cast<std::ptrdiff_t>(i), cp->pairs.end());
-                    outcome.remaining = SUndoEntry{entry.label, SUndoCopy{std::move(rest)}};
-                    outcome.error     = r.error();
-                    return outcome;
-                }
-                donePairs.emplace_back(src, dst);
-            }
-            outcome.completed = std::move(entry);
-            return outcome;
-        }
-
-        if (const auto* tr = std::get_if<SUndoTrash>(&entry.action)) {
-            std::vector<std::filesystem::path> restored;
-            for (std::size_t i = 0; i < tr->items.size(); ++i) {
-                auto r = CTrashService::restore(tr->items[i]);
-                if (!r.has_value()) {
-                    if (!restored.empty())
-                        outcome.completed = SUndoEntry{entry.label, SUndoCreate{std::move(restored)}};
-                    std::vector<STrashedItem> rest(tr->items.begin() + static_cast<std::ptrdiff_t>(i), tr->items.end());
-                    outcome.remaining = SUndoEntry{entry.label, SUndoTrash{std::move(rest)}};
-                    outcome.error     = r.error();
-                    return outcome;
-                }
-                restored.push_back(std::move(*r));
-            }
-            outcome.completed = SUndoEntry{entry.label, SUndoCreate{std::move(restored)}};
-            return outcome;
-        }
-
-        outcome.completed = std::move(entry);
+        std::visit(SOverloaded{
+                       [&](const SUndoRename& ren) {
+                           if (auto r = batchRenamePairs(ren.pairs); !r.has_value()) {
+                               outcome.remaining = std::move(entry);
+                               outcome.error     = r.error();
+                               return;
+                           }
+                           outcome.completed = std::move(entry);
+                       },
+                       [&](const SUndoCreate& crt) {
+                           std::vector<STrashedItem> trashed;
+                           for (std::size_t i = 0; i < crt.paths.size(); ++i) {
+                               auto t = CTrashService::trash(crt.paths[i]);
+                               if (!t.has_value()) {
+                                   if (!trashed.empty())
+                                       outcome.completed = SUndoEntry{entry.label, SUndoTrash{std::move(trashed)}};
+                                   std::vector<std::filesystem::path> rest(crt.paths.begin() + static_cast<std::ptrdiff_t>(i), crt.paths.end());
+                                   outcome.remaining = SUndoEntry{entry.label, SUndoCreate{std::move(rest)}};
+                                   outcome.error     = t.error();
+                                   return;
+                               }
+                               trashed.push_back(std::move(*t));
+                           }
+                           outcome.completed = SUndoEntry{entry.label, SUndoTrash{std::move(trashed)}};
+                       },
+                       [&](const SUndoMove& mv) {
+                           std::vector<std::pair<std::filesystem::path, std::filesystem::path>> donePairs;
+                           for (std::size_t i = 0; i < mv.pairs.size(); ++i) {
+                               const auto& [from, to] = mv.pairs[i];
+                               if (auto r = CFileOperationRunner::movePath(from, to, silent); !r.has_value()) {
+                                   if (!donePairs.empty())
+                                       outcome.completed = SUndoEntry{entry.label, SUndoMove{std::move(donePairs)}};
+                                   std::vector<std::pair<std::filesystem::path, std::filesystem::path>> rest(mv.pairs.begin() + static_cast<std::ptrdiff_t>(i), mv.pairs.end());
+                                   outcome.remaining = SUndoEntry{entry.label, SUndoMove{std::move(rest)}};
+                                   outcome.error     = r.error();
+                                   return;
+                               }
+                               donePairs.emplace_back(from, to);
+                           }
+                           outcome.completed = std::move(entry);
+                       },
+                       [&](const SUndoCopy& cp) {
+                           std::vector<std::pair<std::filesystem::path, std::filesystem::path>> donePairs;
+                           for (std::size_t i = 0; i < cp.pairs.size(); ++i) {
+                               const auto& [src, dst] = cp.pairs[i];
+                               if (auto r = CFileOperationRunner::copyTree(src, dst, silent); !r.has_value()) {
+                                   if (!donePairs.empty())
+                                       outcome.completed = SUndoEntry{entry.label, SUndoCopy{std::move(donePairs)}};
+                                   std::vector<std::pair<std::filesystem::path, std::filesystem::path>> rest(cp.pairs.begin() + static_cast<std::ptrdiff_t>(i), cp.pairs.end());
+                                   outcome.remaining = SUndoEntry{entry.label, SUndoCopy{std::move(rest)}};
+                                   outcome.error     = r.error();
+                                   return;
+                               }
+                               donePairs.emplace_back(src, dst);
+                           }
+                           outcome.completed = std::move(entry);
+                       },
+                       [&](const SUndoTrash& tr) {
+                           std::vector<std::filesystem::path> restored;
+                           for (std::size_t i = 0; i < tr.items.size(); ++i) {
+                               auto r = CTrashService::restore(tr.items[i]);
+                               if (!r.has_value()) {
+                                   if (!restored.empty())
+                                       outcome.completed = SUndoEntry{entry.label, SUndoCreate{std::move(restored)}};
+                                   std::vector<STrashedItem> rest(tr.items.begin() + static_cast<std::ptrdiff_t>(i), tr.items.end());
+                                   outcome.remaining = SUndoEntry{entry.label, SUndoTrash{std::move(rest)}};
+                                   outcome.error     = r.error();
+                                   return;
+                               }
+                               restored.push_back(std::move(*r));
+                           }
+                           outcome.completed = SUndoEntry{entry.label, SUndoCreate{std::move(restored)}};
+                       },
+                   },
+                   entry.action);
         return outcome;
     }
 

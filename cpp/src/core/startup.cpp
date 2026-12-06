@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <format>
+#include <inplace_vector>
 #include <limits>
 #include <print>
 #include <sys/socket.h>
@@ -37,10 +38,10 @@ namespace loaf {
             return true;
         }
 
-        std::vector<std::string_view> qpaTokens(std::string_view qpa) {
-            std::vector<std::string_view> tokens;
-            std::size_t                   start = 0;
-            while (start <= qpa.size()) {
+        std::inplace_vector<std::string_view, 8> qpaTokens(std::string_view qpa) {
+            std::inplace_vector<std::string_view, 8> tokens;
+            std::size_t                              start = 0;
+            while (start <= qpa.size() && tokens.size() < tokens.capacity()) {
                 const std::size_t      sep   = qpa.find_first_of(";,", start);
                 const std::string_view token = trimSv(sep == std::string_view::npos ? qpa.substr(start) : qpa.substr(start, sep - start));
                 if (!token.empty())
@@ -107,8 +108,7 @@ namespace loaf {
                 candidates.emplace_back(order, name);
             }
             std::ranges::sort(candidates);
-            for (const auto& [order, name] : candidates) {
-                (void)order;
+            for (const auto& [_, name] : candidates) {
                 if (isUnixSocketAlive(runtimeDir / name))
                     return name;
             }

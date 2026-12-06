@@ -1,5 +1,7 @@
 #include "message.hpp"
 
+#include "util.hpp"
+
 #include "qjsonarray.h"
 #include "qjsondocument.h"
 
@@ -92,42 +94,6 @@ namespace loaf {
         return msg;
     }
 
-    SMessage&& SMessage::text(std::string value) && {
-        if (!isRaw)
-            args.emplace_back(std::move(value));
-        return std::move(*this);
-    }
-
-    SMessage&& SMessage::count(std::size_t value) && {
-        if (!isRaw)
-            args.emplace_back(value);
-        return std::move(*this);
-    }
-
-    SMessage&& SMessage::nested(SMessage value) && {
-        if (!isRaw)
-            args.emplace_back(std::make_shared<SMessage>(std::move(value)));
-        return std::move(*this);
-    }
-
-    SMessage& SMessage::text(std::string value) & {
-        if (!isRaw)
-            args.emplace_back(std::move(value));
-        return *this;
-    }
-
-    SMessage& SMessage::count(std::size_t value) & {
-        if (!isRaw)
-            args.emplace_back(value);
-        return *this;
-    }
-
-    SMessage& SMessage::nested(SMessage value) & {
-        if (!isRaw)
-            args.emplace_back(std::make_shared<SMessage>(std::move(value)));
-        return *this;
-    }
-
     QJsonObject SMessage::toJsonObject() const {
         QJsonObject obj;
         if (isRaw) {
@@ -139,12 +105,12 @@ namespace loaf {
         if (!args.empty()) {
             QJsonArray arr;
             for (const auto& arg : args) {
-                if (const auto* str = std::get_if<std::string>(&arg))
-                    arr.append(QString::fromStdString(*str));
-                else if (const auto* cnt = std::get_if<std::size_t>(&arg))
-                    arr.append(QString::number(static_cast<qulonglong>(*cnt)));
-                else if (const auto* sub = std::get_if<std::shared_ptr<SMessage>>(&arg))
-                    arr.append((*sub)->toJsonObject());
+                std::visit(SOverloaded{
+                               [&](const std::string& str) { arr.append(QString::fromStdString(str)); },
+                               [&](std::size_t cnt) { arr.append(QString::number(static_cast<qulonglong>(cnt))); },
+                               [&](const std::shared_ptr<SMessage>& sub) { arr.append(sub->toJsonObject()); },
+                           },
+                           arg);
             }
             obj.insert(QStringLiteral("args"), arr);
         }

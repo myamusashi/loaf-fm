@@ -92,6 +92,7 @@ namespace loaf {
         // Keep C++ objects with destructors in caller-owned SPngStreamState so libpng longjmp never skips them.
         void runStreamingPngRead(png_structp pngPtr, png_infop infoPtr, std::FILE* file, int targetSize, const std::atomic<bool>& cancelled, const std::atomic<bool>& shutdown,
                                  SPngStreamState& state) {
+            contract_assert(targetSize > 0);
             if (setjmp(png_jmpbuf(pngPtr)) != 0) {
                 state.ok = false;
                 return;

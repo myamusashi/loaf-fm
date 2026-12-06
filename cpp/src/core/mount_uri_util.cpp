@@ -77,20 +77,29 @@ namespace loaf {
         return out;
     }
 
+    namespace {
+
+        template <typename... Ts>
+        consteval std::array<std::string_view, sizeof...(Ts)> makeSortedTable(Ts... items) {
+            std::array<std::string_view, sizeof...(Ts)> arr{std::string_view(items)...};
+            std::ranges::sort(arr);
+            return arr;
+        }
+
+        constexpr auto kVirtualFilesystems = makeSortedTable("proc", "sysfs", "devtmpfs", "devpts", "tmpfs", "cgroup", "cgroup2", "securityfs", "pstore", "debugfs", "tracefs",
+                                                             "configfs", "fusectl", "mqueue", "hugetlbfs", "bpf", "autofs", "binfmt_misc", "efivarfs", "ramfs", "rpc_pipefs",
+                                                             "nsfs", "overlay", "squashfs", "fuse.portal", "fuse.gvfsd-fuse", "selinuxfs");
+
+        constexpr auto kRemoteFilesystems = makeSortedTable("nfs", "nfs4", "cifs", "smb3", "smbfs", "sshfs", "9p", "afs", "ceph", "glusterfs");
+
+    } // namespace
+
     bool isVirtualFilesystem(std::string_view fsType) {
-        static constexpr std::array<std::string_view, 27> kVirtual = {
-            "proc",     "sysfs",   "devtmpfs",   "devpts",  "tmpfs",   "cgroup",    "cgroup2",     "securityfs",      "pstore",
-            "debugfs",  "tracefs", "configfs",   "fusectl", "mqueue",  "hugetlbfs", "bpf",         "autofs",          "binfmt_misc",
-            "efivarfs", "ramfs",   "rpc_pipefs", "nsfs",    "overlay", "squashfs",  "fuse.portal", "fuse.gvfsd-fuse", "selinuxfs",
-        };
-        return std::ranges::find(kVirtual, fsType) != kVirtual.end();
+        return std::ranges::binary_search(kVirtualFilesystems, fsType);
     }
 
     bool isRemoteFilesystem(std::string_view fsType) {
-        static constexpr std::array<std::string_view, 10> kRemote = {
-            "nfs", "nfs4", "cifs", "smb3", "smbfs", "sshfs", "9p", "afs", "ceph", "glusterfs",
-        };
-        if (std::ranges::find(kRemote, fsType) != kRemote.end())
+        if (std::ranges::binary_search(kRemoteFilesystems, fsType))
             return true;
         return fsType.starts_with("fuse.") && fsType != "fuse.ntfs-3g" && fsType != "fuse.ntfs" && fsType != "fuse.exfat";
     }

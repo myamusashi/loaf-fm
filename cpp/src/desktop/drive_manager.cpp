@@ -23,7 +23,6 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
-#include <sstream>
 #include <unordered_map>
 
 namespace loaf {
@@ -297,16 +296,22 @@ namespace loaf {
             if (res.ok)
                 return res.stdoutText;
 
-            std::string        lastLine;
-            std::istringstream ss(res.stderrText);
-            std::string        line;
-            while (std::getline(ss, line)) {
-                const std::string t = trimCopy(line);
-                if (!t.empty())
-                    lastLine = t;
+            std::string_view lastLine;
+            std::size_t      pos = 0;
+            while (pos < res.stderrText.size()) {
+                const std::size_t      nl   = res.stderrText.find('\n', pos);
+                const std::string_view line = (nl == std::string::npos) ? std::string_view(res.stderrText).substr(pos) : std::string_view(res.stderrText).substr(pos, nl - pos);
+                pos                         = (nl == std::string::npos) ? res.stderrText.size() : nl + 1;
+                std::string_view trimmed    = line;
+                while (!trimmed.empty() && std::isspace(static_cast<unsigned char>(trimmed.front())) != 0)
+                    trimmed.remove_prefix(1);
+                while (!trimmed.empty() && std::isspace(static_cast<unsigned char>(trimmed.back())) != 0)
+                    trimmed.remove_suffix(1);
+                if (!trimmed.empty())
+                    lastLine = trimmed;
             }
             if (!lastLine.empty())
-                return std::unexpected(SError::io(SMessage::raw(lastLine).toJsonString()));
+                return std::unexpected(SError::io(SMessage::raw(std::string(lastLine)).toJsonString()));
             return std::unexpected(SError::io(SMessage::key(EMessageKey::DriveErrorUdisksFailed).toJsonString()));
         }
 
@@ -324,15 +329,15 @@ namespace loaf {
     }
 
     std::string CDriveManager::mountpointOfJson(std::string_view blockObjectJson) {
-        const QJsonDocument doc = QJsonDocument::fromJson(QByteArray(blockObjectJson.data(), static_cast<qsizetype>(blockObjectJson.size())));
+        const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromRawData(blockObjectJson.data(), static_cast<qsizetype>(blockObjectJson.size())));
         if (!doc.isObject())
             return {};
         return mountpointOfObject(doc.object());
     }
 
-    std::vector<SDrive> CDriveManager::parseLsblk(std::string_view json, const UsageFn& usage, const RemovableFn& removable) {
+    std::vector<SDrive> CDriveManager::parseLsblk(std::string_view json, UsageFn usage, RemovableFn removable) {
         std::vector<SDrive> out;
-        const QJsonDocument doc = QJsonDocument::fromJson(QByteArray(json.data(), static_cast<qsizetype>(json.size())));
+        const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromRawData(json.data(), static_cast<qsizetype>(json.size())));
         if (!doc.isObject())
             return out;
         const QJsonValue devsVal = doc.object().value(QStringLiteral("blockdevices"));
@@ -368,7 +373,7 @@ namespace loaf {
 
     std::vector<SDrive> CDriveManager::parseMtpDevices(std::string_view json) {
         std::vector<SDrive> out;
-        const QJsonDocument doc = QJsonDocument::fromJson(QByteArray(json.data(), static_cast<qsizetype>(json.size())));
+        const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromRawData(json.data(), static_cast<qsizetype>(json.size())));
         if (!doc.isArray())
             return out;
 
@@ -556,16 +561,22 @@ namespace loaf {
         TResult<std::string> parseUdisksOutcome(const SAsyncProcessResult& res) {
             if (res.ok)
                 return res.stdoutText;
-            std::string        lastLine;
-            std::istringstream ss(res.stderrText);
-            std::string        line;
-            while (std::getline(ss, line)) {
-                const std::string t = trimCopy(line);
-                if (!t.empty())
-                    lastLine = t;
+            std::string_view lastLine;
+            std::size_t      pos = 0;
+            while (pos < res.stderrText.size()) {
+                const std::size_t      nl   = res.stderrText.find('\n', pos);
+                const std::string_view line = (nl == std::string::npos) ? std::string_view(res.stderrText).substr(pos) : std::string_view(res.stderrText).substr(pos, nl - pos);
+                pos                         = (nl == std::string::npos) ? res.stderrText.size() : nl + 1;
+                std::string_view trimmed    = line;
+                while (!trimmed.empty() && std::isspace(static_cast<unsigned char>(trimmed.front())) != 0)
+                    trimmed.remove_prefix(1);
+                while (!trimmed.empty() && std::isspace(static_cast<unsigned char>(trimmed.back())) != 0)
+                    trimmed.remove_suffix(1);
+                if (!trimmed.empty())
+                    lastLine = trimmed;
             }
             if (!lastLine.empty())
-                return std::unexpected(SError::io(SMessage::raw(lastLine).toJsonString()));
+                return std::unexpected(SError::io(SMessage::raw(std::string(lastLine)).toJsonString()));
             return std::unexpected(SError::io(SMessage::key(EMessageKey::DriveErrorUdisksFailed).toJsonString()));
         }
 

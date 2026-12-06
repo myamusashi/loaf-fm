@@ -141,8 +141,7 @@ namespace loaf {
 
         std::set<std::filesystem::path>    keptNorms;
         std::vector<std::filesystem::path> out;
-        for (auto& [depth, norm, orig] : realRoots) {
-            (void)depth;
+        for (auto& [_, norm, orig] : realRoots) {
             if (cancelled())
                 return std::nullopt;
             bool                  covered = false;

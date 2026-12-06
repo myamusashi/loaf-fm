@@ -24,7 +24,10 @@ namespace loaf {
 
     class IThumbnailRenderer {
       public:
-        virtual ~IThumbnailRenderer() = default;
+        IThumbnailRenderer()                                                              = default;
+        virtual ~IThumbnailRenderer()                                                     = default;
+        IThumbnailRenderer(const IThumbnailRenderer&)                                     = delete ("IThumbnailRenderer is polymorphic and non-copyable");
+        IThumbnailRenderer&                          operator=(const IThumbnailRenderer&) = delete ("IThumbnailRenderer is polymorphic and non-copyable");
 
         [[nodiscard]] virtual bool                   supportsMime(const QString& mimeType) const = 0;
 

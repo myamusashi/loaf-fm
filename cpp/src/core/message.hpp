@@ -242,17 +242,30 @@ namespace loaf {
         [[nodiscard]] static SMessage  raw(std::string text);
         [[nodiscard]] static SMessage  list(std::vector<SMessage> items);
 
-        [[nodiscard]] SMessage&&       text(std::string value) &&;
-        [[nodiscard]] SMessage&&       count(std::size_t value) &&;
-        [[nodiscard]] SMessage&&       nested(SMessage value) &&;
+        template <typename Self>
+        auto&& text(this Self&& self, std::string value) {
+            if (!self.isRaw)
+                self.args.emplace_back(std::move(value));
+            return std::forward<Self>(self);
+        }
 
-        SMessage&                      text(std::string value) &;
-        SMessage&                      count(std::size_t value) &;
-        SMessage&                      nested(SMessage value) &;
+        template <typename Self>
+        auto&& count(this Self&& self, std::size_t value) {
+            if (!self.isRaw)
+                self.args.emplace_back(value);
+            return std::forward<Self>(self);
+        }
 
-        [[nodiscard]] QJsonObject      toJsonObject() const;
-        [[nodiscard]] std::string      toJsonString() const;
-        [[nodiscard]] QString          toQString() const;
+        template <typename Self>
+        auto&& nested(this Self&& self, SMessage value) {
+            if (!self.isRaw)
+                self.args.emplace_back(std::make_shared<SMessage>(std::move(value)));
+            return std::forward<Self>(self);
+        }
+
+        [[nodiscard]] QJsonObject toJsonObject() const;
+        [[nodiscard]] std::string toJsonString() const;
+        [[nodiscard]] QString     toQString() const;
     };
 
 } // namespace loaf
