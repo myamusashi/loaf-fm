@@ -39,6 +39,7 @@ namespace loaf {
         constexpr std::uint16_t kCacheParentPath  = 1U << 5U;
         constexpr std::uint16_t kCacheDateGroup   = 1U << 6U;
         constexpr std::uint16_t kCacheGroupLabel  = 1U << 7U;
+        constexpr std::uint16_t kCacheCustomIcon  = 1U << 8U;
 
         // Interns static ASCII string literals from CFileClassifier on the GUI thread.
         [[nodiscard]] QString internStaticLiteral(const char* literal) {
@@ -215,6 +216,29 @@ namespace loaf {
             }
             case CustomIconRole: return e.customIconSpec.empty() ? QString{} : QString::fromStdString(e.customIconSpec);
             case SelectedRole: return mSelection.contains(e.path);
+            case CustomIconKindRole:
+            case CustomIconNameRole:
+            case CustomIconWeightRole:
+            case CustomIconColorRole: {
+                if (e.customIconSpec.empty())
+                    return QString{};
+                auto& c = slot();
+                if ((c.validMask & kCacheCustomIcon) == 0U) {
+                    const SParsedCustomIcon parsed = CEntrySerializer::parseCustomIcon(e.customIconSpec);
+                    c.customIconKind               = parsed.kind;
+                    c.customIconName               = parsed.name;
+                    c.customIconWeight             = parsed.weight;
+                    c.customIconColor              = parsed.color;
+                    c.validMask |= kCacheCustomIcon;
+                }
+                if (role == CustomIconKindRole)
+                    return c.customIconKind;
+                if (role == CustomIconNameRole)
+                    return c.customIconName;
+                if (role == CustomIconWeightRole)
+                    return c.customIconWeight;
+                return c.customIconColor;
+            }
             default: return {};
         }
     }
@@ -242,6 +266,10 @@ namespace loaf {
             {GroupLabelRole, "group_label"},
             {CustomIconRole, "custom_icon"},
             {SelectedRole, "selected"},
+            {CustomIconKindRole, "custom_icon_kind"},
+            {CustomIconNameRole, "custom_icon_name"},
+            {CustomIconWeightRole, "custom_icon_weight"},
+            {CustomIconColorRole, "custom_icon_color"},
         };
         return kRoles;
     }
@@ -465,13 +493,21 @@ namespace loaf {
         return QString::fromStdString(mVisibleRows[static_cast<std::size_t>(row)]->path);
     }
 
-    int CFilePaneModel::rowOf(const QString& path) const {
-        const std::string needle = path.toStdString();
-        for (std::size_t i = 0; i < mVisibleRows.size(); ++i) {
-            if (mVisibleRows[i]->path == needle)
-                return static_cast<int>(i);
+    int CFilePaneModel::findVisibleRow(std::string_view path) const {
+        if (mPathToRowEpoch != mRowCacheEpoch) {
+            mPathToRow.clear();
+            mPathToRow.reserve(mVisibleRows.size());
+            for (std::size_t i = 0; i < mVisibleRows.size(); ++i)
+                mPathToRow.emplace(mVisibleRows[i]->path, static_cast<int>(i));
+            mPathToRowEpoch = mRowCacheEpoch;
         }
-        return -1;
+        const auto it = mPathToRow.find(path);
+        return it != mPathToRow.end() ? it->second : -1;
+    }
+
+    int CFilePaneModel::rowOf(const QString& path) const {
+        const QByteArray utf8 = path.toUtf8();
+        return findVisibleRow(std::string_view(utf8.constData(), static_cast<std::size_t>(utf8.size())));
     }
 
     QStringList CFilePaneModel::pathsForRows(const QList<int>& rows) const {
@@ -744,53 +780,113 @@ namespace loaf {
     }
 
     void CFilePaneModel::clear_selection() {
-        if (mSelection.clear())
+        constexpr int    kIncrementalLimit = 64;
+        std::vector<int> affected;
+        const bool       incremental = mSelection.count() <= kIncrementalLimit;
+        if (incremental) {
+            affected.reserve(static_cast<std::size_t>(mSelection.count()));
+            for (const std::string& p : mSelection.selectedPathsSet()) {
+                if (const int r = findVisibleRow(p); r >= 0)
+                    affected.push_back(r);
+            }
+        }
+        if (mSelection.clear()) {
+            if (incremental)
+                emitSelectionDataChanged(affected);
+            else
+                emitAllSelectionDataChanged();
             notifySelectionChanged();
+        }
     }
 
     void CFilePaneModel::select_single(const QString& path) {
-        if (mSelection.selectSingle(path))
+        constexpr int    kIncrementalLimit = 64;
+        std::vector<int> affected;
+        const bool       incremental = mSelection.count() <= kIncrementalLimit;
+        if (incremental) {
+            affected.reserve(static_cast<std::size_t>(mSelection.count()) + 1U);
+            for (const std::string& p : mSelection.selectedPathsSet()) {
+                if (const int r = findVisibleRow(p); r >= 0)
+                    affected.push_back(r);
+            }
+            if (const int nextRow = rowOf(path); nextRow >= 0)
+                affected.push_back(nextRow);
+        }
+        if (mSelection.selectSingle(path)) {
+            if (incremental)
+                emitSelectionDataChanged(affected);
+            else
+                emitAllSelectionDataChanged();
             notifySelectionChanged();
+        }
     }
 
     void CFilePaneModel::toggle_selection(const QString& path) {
-        if (mSelection.toggle(path))
+        if (mSelection.toggle(path)) {
+            if (const int r = rowOf(path); r >= 0)
+                emit dataChanged(index(r, 0), index(r, 0), {SelectedRole});
             notifySelectionChanged();
+        }
     }
 
     void CFilePaneModel::select_paths(const QStringList& paths) {
+        constexpr int    kIncrementalLimit = 64;
+        std::vector<int> affected;
+        const bool       incremental = (mSelection.count() + static_cast<int>(paths.size())) <= kIncrementalLimit;
+        if (incremental) {
+            affected.reserve(static_cast<std::size_t>(mSelection.count()) + static_cast<std::size_t>(paths.size()));
+            for (const std::string& p : mSelection.selectedPathsSet()) {
+                if (const int r = findVisibleRow(p); r >= 0)
+                    affected.push_back(r);
+            }
+            for (const QString& p : paths) {
+                if (const int r = rowOf(p); r >= 0)
+                    affected.push_back(r);
+            }
+        }
         mSelection.selectPaths(paths);
+        if (incremental)
+            emitSelectionDataChanged(affected);
+        else
+            emitAllSelectionDataChanged();
         notifySelectionChanged();
     }
 
     void CFilePaneModel::select_all() {
         mSelection.selectAll(mVisibleRows);
+        emitAllSelectionDataChanged();
         notifySelectionChanged();
     }
 
     void CFilePaneModel::invert_selection() {
         mSelection.invert(mVisibleRows);
+        emitAllSelectionDataChanged();
         notifySelectionChanged();
     }
 
     void CFilePaneModel::select_pattern(const QString& pattern) {
         mSelection.selectPattern(pattern, mVisibleRows);
+        emitAllSelectionDataChanged();
         notifySelectionChanged();
     }
 
     void CFilePaneModel::select_range(int a, int b) {
         mSelection.selectRange(a, b, mVisibleRows);
+        emitAllSelectionDataChanged();
         notifySelectionChanged();
     }
 
     void CFilePaneModel::select_grid_rect(int fromRow, int toRow, int cols, bool grouped) {
         mSelection.selectGridRect(fromRow, toRow, cols, grouped, mVisibleRows, mGroupedRowsModel);
+        emitAllSelectionDataChanged();
         notifySelectionChanged();
     }
 
     void CFilePaneModel::trim_selection() {
-        if (mSelection.trim(mVisibleRows))
+        if (mSelection.trim(mVisibleRows)) {
+            emitAllSelectionDataChanged();
             notifySelectionChanged();
+        }
     }
 
     void CFilePaneModel::begin_band_selection(bool additive) {
@@ -798,12 +894,61 @@ namespace loaf {
     }
 
     void CFilePaneModel::update_band_rows(const QList<int>& hitRows) {
-        if (mSelection.updateBandRows(hitRows, mVisibleRows))
+        constexpr int            kIncrementalLimit = 64;
+        const bool               incremental       = mSelection.count() <= kIncrementalLimit && hitRows.size() <= kIncrementalLimit;
+        CPaneSelection::TPathSet before;
+        if (incremental)
+            before = mSelection.selectedPathsSet();
+        if (mSelection.updateBandRows(hitRows, mVisibleRows)) {
+            if (incremental) {
+                std::vector<int> affected;
+                const auto&      after = mSelection.selectedPathsSet();
+                for (const std::string& p : before) {
+                    if (!after.contains(p)) {
+                        if (const int r = findVisibleRow(p); r >= 0)
+                            affected.push_back(r);
+                    }
+                }
+                for (const std::string& p : after) {
+                    if (!before.contains(p)) {
+                        if (const int r = findVisibleRow(p); r >= 0)
+                            affected.push_back(r);
+                    }
+                }
+                emitSelectionDataChanged(affected);
+            } else {
+                emitAllSelectionDataChanged();
+            }
             notifySelectionChanged();
+        }
     }
 
     void CFilePaneModel::end_band_selection() {
         mSelection.endBand();
+    }
+
+    void CFilePaneModel::emitSelectionDataChanged(const std::vector<int>& changedRows) {
+        if (changedRows.empty() || mVisibleRows.empty())
+            return;
+        std::vector<int> sorted = changedRows;
+        std::sort(sorted.begin(), sorted.end());
+        sorted.erase(std::unique(sorted.begin(), sorted.end()), sorted.end());
+        std::size_t i = 0;
+        while (i < sorted.size()) {
+            const int start = sorted[i];
+            int       end   = start;
+            while (i + 1 < sorted.size() && sorted[i + 1] == end + 1) {
+                ++i;
+                end = sorted[i];
+            }
+            emit dataChanged(index(start, 0), index(end, 0), {SelectedRole});
+            ++i;
+        }
+    }
+
+    void CFilePaneModel::emitAllSelectionDataChanged() {
+        if (!mVisibleRows.empty())
+            emit dataChanged(index(0, 0), index(static_cast<int>(mVisibleRows.size()) - 1, 0), {SelectedRole});
     }
 
     void CFilePaneModel::notifySelectionChanged() {

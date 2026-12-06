@@ -33,14 +33,19 @@ Item {
     required property string display_name
     required property bool starred
     required property string custom_icon
+    required property string custom_icon_kind
+    required property string custom_icon_name
+    required property string custom_icon_weight
+    required property string custom_icon_color
+    required property bool selected
 
-    readonly property bool isSelected: !!(row.viewPane && row.viewPane.isSelected(row.path))
+    readonly property bool isSelected: row.selected
     readonly property bool isCut: !!(row.hostWindow && row.hostWindow.cutSet && row.hostWindow.cutSet[row.path])
-    readonly property var customIcon: row.custom_icon.length > 0 ? JSON.parse(row.custom_icon) : null
-    readonly property bool customGlyph: !!row.customIcon && row.customIcon.kind === "glyph" && !row.isCut
-    readonly property bool customTheme: !!row.customIcon && row.customIcon.kind === "theme" && !row.isCut
+    readonly property bool customGlyph: row.custom_icon_kind === "glyph" && !row.isCut
+    readonly property bool customTheme: row.custom_icon_kind === "theme" && !row.isCut
     readonly property bool isDropTarget: listDrop.containsDrag
-    readonly property bool hasThumb: row.appTheme.showThumbnails && row.thumbable && listThumb.status === Image.Ready && (listThumb.implicitWidth > 1 || listThumb.implicitHeight > 1)
+    readonly property bool wantThumb: row.appTheme.showThumbnails && row.thumbable && row.thumb_id.length > 0
+    readonly property bool hasThumb: row.wantThumb && !!(listThumbLoader.item && listThumbLoader.item.thumbReady)
     readonly property bool isCursor: !!(row.hostWindow && row.hostWindow.keyboardNavActive && row.viewPane && row.viewPane.isActive && row.viewPane.cursorPath === row.path)
 
     ListView.onPooled: rowMouse.dragging = false
@@ -76,60 +81,73 @@ Item {
                 height: 22
                 Layout.alignment: Qt.AlignVCenter
 
-                LoafIcon {
-                    visible: !row.hasThumb && !row.customTheme && (row.appTheme.iconSource === "phosphor" || row.customGlyph)
+                Loader {
                     anchors.centerIn: parent
-                    name: row.customGlyph ? row.customIcon.name : (row.isCut ? (row.is_dir ? "folder-dashed" : "file-dashed") : (row.icon || "file"))
-                    weight: row.customGlyph ? (row.customIcon.weight || "") : ""
-                    size: 18
-                    color: row.customGlyph && row.customIcon.color ? row.customIcon.color : row.isSelected ? row.appTheme.secondaryContainerFg : (row.appTheme.tintIcon(row.is_dir) ? row.appTheme.iconColorValue : row.appTheme.textMain)
-                }
-
-                Image {
-                    visible: !row.hasThumb && !row.customGlyph && (row.appTheme.iconSource !== "phosphor" || row.customTheme)
-                    anchors.centerIn: parent
-                    source: !row.hostWindow ? "" : (row.customTheme ? row.hostWindow.systemIcon(row.customIcon.name) : row.appTheme.iconSource !== "phosphor" ? row.hostWindow.systemIcon(row.system_icon) : "")
-                    width: 18
-                    height: 18
-                    sourceSize.width: 36
-                    sourceSize.height: 36
-                    fillMode: Image.PreserveAspectFit
-                    asynchronous: true
-                }
-
-                Rectangle {
-                    anchors.fill: parent
-                    visible: row.hasThumb
-                    radius: row.appTheme.scaledRadius(6)
-                    color: row.appTheme.surfaceContainerHigh
-                    clip: true
-                    Image {
-                        id: listThumb
-                        anchors.fill: parent
-                        source: row.appTheme.showThumbnails && row.thumbable && row.thumb_id.length > 0 ? ("image://thumb/" + row.thumb_id + "/cover/round") : ""
-                        fillMode: Image.PreserveAspectCrop
-                        sourceSize.width: 24
-                        sourceSize.height: 24
-                        asynchronous: true
-                        cache: false
+                    active: !row.hasThumb && !row.customTheme && (row.appTheme.iconSource === "phosphor" || row.customGlyph)
+                    sourceComponent: LoafIcon {
+                        name: row.customGlyph ? row.custom_icon_name : (row.isCut ? (row.is_dir ? "folder-dashed" : "file-dashed") : (row.icon || "file"))
+                        weight: row.customGlyph ? row.custom_icon_weight : ""
+                        size: 18
+                        color: row.customGlyph && row.custom_icon_color.length > 0 ? row.custom_icon_color : row.isSelected ? row.appTheme.secondaryContainerFg : (row.appTheme.tintIcon(row.is_dir) ? row.appTheme.iconColorValue : row.appTheme.textMain)
                     }
                 }
 
-                Rectangle {
-                    visible: row.is_symlink
-                    width: 10
-                    height: 10
-                    radius: row.appTheme.scaledRadius(5)
-                    color: row.appTheme.surfaceContainer
-                    border.color: row.appTheme.outlineAlpha(row.appTheme.outlineVariant)
-                    border.width: 1
+                Loader {
+                    anchors.centerIn: parent
+                    active: !row.hasThumb && !row.customGlyph && (row.appTheme.iconSource !== "phosphor" || row.customTheme)
+                    sourceComponent: Image {
+                        source: !row.hostWindow ? "" : (row.customTheme ? row.hostWindow.systemIcon(row.custom_icon_name) : row.appTheme.iconSource !== "phosphor" ? row.hostWindow.systemIcon(row.system_icon) : "")
+                        width: 18
+                        height: 18
+                        sourceSize.width: 36
+                        sourceSize.height: 36
+                        fillMode: Image.PreserveAspectFit
+                        asynchronous: true
+                    }
+                }
+
+                Loader {
+                    id: listThumbLoader
+                    anchors.fill: parent
+                    active: row.wantThumb
+                    sourceComponent: Rectangle {
+                        readonly property bool thumbReady: listThumb.status === Image.Ready && (listThumb.implicitWidth > 1 || listThumb.implicitHeight > 1)
+
+                        visible: thumbReady
+                        radius: row.appTheme.scaledRadius(6)
+                        color: row.appTheme.surfaceContainerHigh
+                        clip: true
+
+                        Image {
+                            id: listThumb
+                            anchors.fill: parent
+                            source: row.wantThumb ? ("image://thumb/" + row.thumb_id + "/cover/round") : ""
+                            fillMode: Image.PreserveAspectCrop
+                            sourceSize.width: 24
+                            sourceSize.height: 24
+                            asynchronous: true
+                            cache: false
+                        }
+                    }
+                }
+
+                Loader {
                     anchors.bottom: parent.bottom
                     anchors.right: parent.right
-                    LoafIcon {
-                        anchors.centerIn: parent
-                        name: "arrow-square-out"
-                        size: 7
-                        color: row.appTheme.primary
+                    active: row.is_symlink
+                    sourceComponent: Rectangle {
+                        width: 10
+                        height: 10
+                        radius: row.appTheme.scaledRadius(5)
+                        color: row.appTheme.surfaceContainer
+                        border.color: row.appTheme.outlineAlpha(row.appTheme.outlineVariant)
+                        border.width: 1
+                        LoafIcon {
+                            anchors.centerIn: parent
+                            name: "arrow-square-out"
+                            size: 7
+                            color: row.appTheme.primary
+                        }
                     }
                 }
             }
@@ -198,24 +216,24 @@ Item {
         }
 
         Repeater {
-            model: row.columnsController.visibleColumnKeys
+            model: row.columnsController.activeOptionalColumns
             delegate: Text {
                 id: metaCell
-                required property string modelData
-                readonly property var colDef: row.columnsController.findColumnDef(modelData)
+                required property var modelData
 
-                visible: (row.viewPane ? row.viewPane.width >= 520 : true) && colDef && colDef.key !== undefined
-                Layout.preferredWidth: colDef && colDef.key !== undefined ? row.columnsController.colWidth(modelData) : 100
+                visible: row.viewPane ? row.viewPane.width >= 520 : true
+                Layout.preferredWidth: modelData.width
                 Layout.minimumWidth: 56
                 text: {
                     void row.engineModel.meta_revision;
-                    if (modelData === "modified")
+                    var key = modelData.key;
+                    if (key === "modified")
                         return row.appTheme.relativeTime(row.modified);
-                    if (modelData === "type")
+                    if (key === "type")
                         return row.appTheme.categoryName(row.category);
-                    if (modelData === "size")
+                    if (key === "size")
                         return row.size_str;
-                    return row.engineModel.entry_meta(row.path, modelData);
+                    return row.engineModel.entry_meta(row.path, key);
                 }
                 color: row.isSelected ? row.appTheme.secondaryContainerFg : row.appTheme.textMuted
                 font.pixelSize: row.appTheme.fs(11)

@@ -33,6 +33,7 @@ namespace loaf {
         void paneSelectionTracksRevisionsBandAndShallowSize();
         void pickerFilterMatchesGlobsMimesAndDirectoriesOnly();
         void coalescedUpdatesUnchangedGroupedAndNonBlockingSelectionSize();
+        void incrementalSelectedRoleAndParsedCustomIconRoles();
     };
 
     void CFilePaneModelTest::locationsRoundTrip() {
@@ -536,6 +537,51 @@ namespace loaf {
         model.setSelectedSizePaths({QString::fromStdString(extra.string())});
         QTRY_COMPARE_WITH_TIMEOUT(model.selectionSizeText(), QString::fromStdString(formatSize(10)), 5000);
         QVERIFY(sizeSpy.count() >= 1);
+    }
+
+    void CFilePaneModelTest::incrementalSelectedRoleAndParsedCustomIconRoles() {
+        CFilePaneModel        model;
+        std::vector<EntryPtr> rows;
+        for (int i = 0; i < 50; ++i) {
+            auto e         = std::make_shared<SFileEntry>();
+            e->name        = "file_" + std::to_string(i) + ".txt";
+            e->nameLower   = e->name;
+            e->path        = "/tmp/p/" + e->name;
+            e->displayName = e->name;
+            if (i == 2)
+                e->customIconSpec = R"({"kind":"glyph","name":"star","weight":"fill","color":"#ffaa00"})";
+            rows.push_back(std::move(e));
+        }
+        model.applyRowsForTesting(rows);
+
+        // Pre-parsed custom icon roles match the JSON spec without QML JSON.parse.
+        const QModelIndex idx2 = model.index(2, 0);
+        QCOMPARE(model.data(idx2, CFilePaneModel::CustomIconKindRole).toString(), QStringLiteral("glyph"));
+        QCOMPARE(model.data(idx2, CFilePaneModel::CustomIconNameRole).toString(), QStringLiteral("star"));
+        QCOMPARE(model.data(idx2, CFilePaneModel::CustomIconWeightRole).toString(), QStringLiteral("fill"));
+        QCOMPARE(model.data(idx2, CFilePaneModel::CustomIconColorRole).toString(), QStringLiteral("#ffaa00"));
+        QCOMPARE(model.data(model.index(0, 0), CFilePaneModel::CustomIconKindRole).toString(), QString{});
+
+        // Selecting a single row emits dataChanged(SelectedRole) only for that row, not all 50.
+        QSignalSpy spy(&model, &QAbstractItemModel::dataChanged);
+        model.select_single(QStringLiteral("/tmp/p/file_10.txt"));
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.at(0).at(0).toModelIndex().row(), 10);
+        QCOMPARE(spy.at(0).at(1).toModelIndex().row(), 10);
+        QCOMPARE(spy.at(0).at(2).value<QList<int>>(), QList<int>{CFilePaneModel::SelectedRole});
+
+        // Clicking another row emits dataChanged only for old (10) and new (25).
+        spy.clear();
+        model.select_single(QStringLiteral("/tmp/p/file_25.txt"));
+        QCOMPARE(spy.count(), 2);
+        QCOMPARE(spy.at(0).at(0).toModelIndex().row(), 10);
+        QCOMPARE(spy.at(1).at(0).toModelIndex().row(), 25);
+
+        // Toggling row 5 emits dataChanged only for row 5.
+        spy.clear();
+        model.toggle_selection(QStringLiteral("/tmp/p/file_5.txt"));
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.at(0).at(0).toModelIndex().row(), 5);
     }
 
 } // namespace loaf

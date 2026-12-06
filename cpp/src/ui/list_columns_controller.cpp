@@ -171,6 +171,21 @@ namespace loaf {
         return cols;
     }
 
+    QVariantList CListColumnsController::activeOptionalColumns() const {
+        QVariantList cols;
+        cols.reserve(mVisibleColumnKeys.size());
+        for (const QString& key : mVisibleColumnKeys) {
+            const SColumnDef* def = findDef(key);
+            if (def == nullptr)
+                continue;
+            cols.append(QVariantMap{
+                {QStringLiteral("key"), def->key},
+                {QStringLiteral("width"), colWidth(def->key)},
+            });
+        }
+        return cols;
+    }
+
     QVariantList CListColumnsController::allOptionalColumns() const {
         QVariantList out;
         out.reserve(static_cast<qsizetype>(mCatalog.size()));
