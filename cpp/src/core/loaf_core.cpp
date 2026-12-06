@@ -1,6 +1,7 @@
 #include "loaf_core.hpp"
 
 #include "../desktop/custom_icon_store.hpp"
+#include "../desktop/desktop_app_registry.hpp"
 #include "../desktop/desktop_integration.hpp"
 #include "../desktop/file_info_provider.hpp"
 #include "../desktop/icon_resolver.hpp"
@@ -1412,7 +1413,7 @@ namespace loaf {
         const std::filesystem::path p(path.toStdString());
         const QString               mime = QMimeDatabase().mimeTypeForFile(path).name();
         CXdgCollectionsStore::addRecent(p, mime.toStdString());
-        if (const auto app = CDesktopIntegration::defaultFor(mime.toStdString())) {
+        if (const auto app = CDesktopAppRegistry::defaultFor(mime.toStdString())) {
             if (const auto res = CDesktopIntegration::launchApp(*app, {p}); res.has_value())
                 return;
         }
@@ -1427,7 +1428,7 @@ namespace loaf {
         const std::string mime  = QMimeDatabase().mimeTypeForFile(path).name().toStdString();
         const std::string theme = mIconTheme.toStdString();
         QJsonArray        arr;
-        for (const auto& app : CDesktopIntegration::appsForMime(mime))
+        for (const auto& app : CDesktopAppRegistry::appsForMime(mime))
             arr.append(appToJson(app, theme));
         return QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact));
     }
@@ -1436,9 +1437,9 @@ namespace loaf {
         const std::string mime  = QMimeDatabase().mimeTypeForFile(path).name().toStdString();
         const std::string theme = mIconTheme.toStdString();
         QJsonArray        rec;
-        for (const auto& app : CDesktopIntegration::appsForMime(mime))
+        for (const auto& app : CDesktopAppRegistry::appsForMime(mime))
             rec.append(appToJson(app, theme));
-        const auto  def = CDesktopIntegration::defaultFor(mime);
+        const auto  def = CDesktopAppRegistry::defaultFor(mime);
         QJsonObject o;
         o.insert(QStringLiteral("recommended"), rec);
         o.insert(QStringLiteral("recent"), QJsonArray{});
@@ -1450,7 +1451,7 @@ namespace loaf {
     QString CLoafCore::all_open_with_apps() const {
         const std::string theme = mIconTheme.toStdString();
         QJsonArray        arr;
-        for (const auto& app : CDesktopIntegration::allApps()) {
+        for (const auto& app : CDesktopAppRegistry::allApps()) {
             if (!app.noDisplay)
                 arr.append(appToJson(app, theme));
         }
@@ -1460,20 +1461,20 @@ namespace loaf {
     QString CLoafCore::apps_for_mime(const QString& mime) const {
         const std::string theme = mIconTheme.toStdString();
         QJsonArray        arr;
-        for (const auto& app : CDesktopIntegration::appsForMime(mime.toStdString()))
+        for (const auto& app : CDesktopAppRegistry::appsForMime(mime.toStdString()))
             arr.append(appToJson(app, theme));
         return QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact));
     }
 
     QString CLoafCore::default_app_for(const QString& path) const {
         const std::string mime = QMimeDatabase().mimeTypeForFile(path).name().toStdString();
-        if (const auto app = CDesktopIntegration::defaultFor(mime))
+        if (const auto app = CDesktopAppRegistry::defaultFor(mime))
             return QString::fromStdString(app->id);
         return {};
     }
 
     QString CLoafCore::user_default_app_for_mime(const QString& mime) const {
-        if (const auto id = CDesktopIntegration::userDefaultApp(mime.toStdString()))
+        if (const auto id = CDesktopAppRegistry::userDefaultApp(mime.toStdString()))
             return QString::fromStdString(*id);
         return {};
     }
@@ -1484,12 +1485,12 @@ namespace loaf {
     }
 
     void CLoafCore::set_default_mime_app(const QString& mime, const QString& appId) {
-        if (const auto res = CDesktopIntegration::setDefaultApp(mime.toStdString(), appId.toStdString()); !res.has_value())
+        if (const auto res = CDesktopAppRegistry::setDefaultApp(mime.toStdString(), appId.toStdString()); !res.has_value())
             emit notify(QStringLiteral("error"), res.error().toQString());
     }
 
     void CLoafCore::clear_default_mime_app(const QString& mime) {
-        if (const auto res = CDesktopIntegration::clearDefaultApp(mime.toStdString()); !res.has_value())
+        if (const auto res = CDesktopAppRegistry::clearDefaultApp(mime.toStdString()); !res.has_value())
             emit notify(QStringLiteral("error"), res.error().toQString());
     }
 
@@ -1519,7 +1520,7 @@ namespace loaf {
     }
 
     void CLoafCore::open_with_app(const QString& pathsJson, const QString& appId) {
-        const auto app = CDesktopIntegration::findApp(appId.toStdString());
+        const auto app = CDesktopAppRegistry::findApp(appId.toStdString());
         if (!app.has_value()) {
             emit notify(QStringLiteral("error"), QStringLiteral("Application not found"));
             return;
