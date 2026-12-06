@@ -210,6 +210,8 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/core/app_launch_service.cpp
     cpp/src/core/network_controller.hpp
     cpp/src/core/network_controller.cpp
+    cpp/src/core/places_controller.hpp
+    cpp/src/core/places_controller.cpp
     cpp/src/core/loaf_core.hpp
     cpp/src/core/loaf_core.cpp
     cpp/src/fs/file_entry.hpp

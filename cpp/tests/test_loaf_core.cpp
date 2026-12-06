@@ -2,6 +2,7 @@
 #include "../src/core/core_helpers.hpp"
 #include "../src/core/network_controller.hpp"
 #include "../src/core/operation_tracker.hpp"
+#include "../src/core/places_controller.hpp"
 #include "../src/core/undo_stack.hpp"
 #include "../src/core/util.hpp"
 
@@ -35,6 +36,7 @@ namespace loaf {
         void undoRedoEmptyStackCopyTrashCyclicAndPartialFailure();
         void operationTrackerPublishesProgressBusyAndCancellation();
         void networkControllerSavesUpdatesAndRemovesProfiles();
+        void placesControllerHidesReordersAndResetsPlaces();
     };
 
     void CLoafCoreTest::fileOperationsAcceptOnlyLocalPaths() {
@@ -308,6 +310,48 @@ namespace loaf {
         net.removeProfile(QStringLiteral("p1"));
         QCOMPARE(net.profiles().size(), std::size_t{1});
         QCOMPARE(QJsonDocument::fromJson(net.smbProfilesJson().toUtf8()).array().size(), 0);
+
+        if (oldXdg.isEmpty())
+            qunsetenv("XDG_CONFIG_HOME");
+        else
+            qputenv("XDG_CONFIG_HOME", oldXdg);
+    }
+
+    void CLoafCoreTest::placesControllerHidesReordersAndResetsPlaces() {
+        QTemporaryDir cfgDir;
+        QVERIFY(cfgDir.isValid());
+        const QByteArray oldXdg = qgetenv("XDG_CONFIG_HOME");
+        qputenv("XDG_CONFIG_HOME", cfgDir.path().toUtf8());
+
+        CPlacesController places([]() { return SPlacesContext{QStringLiteral("Workstation"), QStringLiteral("host"), QStringLiteral("desktop"), {}}; });
+
+        const auto        parseIds = [](const QString& json) {
+            QStringList ids;
+            for (const QJsonValue& v : QJsonDocument::fromJson(json.toUtf8()).array())
+                ids.append(v.toObject().value(QStringLiteral("id")).toString());
+            return ids;
+        };
+
+        const QStringList initial = parseIds(places.allPlacesJson());
+        QVERIFY(initial.size() >= 3);
+        QCOMPARE(initial.at(0), QStringLiteral("pc"));
+
+        places.movePlace(QStringLiteral("starred"), 0);
+        const QStringList reordered = parseIds(places.allPlacesJson());
+        QCOMPARE(reordered.at(0), QStringLiteral("starred"));
+
+        places.setPlaceHidden(QStringLiteral("recent"), true);
+        bool recentHidden = false;
+        for (const QJsonValue& v : QJsonDocument::fromJson(places.allPlacesJson().toUtf8()).array()) {
+            const QJsonObject o = v.toObject();
+            if (o.value(QStringLiteral("id")).toString() == QLatin1StringView("recent"))
+                recentHidden = o.value(QStringLiteral("hidden")).toBool();
+        }
+        QVERIFY(recentHidden);
+
+        places.resetPlaces();
+        const QStringList resetIds = parseIds(places.allPlacesJson());
+        QCOMPARE(resetIds.at(0), QStringLiteral("pc"));
 
         if (oldXdg.isEmpty())
             qunsetenv("XDG_CONFIG_HOME");
