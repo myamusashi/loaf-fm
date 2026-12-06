@@ -258,6 +258,8 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/network/mtp_service.cpp
     cpp/src/network/share_service.hpp
     cpp/src/network/share_service.cpp
+    cpp/src/graphics/qr_encoder.hpp
+    cpp/src/graphics/qr_encoder.cpp
     cpp/src/graphics/qr_code_item.hpp
     cpp/src/graphics/qr_code_item.cpp
     cpp/src/graphics/selection_overlay_item.hpp

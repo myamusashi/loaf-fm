@@ -1,14 +1,14 @@
 #include "qr_code_item.hpp"
 
+#include "qr_encoder.hpp"
+
 #include "qsgflatcolormaterial.h"
 #include "qsggeometry.h"
 #include "qsgnode.h"
 
-#include <qrencode.h>
-
 #include <algorithm>
 #include <cmath>
-#include <memory>
+#include <string_view>
 #include <vector>
 
 namespace loaf {
@@ -136,14 +136,12 @@ namespace loaf {
         mMatrixBits.clear();
         if (mText.isEmpty())
             return;
-        const QByteArray                                      utf8 = mText.toUtf8();
-        const std::unique_ptr<QRcode, decltype(&QRcode_free)> qr(QRcode_encodeString(utf8.constData(), 0, QR_ECLEVEL_M, QR_MODE_8, 1), &QRcode_free);
-        if (!qr)
+        const QByteArray utf8 = mText.toUtf8();
+        const SQrMatrix  qr   = CQrEncoder::encode(std::string_view(utf8.constData(), static_cast<std::size_t>(utf8.size())));
+        if (qr.size <= 0)
             return;
-        mMatrixSize = qr->width;
-        mMatrixBits.reserve(static_cast<qsizetype>(mMatrixSize) * mMatrixSize);
-        for (int i = 0; i < mMatrixSize * mMatrixSize; ++i)
-            mMatrixBits.append((qr->data[i] & 1U) != 0U ? QLatin1Char('1') : QLatin1Char('0'));
+        mMatrixSize = qr.size;
+        mMatrixBits = QString::fromLatin1(qr.bits.data(), static_cast<qsizetype>(qr.bits.size()));
     }
 
     void CQrCodeItem::geometryChange(const QRectF& newGeometry, const QRectF& oldGeometry) {
