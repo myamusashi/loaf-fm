@@ -260,6 +260,8 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/network/share_service.cpp
     cpp/src/graphics/qr_encoder.hpp
     cpp/src/graphics/qr_encoder.cpp
+    cpp/src/graphics/scene_graph_geometry_util.hpp
+    cpp/src/graphics/scene_graph_geometry_util.cpp
     cpp/src/graphics/qr_code_item.hpp
     cpp/src/graphics/qr_code_item.cpp
     cpp/src/graphics/selection_overlay_item.hpp
