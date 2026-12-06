@@ -268,6 +268,8 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/ui/keymap_registry.cpp
     cpp/src/ui/loaf_format.hpp
     cpp/src/ui/loaf_format.cpp
+    cpp/src/ui/quick_look_formatter.hpp
+    cpp/src/ui/quick_look_formatter.cpp
     cpp/src/ui/theme_palette.hpp
     cpp/src/ui/theme_palette.cpp
 )
