@@ -1,0 +1,100 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import QtQuick.Layouts
+import Loaf.Core
+import Loaf.Theme
+import Loaf.Components
+
+LoafDialog {
+    id: symlinkModal
+
+    required property Theme appTheme
+    required property LoafCore coreBackend
+    property string inDir: ""
+
+    signal symlinkCreated(string fullLink)
+    signal symlinkFailed
+
+    title: qsTr("Create Symlink")
+    dialogWidth: 420
+
+    function openFor(dirPath: string): void {
+        inDir = dirPath;
+        targetField.text = "";
+        linkNameField.text = "";
+        linkNameField.autoNamed = false;
+        open();
+    }
+
+    ColumnLayout {
+        Layout.fillWidth: true
+        spacing: 12
+
+        Text {
+            text: qsTr("Target file or folder path:")
+            color: symlinkModal.appTheme.textMain
+            font.pixelSize: symlinkModal.appTheme.fs(12)
+        }
+        LoafTextField {
+            id: targetField
+            Layout.fillWidth: true
+            placeholderText: "/path/to/target/file"
+            onTextChanged: {
+                if (linkNameField.text.length === 0 || linkNameField.autoNamed) {
+                    var p = text.trim();
+                    var parts = p.split("/").filter(function (x) {
+                        return x.length > 0;
+                    });
+                    if (parts.length > 0) {
+                        linkNameField.text = parts[parts.length - 1];
+                        linkNameField.autoNamed = true;
+                    }
+                }
+            }
+        }
+
+        Text {
+            text: qsTr("Symlink name in %1:").arg(symlinkModal.inDir)
+            color: symlinkModal.appTheme.textMain
+            font.pixelSize: symlinkModal.appTheme.fs(12)
+            elide: Text.ElideMiddle
+            Layout.fillWidth: true
+        }
+        LoafTextField {
+            id: linkNameField
+            property bool autoNamed: false
+            Layout.fillWidth: true
+            placeholderText: qsTr("Link name")
+            onTextEdited: autoNamed = false
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+            Item {
+                Layout.fillWidth: true
+            }
+            LoafButton {
+                text: qsTr("Cancel")
+                variant: "text"
+                onClicked: symlinkModal.close()
+            }
+            LoafButton {
+                text: qsTr("Create Link")
+                variant: "filled"
+                enabled: targetField.text.trim().length > 0 && linkNameField.text.trim().length > 0
+                onClicked: {
+                    var target = targetField.text.trim();
+                    var linkName = linkNameField.text.trim();
+                    var fullLink = symlinkModal.inDir + "/" + linkName;
+                    symlinkModal.close();
+                    if (symlinkModal.coreBackend.create_symlink(target, fullLink))
+                        symlinkModal.symlinkCreated(fullLink);
+                    else
+                        symlinkModal.symlinkFailed();
+                }
+            }
+        }
+    }
+}

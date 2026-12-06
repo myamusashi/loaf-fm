@@ -723,9 +723,8 @@ ColumnLayout {
                     value: theme.contextMenuMode
                     onSelected: function (v) {
                         theme.contextMenuMode = v;
-                        if (v === "custom" && typeof customizeContextMenuDialogLoader !== "undefined") {
-                            window.openLazy(customizeContextMenuDialogLoader, "open", []);
-                        }
+                        if (v === "custom")
+                            window.openCustomizeContextMenu();
                     }
                 }
 
@@ -734,8 +733,7 @@ ColumnLayout {
                     text: qsTr("Edit…")
                     icon: "sliders"
                     variant: "tonal"
-                    onClicked: if (typeof customizeContextMenuDialogLoader !== "undefined")
-                        window.openLazy(customizeContextMenuDialogLoader, "open", [])
+                    onClicked: window.openCustomizeContextMenu()
                 }
             }
         }
@@ -753,8 +751,7 @@ ColumnLayout {
                 text: qsTr("Customize Sidebar…")
                 icon: "sliders-horizontal"
                 variant: "tonal"
-                onClicked: if (typeof customizePlacesLoader !== "undefined")
-                    window.openLazy(customizePlacesLoader, "open", [])
+                onClicked: window.openCustomizeSidebar()
             }
         }
 
