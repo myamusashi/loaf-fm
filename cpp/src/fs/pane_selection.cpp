@@ -21,14 +21,15 @@ namespace loaf {
         return mRevision;
     }
 
-    bool CPaneSelection::contains(const std::string& path) const {
-        return mSelectedPaths.contains(path);
+    bool CPaneSelection::contains(std::string_view path) const {
+        return !mSelectedPaths.empty() && mSelectedPaths.contains(path);
     }
 
     bool CPaneSelection::isSelected(const QString& path) const {
         if (mSelectedPaths.empty() || path.isEmpty())
             return false;
-        return mSelectedPaths.contains(path.toStdString());
+        const QByteArray utf8 = path.toUtf8();
+        return mSelectedPaths.contains(std::string_view(utf8.constData(), static_cast<std::size_t>(utf8.size())));
     }
 
     QStringList CPaneSelection::selectedPaths(const std::vector<EntryPtr>& visibleRows) const {
@@ -130,7 +131,7 @@ namespace loaf {
     }
 
     void CPaneSelection::invert(const std::vector<EntryPtr>& visibleRows) {
-        std::unordered_set<std::string> next;
+        TPathSet next;
         next.reserve(visibleRows.size());
         for (const auto& e : visibleRows) {
             if (!mSelectedPaths.contains(e->path))
@@ -220,7 +221,7 @@ namespace loaf {
     }
 
     bool CPaneSelection::updateBandRows(const QList<int>& hitRows, const std::vector<EntryPtr>& visibleRows) {
-        std::unordered_set<std::string> next = mBandBasePaths;
+        TPathSet next = mBandBasePaths;
         next.reserve(next.size() + static_cast<std::size_t>(hitRows.size()));
         for (const int row : hitRows) {
             if (row >= 0 && static_cast<std::size_t>(row) < visibleRows.size())

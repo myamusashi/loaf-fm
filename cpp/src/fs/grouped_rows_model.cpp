@@ -32,10 +32,11 @@ namespace loaf {
     }
 
     QHash<int, QByteArray> CGroupedRowsModel::roleNames() const {
-        return {
+        static const QHash<int, QByteArray> kRoles = {
             {IsHeaderRole, "isHeader"}, {TitleRole, "title"}, {GroupIndexRole, "groupIndex"}, {StartIndexRole, "startIndex"},
             {CountRole, "count"},       {YRole, "y"},         {HeightRole, "height"},
         };
+        return kRoles;
     }
 
     void CGroupedRowsModel::clear() {

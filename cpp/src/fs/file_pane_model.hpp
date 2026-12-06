@@ -15,8 +15,11 @@
 
 class QTimer;
 
+#include <array>
 #include <atomic>
 #include <cstdint>
+#include <flat_map>
+#include <functional>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -318,58 +321,77 @@ namespace loaf {
         void loaded();
 
       private:
-        void                                                                          navigateTo(SPaneLocation next, bool recordHistory);
-        void                                                                          updateLocationProperties();
-        void                                                                          startScan(bool resetModel);
-        void                                                                          rebuildVisibleRows(bool forceReset, bool preSorted = false);
-        void                                                                          applyVisibleDiff(std::vector<EntryPtr> nextRows, bool forceReset);
-        void                                                                          syncGroupedRowsModel();
-        void                                                                          loadStarredSet();
-        void                                                                          startMetadataExtraction();
-        void                                                                          notifySelectionChanged();
-        void                                                                          updateSelectionSize();
-        void                                                                          updateDirectorySizeSummary();
-        void                                                                          scheduleHeapTrim();
-        void                                                                          releaseRowsIfLarge(std::size_t previousCount);
+        void                           navigateTo(SPaneLocation next, bool recordHistory);
+        void                           updateLocationProperties();
+        void                           startScan(bool resetModel);
+        void                           rebuildVisibleRows(bool forceReset, bool preSorted = false);
+        void                           applyVisibleDiff(std::vector<EntryPtr> nextRows, bool forceReset);
+        void                           syncGroupedRowsModel();
+        void                           loadStarredSet();
+        void                           startMetadataExtraction();
+        void                           notifySelectionChanged();
+        void                           updateSelectionSize();
+        void                           updateDirectorySizeSummary();
+        void                           scheduleHeapTrim();
+        void                           releaseRowsIfLarge(std::size_t previousCount);
 
-        SPaneLocation                                                                 mLocation;
-        CPaneHistory                                                                  mHistory;
-        QString                                                                       mCurrentPath;
-        QString                                                                       mCurrentDirName;
-        QString                                                                       mBreadcrumbsJson;
-        bool                                                                          mShowHidden = false;
-        SSortSpec                                                                     mSortSpec;
-        QString                                                                       mViewMode = QStringLiteral("grid");
-        QString                                                                       mFilterText;
-        std::string                                                                   mFilterLower;
-        bool                                                                          mLoading = false;
-        QString                                                                       mErrorText;
-        QString                                                                       mDirectorySizeText;
-        QString                                                                       mDirectorySizeState;
-        QString                                                                       mSelectionSizeText;
-        QString                                                                       mSelectionSizeState;
-        QString                                                                       mSearchQuery;
-        bool                                                                          mSearching    = false;
-        int                                                                           mMetaRevision = 0;
-        std::unique_ptr<CPickerFilter>                                                mPickerFilter;
+        SPaneLocation                  mLocation;
+        CPaneHistory                   mHistory;
+        QString                        mCurrentPath;
+        QString                        mCurrentDirName;
+        QString                        mBreadcrumbsJson;
+        bool                           mShowHidden = false;
+        SSortSpec                      mSortSpec;
+        QString                        mViewMode = QStringLiteral("grid");
+        QString                        mFilterText;
+        std::string                    mFilterLower;
+        bool                           mLoading = false;
+        QString                        mErrorText;
+        QString                        mDirectorySizeText;
+        QString                        mDirectorySizeState;
+        QString                        mSelectionSizeText;
+        QString                        mSelectionSizeState;
+        QString                        mSearchQuery;
+        bool                           mSearching    = false;
+        int                            mMetaRevision = 0;
+        std::unique_ptr<CPickerFilter> mPickerFilter;
 
-        std::vector<EntryPtr>                                                         mAllRows;
-        std::vector<EntryPtr>                                                         mVisibleRows;
-        CPaneSelection                                                                mSelection;
-        std::unordered_set<std::string>                                               mStarredPaths;
-        std::vector<std::string>                                                      mExtraColumns;
-        std::unordered_map<std::string, std::unordered_map<std::string, std::string>> mEntryMeta;
-        SDateGroupContext                                                             mDateCtx;
-        std::shared_ptr<std::atomic<std::uint64_t>>                                   mScanGeneration;
-        std::shared_ptr<std::atomic<std::uint64_t>>                                   mMetaGeneration;
-        CGroupedRowsModel*                                                            mGroupedRowsModel           = nullptr;
-        int                                                                           mGroupedCols                = 0;
-        double                                                                        mGroupedCellHeight          = 0.0;
-        double                                                                        mGroupedSectionHeaderHeight = 0.0;
-        bool                                                                          mNavigating                 = false;
-        CFolderWatcher*                                                               mWatcher                    = nullptr;
-        QTimer*                                                                       mHeapTrimTimer              = nullptr;
-        CGuiDispatcher                                                                mDispatcher;
+        struct SRowDisplayCache {
+            const SFileEntry* entry     = nullptr;
+            std::uint64_t     epoch     = 0;
+            std::uint16_t     validMask = 0;
+            QString           name;
+            QString           path;
+            QString           displayName;
+            QString           sizeStr;
+            QString           thumbId;
+            QString           parentPath;
+            QString           dateGroup;
+            QString           groupLabel;
+        };
+
+        using TMetaRowMap = std::flat_map<std::string, std::string, std::less<>>;
+        using TMetaMap    = std::unordered_map<std::string, TMetaRowMap, SStringHash, std::equal_to<>>;
+
+        std::vector<EntryPtr>                                         mAllRows;
+        std::vector<EntryPtr>                                         mVisibleRows;
+        CPaneSelection                                                mSelection;
+        std::unordered_set<std::string, SStringHash, std::equal_to<>> mStarredPaths;
+        std::vector<std::string>                                      mExtraColumns;
+        TMetaMap                                                      mEntryMeta;
+        SDateGroupContext                                             mDateCtx;
+        mutable std::array<SRowDisplayCache, 256>                     mRowCache;
+        std::uint64_t                                                 mRowCacheEpoch = 1;
+        std::shared_ptr<std::atomic<std::uint64_t>>                   mScanGeneration;
+        std::shared_ptr<std::atomic<std::uint64_t>>                   mMetaGeneration;
+        CGroupedRowsModel*                                            mGroupedRowsModel           = nullptr;
+        int                                                           mGroupedCols                = 0;
+        double                                                        mGroupedCellHeight          = 0.0;
+        double                                                        mGroupedSectionHeaderHeight = 0.0;
+        bool                                                          mNavigating                 = false;
+        CFolderWatcher*                                               mWatcher                    = nullptr;
+        QTimer*                                                       mHeapTrimTimer              = nullptr;
+        CGuiDispatcher                                                mDispatcher;
     };
 
 } // namespace loaf

@@ -26,10 +26,32 @@ namespace loaf {
 
     namespace {
 
-        constexpr std::size_t kResetLimit            = 2000;
-        constexpr std::size_t kLargeDirTrimThreshold = 5000;
-        constexpr std::size_t kMaxMetadataEntries    = 2000;
-        constexpr int         kHeapTrimDelayMs       = 2000;
+        constexpr std::size_t   kResetLimit            = 2000;
+        constexpr std::size_t   kLargeDirTrimThreshold = 5000;
+        constexpr std::size_t   kMaxMetadataEntries    = 2000;
+        constexpr int           kHeapTrimDelayMs       = 2000;
+
+        constexpr std::uint16_t kCacheName        = 1U << 0U;
+        constexpr std::uint16_t kCachePath        = 1U << 1U;
+        constexpr std::uint16_t kCacheDisplayName = 1U << 2U;
+        constexpr std::uint16_t kCacheSizeStr     = 1U << 3U;
+        constexpr std::uint16_t kCacheThumbId     = 1U << 4U;
+        constexpr std::uint16_t kCacheParentPath  = 1U << 5U;
+        constexpr std::uint16_t kCacheDateGroup   = 1U << 6U;
+        constexpr std::uint16_t kCacheGroupLabel  = 1U << 7U;
+
+        // Interns static ASCII string literals from CFileClassifier on the GUI thread.
+        [[nodiscard]] QString internStaticLiteral(const char* literal) {
+            if (literal == nullptr || literal[0] == '\0')
+                return {};
+            static std::unordered_map<std::string_view, QString> kCache;
+            const std::string_view                               key(literal);
+            if (const auto it = kCache.find(key); it != kCache.end())
+                return it->second;
+            const auto [it, inserted] = kCache.emplace(key, QString::fromLatin1(literal, static_cast<qsizetype>(key.size())));
+            (void)inserted;
+            return it->second;
+        }
 
     } // namespace
 
@@ -79,27 +101,117 @@ namespace loaf {
     QVariant CFilePaneModel::data(const QModelIndex& index, int role) const {
         if (!index.isValid() || index.row() < 0 || static_cast<std::size_t>(index.row()) >= mVisibleRows.size())
             return {};
-        const SFileEntry& e = *mVisibleRows[static_cast<std::size_t>(index.row())];
+        const std::size_t row = static_cast<std::size_t>(index.row());
+        const SFileEntry& e   = *mVisibleRows[row];
+
+        auto              slot = [&]() -> SRowDisplayCache& {
+            SRowDisplayCache& c = mRowCache[row & (mRowCache.size() - 1U)];
+            if (c.entry != &e || c.epoch != mRowCacheEpoch) {
+                c.entry     = &e;
+                c.epoch     = mRowCacheEpoch;
+                c.validMask = 0;
+            }
+            return c;
+        };
+
         switch (role) {
-            case NameRole: return QString::fromStdString(e.name);
-            case PathRole: return QString::fromStdString(e.path);
+            case NameRole: {
+                auto& c = slot();
+                if ((c.validMask & kCacheName) == 0U) {
+                    c.name = QString::fromStdString(e.name);
+                    c.validMask |= kCacheName;
+                }
+                return c.name;
+            }
+            case PathRole: {
+                auto& c = slot();
+                if ((c.validMask & kCachePath) == 0U) {
+                    c.path = QString::fromStdString(e.path);
+                    c.validMask |= kCachePath;
+                }
+                return c.path;
+            }
             case IsDirRole: return e.isDir;
             case IsSymlinkRole: return e.isSymlink;
             case IsHiddenRole: return e.isHidden;
             case SizeRole: return static_cast<qulonglong>(e.size);
-            case SizeStrRole: return e.isDir ? QString{} : QString::fromStdString(formatSize(e.size));
+            case SizeStrRole: {
+                if (e.isDir)
+                    return QString{};
+                auto& c = slot();
+                if ((c.validMask & kCacheSizeStr) == 0U) {
+                    c.sizeStr = QString::fromStdString(formatSize(e.size));
+                    c.validMask |= kCacheSizeStr;
+                }
+                return c.sizeStr;
+            }
             case ModifiedRole: return static_cast<qlonglong>(e.modified);
-            case IconRole: return QString::fromLatin1(e.icon);
-            case SystemIconRole: return QString::fromLatin1(e.systemIcon);
-            case CategoryRole: return QString::fromLatin1(e.category);
+            case IconRole: return internStaticLiteral(e.icon);
+            case SystemIconRole: return internStaticLiteral(e.systemIcon);
+            case CategoryRole: return internStaticLiteral(e.category);
             case ThumbableRole: return e.thumbable || !e.customIconImage.empty();
-            case ThumbIdRole: return CEntrySerializer::thumbIdFor(e);
-            case DetailRole: return QString::fromStdString(e.detail);
-            case DisplayNameRole: return QString::fromStdString(e.displayName);
-            case StarredRole: return mStarredPaths.contains(e.path);
-            case ParentPathRole: return CEntrySerializer::parentPathString(e.path);
-            case DateGroupRole: return QString::fromStdString(CFileSorter::dateGroupLabel(e.modified, mDateCtx));
-            case GroupLabelRole: return QString::fromStdString(CFileSorter::groupLabel(e, mSortSpec.groupBy, mDateCtx));
+            case ThumbIdRole: {
+                if (!e.thumbable && e.customIconImage.empty())
+                    return QString{};
+                auto& c = slot();
+                if ((c.validMask & kCacheThumbId) == 0U) {
+                    c.thumbId = CEntrySerializer::thumbIdFor(e);
+                    c.validMask |= kCacheThumbId;
+                }
+                return c.thumbId;
+            }
+            case DetailRole: return e.detail.empty() ? QString{} : QString::fromStdString(e.detail);
+            case DisplayNameRole: {
+                auto& c = slot();
+                if ((c.validMask & kCacheDisplayName) == 0U) {
+                    if (e.displayName == e.name) {
+                        if ((c.validMask & kCacheName) == 0U) {
+                            c.name = QString::fromStdString(e.name);
+                            c.validMask |= kCacheName;
+                        }
+                        c.displayName = c.name;
+                    } else {
+                        c.displayName = QString::fromStdString(e.displayName);
+                    }
+                    c.validMask |= kCacheDisplayName;
+                }
+                return c.displayName;
+            }
+            case StarredRole: return !mStarredPaths.empty() && mStarredPaths.contains(e.path);
+            case ParentPathRole: {
+                auto& c = slot();
+                if ((c.validMask & kCacheParentPath) == 0U) {
+                    c.parentPath = CEntrySerializer::parentPathString(e.path);
+                    c.validMask |= kCacheParentPath;
+                }
+                return c.parentPath;
+            }
+            case DateGroupRole: {
+                auto& c = slot();
+                if ((c.validMask & kCacheDateGroup) == 0U) {
+                    c.dateGroup = QString::fromStdString(CFileSorter::dateGroupLabel(e.modified, mDateCtx));
+                    c.validMask |= kCacheDateGroup;
+                }
+                return c.dateGroup;
+            }
+            case GroupLabelRole: {
+                if (mSortSpec.groupBy == "none")
+                    return QString{};
+                auto& c = slot();
+                if ((c.validMask & kCacheGroupLabel) == 0U) {
+                    if (mSortSpec.groupBy == "modified") {
+                        if ((c.validMask & kCacheDateGroup) == 0U) {
+                            c.dateGroup = QString::fromStdString(CFileSorter::dateGroupLabel(e.modified, mDateCtx));
+                            c.validMask |= kCacheDateGroup;
+                        }
+                        c.groupLabel = c.dateGroup;
+                    } else {
+                        c.groupLabel = QString::fromStdString(CFileSorter::groupLabel(e, mSortSpec.groupBy, mDateCtx));
+                    }
+                    c.validMask |= kCacheGroupLabel;
+                }
+                return c.groupLabel;
+            }
             case CustomIconRole: return e.customIconSpec.empty() ? QString{} : QString::fromStdString(e.customIconSpec);
             case SelectedRole: return mSelection.contains(e.path);
             default: return {};
@@ -107,7 +219,7 @@ namespace loaf {
     }
 
     QHash<int, QByteArray> CFilePaneModel::roleNames() const {
-        return {
+        static const QHash<int, QByteArray> kRoles = {
             {NameRole, "name"},
             {PathRole, "path"},
             {IsDirRole, "is_dir"},
@@ -130,6 +242,7 @@ namespace loaf {
             {CustomIconRole, "custom_icon"},
             {SelectedRole, "selected"},
         };
+        return kRoles;
     }
 
     QString CFilePaneModel::locationKind() const {
@@ -835,10 +948,14 @@ namespace loaf {
     }
 
     QString CFilePaneModel::entry_meta(const QString& path, const QString& key) const {
-        const auto it = mEntryMeta.find(path.toStdString());
+        if (mEntryMeta.empty())
+            return {};
+        const QByteArray pUtf8 = path.toUtf8();
+        const auto       it    = mEntryMeta.find(std::string_view(pUtf8.constData(), static_cast<std::size_t>(pUtf8.size())));
         if (it == mEntryMeta.end())
             return {};
-        const auto kit = it->second.find(key.toStdString());
+        const QByteArray kUtf8 = key.toUtf8();
+        const auto       kit   = it->second.find(std::string_view(kUtf8.constData(), static_cast<std::size_t>(kUtf8.size())));
         if (kit == it->second.end())
             return {};
         return QString::fromStdString(kit->second);
@@ -888,7 +1005,15 @@ namespace loaf {
             CGuiDispatcher::post(token, [this, metaGen, genPtr, batch = std::move(batch)]() mutable {
                 if (genPtr->load(std::memory_order_seq_cst) != metaGen)
                     return;
-                mEntryMeta = std::move(batch);
+                TMetaMap converted;
+                converted.reserve(batch.size());
+                for (auto& [filePath, colsMap] : batch) {
+                    TMetaRowMap rowMap;
+                    for (auto& [k, v] : colsMap)
+                        rowMap.emplace(std::move(k), std::move(v));
+                    converted.emplace(std::move(filePath), std::move(rowMap));
+                }
+                mEntryMeta = std::move(converted);
                 ++mMetaRevision;
                 emit meta_revisionChanged();
             });
@@ -1036,6 +1161,7 @@ namespace loaf {
     void CFilePaneModel::rebuildVisibleRows(bool forceReset, bool preSorted) {
         if (!preSorted)
             mDateCtx = SDateGroupContext::create(0);
+        ++mRowCacheEpoch;
         std::vector<EntryPtr> next;
         next.reserve(mAllRows.size());
         const SCompiledFilter compiled = CFileFilter::compile(mFilterLower);
@@ -1053,6 +1179,7 @@ namespace loaf {
     }
 
     void CFilePaneModel::applyVisibleDiff(std::vector<EntryPtr> nextRows, bool forceReset) {
+        ++mRowCacheEpoch;
         const auto changes = forceReset ? std::vector<TListChange<EntryPtr>>{} : CListDiff::diffShared(mVisibleRows, nextRows);
         if (forceReset || changes.size() > kResetLimit) {
             beginResetModel();

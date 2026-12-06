@@ -2,27 +2,68 @@
 
 #include "../core/util.hpp"
 
-#include "qbytearray.h"
 #include "qjsonarray.h"
 #include "qjsondocument.h"
 
+#include <array>
+#include <charconv>
 #include <cstddef>
-#include <filesystem>
+#include <string_view>
 
 namespace loaf {
 
+    namespace {
+
+        constexpr char kHexDigits[16] = {'0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f'};
+
+        void           writeHexToQChar(QChar* dst, std::string_view src) noexcept {
+            for (std::size_t i = 0; i < src.size(); ++i) {
+                const auto b   = static_cast<unsigned char>(src[i]);
+                dst[i * 2]     = QChar(kHexDigits[b >> 4U]);
+                dst[i * 2 + 1] = QChar(kHexDigits[b & 0x0FU]);
+            }
+        }
+
+        [[nodiscard]] QString buildThumbId(std::string_view path, std::int64_t suffixNum) {
+            std::array<char, 32> numBuf{};
+            const auto [ptr, ec]     = std::to_chars(numBuf.data(), numBuf.data() + numBuf.size(), suffixNum);
+            const std::size_t numLen = (ec == std::errc{}) ? static_cast<std::size_t>(ptr - numBuf.data()) : 0;
+
+            QString           out;
+            out.resize(static_cast<qsizetype>(path.size() * 2 + 1 + numLen));
+            QChar* dst = out.data();
+            writeHexToQChar(dst, path);
+            dst[path.size() * 2] = QChar(u'-');
+            for (std::size_t i = 0; i < numLen; ++i)
+                dst[path.size() * 2 + 1 + i] = QChar(numBuf[i]);
+            return out;
+        }
+
+    } // namespace
+
     QString CEntrySerializer::hexEncodePath(const std::string& path) {
-        return QString::fromLatin1(QByteArray::fromStdString(path).toHex());
+        QString out;
+        out.resize(static_cast<qsizetype>(path.size() * 2));
+        writeHexToQChar(out.data(), path);
+        return out;
     }
 
     QString CEntrySerializer::thumbIdFor(const SFileEntry& entry) {
         if (!entry.customIconImage.empty())
-            return QStringLiteral("%1-0").arg(hexEncodePath(entry.customIconImage));
-        return entry.thumbable ? QStringLiteral("%1-%2").arg(hexEncodePath(entry.path)).arg(entry.modified) : QString{};
+            return buildThumbId(entry.customIconImage, 0);
+        return entry.thumbable ? buildThumbId(entry.path, entry.modified) : QString{};
     }
 
     QString CEntrySerializer::parentPathString(const std::string& path) {
-        return QString::fromStdString(std::filesystem::path(path).parent_path().string());
+        const std::string_view sv(path);
+        std::size_t            slash = sv.rfind('/');
+        if (slash == std::string_view::npos)
+            return {};
+        while (slash > 0 && sv[slash - 1] == '/')
+            --slash;
+        if (slash == 0)
+            return QStringLiteral("/");
+        return QString::fromUtf8(sv.data(), static_cast<qsizetype>(slash));
     }
 
     QJsonObject CEntrySerializer::entryToJson(int rowIndex, const SFileEntry& e, const SDateGroupContext& dateCtx, std::string_view groupBy, bool starred) {

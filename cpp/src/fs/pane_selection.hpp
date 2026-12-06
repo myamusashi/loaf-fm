@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../core/util.hpp"
 #include "file_entry.hpp"
 
 #include "qlist.h"
@@ -7,7 +8,9 @@
 #include "qstringlist.h"
 
 #include <cstdint>
+#include <functional>
 #include <string>
+#include <string_view>
 #include <unordered_set>
 #include <vector>
 
@@ -26,7 +29,7 @@ namespace loaf {
         [[nodiscard]] int                 count() const noexcept;
         [[nodiscard]] bool                empty() const noexcept;
         [[nodiscard]] int                 revision() const noexcept;
-        [[nodiscard]] bool                contains(const std::string& path) const;
+        [[nodiscard]] bool                contains(std::string_view path) const;
         [[nodiscard]] bool                isSelected(const QString& path) const;
         [[nodiscard]] QStringList         selectedPaths(const std::vector<EntryPtr>& visibleRows) const;
         [[nodiscard]] SShallowSizeSummary computeShallowSize(const std::vector<EntryPtr>& visibleRows) const;
@@ -48,9 +51,10 @@ namespace loaf {
         void endBand();
 
       private:
-        std::unordered_set<std::string> mSelectedPaths;
-        std::unordered_set<std::string> mBandBasePaths;
-        int                             mRevision = 0;
+        using TPathSet = std::unordered_set<std::string, SStringHash, std::equal_to<>>;
+        TPathSet mSelectedPaths;
+        TPathSet mBandBasePaths;
+        int      mRevision = 0;
     };
 
 } // namespace loaf
