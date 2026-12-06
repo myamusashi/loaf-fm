@@ -1,18 +1,80 @@
 #include "file_sorter.hpp"
 
-#include "file_classifier.hpp"
-
 #include "qstring.h"
 
 #include <algorithm>
 #include <array>
+#include <cstring>
 #include <ctime>
 #include <format>
 #include <optional>
+#include <vector>
 
 namespace loaf {
 
     namespace {
+
+        enum class ESortGroupBy : std::uint8_t {
+            None,
+            Name,
+            Modified,
+            Size,
+            Type,
+        };
+
+        enum class ESortKey : std::uint8_t {
+            Name,
+            Modified,
+            Size,
+            Type,
+        };
+
+        enum class EFoldersOrder : std::uint8_t {
+            First,
+            Last,
+            Mixed,
+        };
+
+        struct SParsedSortSpec {
+            ESortGroupBy  groupBy        = ESortGroupBy::None;
+            bool          groupAscending = true;
+            ESortKey      key            = ESortKey::Name;
+            bool          ascending      = true;
+            EFoldersOrder folders        = EFoldersOrder::First;
+        };
+
+        [[nodiscard]] SParsedSortSpec parseSortSpec(const SSortSpec& spec) noexcept {
+            SParsedSortSpec out;
+            out.groupAscending = spec.groupAscending;
+            out.ascending      = spec.ascending;
+
+            if (spec.groupBy == "name")
+                out.groupBy = ESortGroupBy::Name;
+            else if (spec.groupBy == "modified")
+                out.groupBy = ESortGroupBy::Modified;
+            else if (spec.groupBy == "size")
+                out.groupBy = ESortGroupBy::Size;
+            else if (spec.groupBy == "type")
+                out.groupBy = ESortGroupBy::Type;
+
+            if (spec.key == "modified")
+                out.key = ESortKey::Modified;
+            else if (spec.key == "size")
+                out.key = ESortKey::Size;
+            else if (spec.key == "type")
+                out.key = ESortKey::Type;
+            else
+                out.key = ESortKey::Name;
+
+            if (spec.folders == "last")
+                out.folders = EFoldersOrder::Last;
+            else if (spec.folders == "mixed")
+                out.folders = EFoldersOrder::Mixed;
+            else
+                out.folders = EFoldersOrder::First;
+
+            return out;
+        }
 
         [[nodiscard]] constexpr bool isAsciiDigit(unsigned char c) noexcept {
             return c >= '0' && c <= '9';
@@ -20,6 +82,24 @@ namespace loaf {
 
         [[nodiscard]] constexpr unsigned char toAsciiLower(unsigned char c) noexcept {
             return (c >= 'A' && c <= 'Z') ? static_cast<unsigned char>(c + ('a' - 'A')) : c;
+        }
+
+        [[nodiscard]] constexpr std::string_view extensionSlice(std::string_view name) noexcept {
+            const std::size_t dot = name.rfind('.');
+            if (dot == std::string_view::npos || dot == 0 || dot + 1 >= name.size())
+                return {};
+            return name.substr(dot + 1);
+        }
+
+        [[nodiscard]] std::strong_ordering compareExtensionSlices(std::string_view a, std::string_view b) noexcept {
+            const std::size_t n = std::min(a.size(), b.size());
+            for (std::size_t i = 0; i < n; ++i) {
+                const unsigned char ca = toAsciiLower(static_cast<unsigned char>(a[i]));
+                const unsigned char cb = toAsciiLower(static_cast<unsigned char>(b[i]));
+                if (ca != cb)
+                    return ca <=> cb;
+            }
+            return a.size() <=> b.size();
         }
 
         std::optional<std::tm> checkedLocaltime(std::int64_t ts) {
@@ -30,6 +110,43 @@ namespace loaf {
             if (::localtime_r(&t, &tm) == nullptr)
                 return std::nullopt;
             return tm;
+        }
+
+        struct SComputedDateBucket {
+            SDateBucketKey         key;
+            std::optional<std::tm> tm;
+        };
+
+        [[nodiscard]] SComputedDateBucket computeDateBucket(std::int64_t ts, const SDateGroupContext& ctx) {
+            const auto tm = checkedLocaltime(ts);
+            if (!tm.has_value())
+                return {};
+
+            const std::int32_t year      = tm->tm_year + 1900;
+            const std::int32_t mon       = tm->tm_mon + 1;
+            const std::int32_t mday      = tm->tm_mday;
+            const std::int64_t civilDays = CFileSorter::daysFromCivil(year, static_cast<std::uint32_t>(mon), static_cast<std::uint32_t>(mday));
+            const std::int64_t daysDiff  = ctx.civilDays - civilDays;
+
+            std::int64_t       order = 0;
+            if (daysDiff < 0)
+                order = -1;
+            else if (daysDiff == 0)
+                order = 0;
+            else if (daysDiff == 1)
+                order = 1;
+            else if (daysDiff < ctx.isoWday)
+                order = 2;
+            else if (daysDiff < ctx.isoWday + 7)
+                order = 3;
+            else if (year == ctx.year && mon == ctx.mon)
+                order = 4;
+            else {
+                const std::int64_t monthsAgo = (static_cast<std::int64_t>(ctx.year) * 12 + ctx.mon) - (static_cast<std::int64_t>(year) * 12 + mon);
+                order                        = 10 + std::max<std::int64_t>(0, monthsAgo);
+            }
+
+            return {SDateBucketKey{order, false}, tm};
         }
 
         std::string formatMonthYear(const std::tm& tm) {
@@ -44,15 +161,25 @@ namespace loaf {
             return std::format("{} {}", kMonths[static_cast<std::size_t>(idx)], tm.tm_year + 1900);
         }
 
-        std::strong_ordering reverseOrder(std::strong_ordering ord) {
-            if (ord < 0)
-                return std::strong_ordering::greater;
-            if (ord > 0)
-                return std::strong_ordering::less;
-            return std::strong_ordering::equal;
+        [[nodiscard]] std::string labelFromDateBucket(const SComputedDateBucket& bucket) {
+            if (bucket.key.isUnknown || !bucket.tm.has_value())
+                return "Unknown date";
+            switch (bucket.key.order) {
+                case -1: return "Future";
+                case 0: return "Today";
+                case 1: return "Yesterday";
+                case 2: return "Earlier this week";
+                case 3: return "Last week";
+                case 4: return "Earlier this month";
+                default: return formatMonthYear(*bucket.tm);
+            }
         }
 
-        std::uint8_t sizeBucketRank(const SFileEntry& entry) {
+        [[nodiscard]] constexpr std::strong_ordering reverseOrder(std::strong_ordering ord) noexcept {
+            return 0 <=> ord;
+        }
+
+        [[nodiscard]] constexpr std::uint8_t sizeBucketRank(const SFileEntry& entry) noexcept {
             if (entry.isDir)
                 return 0;
             if (entry.size == 0)
@@ -66,56 +193,160 @@ namespace loaf {
             return 5;
         }
 
-        std::strong_ordering compareNameGroup(std::string_view la, std::string_view lb, bool ascending) {
-            auto rank = [](std::string_view l) -> std::uint8_t {
-                if (l ==
-                        "0\xE2\x80\x93"
-                        "9" ||
-                    l == "0-9")
-                    return 1;
-                if (l == "Other")
-                    return 2;
-                return 0;
-            };
-            auto ord = rank(la) <=> rank(lb);
-            if (ord == 0)
-                ord = CFileSorter::naturalCmp(la, lb);
+        [[nodiscard]] constexpr std::string_view typeGroupLabelView(std::string_view category, bool isDir) noexcept {
+            if (isDir || category == "folder")
+                return "Folders";
+            if (category == "document")
+                return "Documents";
+            if (category == "image")
+                return "Images";
+            if (category == "video")
+                return "Videos";
+            if (category == "audio")
+                return "Audio";
+            if (category == "code")
+                return "Code & Scripts";
+            if (category == "archive")
+                return "Archives";
+            if (category == "text")
+                return "Plain Text";
+            if (category == "font")
+                return "Fonts";
+            if (category == "application")
+                return "Applications";
+            return "Other Files";
+        }
+
+        struct SNameGroupKey {
+            std::uint8_t                   rank = 2;
+            std::uint8_t                   len  = 0;
+            std::array<char, 16>           buf  = {};
+
+            [[nodiscard]] std::string_view view() const noexcept {
+                return std::string_view(buf.data(), len);
+            }
+        };
+
+        [[nodiscard]] SNameGroupKey computeNameGroupKey(std::string_view name) {
+            while (!name.empty() && name.front() == '.')
+                name.remove_prefix(1);
+            if (name.empty())
+                return {2, 0, {}};
+            const unsigned char firstByte = static_cast<unsigned char>(name.front());
+            if (firstByte < 0x80U) {
+                if (firstByte >= '0' && firstByte <= '9')
+                    return {1, 0, {}};
+                if (firstByte >= 'A' && firstByte <= 'Z') {
+                    SNameGroupKey k{0, 1, {}};
+                    k.buf[0] = static_cast<char>(firstByte);
+                    return k;
+                }
+                if (firstByte >= 'a' && firstByte <= 'z') {
+                    SNameGroupKey k{0, 1, {}};
+                    k.buf[0] = static_cast<char>(firstByte - ('a' - 'A'));
+                    return k;
+                }
+                return {2, 0, {}};
+            }
+
+            // First UTF-8 codepoint is at most 4 bytes.
+            const std::size_t sliceLen = std::min<std::size_t>(name.size(), 4);
+            const QString     q        = QString::fromUtf8(name.data(), static_cast<qsizetype>(sliceLen));
+            if (q.isEmpty())
+                return {2, 0, {}};
+            const QChar first = q.at(0);
+            if (first.isLetter()) {
+                const QByteArray utf8 = QString(first).toUpper().toUtf8();
+                SNameGroupKey    k{0, static_cast<std::uint8_t>(std::min<qsizetype>(utf8.size(), 16)), {}};
+                std::memcpy(k.buf.data(), utf8.constData(), k.len);
+                return k;
+            }
+            return {2, 0, {}};
+        }
+
+        [[nodiscard]] std::strong_ordering compareNameGroupKeys(const SNameGroupKey& a, const SNameGroupKey& b, bool ascending) {
+            auto ord = a.rank <=> b.rank;
+            if (ord == 0 && a.rank == 0) {
+                if (a.len == 1 && b.len == 1)
+                    ord = static_cast<unsigned char>(a.buf[0]) <=> static_cast<unsigned char>(b.buf[0]);
+                else
+                    ord = CFileSorter::naturalCmp(a.view(), b.view());
+            }
             return ascending ? ord : reverseOrder(ord);
         }
 
-        std::strong_ordering compareSizeGroup(const SFileEntry& a, const SFileEntry& b, const SSortSpec& spec) {
+        [[nodiscard]] std::strong_ordering compareSizeGroup(const SFileEntry& a, std::uint8_t rankA, const SFileEntry& b, std::uint8_t rankB, EFoldersOrder folders,
+                                                            bool groupAscending) noexcept {
             if (a.isDir && b.isDir)
                 return std::strong_ordering::equal;
             if (a.isDir != b.isDir) {
-                if (spec.folders == "last")
+                if (folders == EFoldersOrder::Last)
                     return a.isDir ? std::strong_ordering::greater : std::strong_ordering::less;
-                if (spec.folders == "mixed") {
+                if (folders == EFoldersOrder::Mixed) {
                     const auto ord = a.isDir ? std::strong_ordering::less : std::strong_ordering::greater;
-                    return spec.groupAscending ? ord : reverseOrder(ord);
+                    return groupAscending ? ord : reverseOrder(ord);
                 }
                 return a.isDir ? std::strong_ordering::less : std::strong_ordering::greater;
             }
-            const auto ord = sizeBucketRank(a) <=> sizeBucketRank(b);
-            return spec.groupAscending ? ord : reverseOrder(ord);
+            const auto ord = rankA <=> rankB;
+            return groupAscending ? ord : reverseOrder(ord);
         }
 
-        std::strong_ordering compareGroupBuckets(const SFileEntry& a, const SFileEntry& b, const SSortSpec& spec, const SDateGroupContext& ctx) {
-            if (spec.groupBy == "name")
-                return compareNameGroup(CFileSorter::nameGroupLabel(a.name), CFileSorter::nameGroupLabel(b.name), spec.groupAscending);
-            if (spec.groupBy == "modified")
-                return CFileSorter::compareDateGroupKeys(CFileSorter::dateBucketKey(a.modified, ctx), CFileSorter::dateBucketKey(b.modified, ctx), spec.groupAscending);
-            if (spec.groupBy == "size")
-                return compareSizeGroup(a, b, spec);
-            if (spec.groupBy == "type") {
-                const auto ord = CFileSorter::naturalCmp(CFileSorter::typeGroupLabel(a.category, a.isDir), CFileSorter::typeGroupLabel(b.category, b.isDir));
-                return spec.groupAscending ? ord : reverseOrder(ord);
+        struct SSortRow {
+            std::size_t       index           = 0;
+            const SFileEntry* entry           = nullptr;
+            SDateBucketKey    dateBucket      = {};
+            bool              modifiedUnknown = false;
+            std::uint8_t      sizeRank        = 0;
+            SNameGroupKey     nameGroup       = {};
+            std::string_view  typeGroup;
+            std::string_view  extSlice;
+        };
+
+        [[nodiscard]] SSortRow makeSortRow(std::size_t idx, const SFileEntry& entry, const SParsedSortSpec& spec, const SDateGroupContext& ctx) {
+            SSortRow row;
+            row.index = idx;
+            row.entry = &entry;
+            if (spec.groupBy == ESortGroupBy::Modified) {
+                row.dateBucket      = computeDateBucket(entry.modified, ctx).key;
+                row.modifiedUnknown = row.dateBucket.isUnknown;
+            } else if (spec.key == ESortKey::Modified) {
+                row.modifiedUnknown = !checkedLocaltime(entry.modified).has_value();
             }
-            return std::strong_ordering::equal;
+            if (spec.groupBy == ESortGroupBy::Name)
+                row.nameGroup = computeNameGroupKey(entry.name);
+            else if (spec.groupBy == ESortGroupBy::Size)
+                row.sizeRank = sizeBucketRank(entry);
+            else if (spec.groupBy == ESortGroupBy::Type)
+                row.typeGroup = typeGroupLabelView(entry.category, entry.isDir);
+            if (spec.key == ESortKey::Type)
+                row.extSlice = extensionSlice(entry.name);
+            return row;
         }
 
-        std::strong_ordering compareIntraBucket(const SFileEntry& a, const SFileEntry& b, const SSortSpec& spec) {
-            if (spec.folders != "mixed" && a.isDir != b.isDir) {
-                if (spec.folders == "last")
+        [[nodiscard]] std::strong_ordering compareSortRows(const SSortRow& ra, const SSortRow& rb, const SParsedSortSpec& spec) {
+            const SFileEntry& a = *ra.entry;
+            const SFileEntry& b = *rb.entry;
+
+            if (spec.groupBy != ESortGroupBy::None) {
+                std::strong_ordering g = std::strong_ordering::equal;
+                switch (spec.groupBy) {
+                    case ESortGroupBy::Name: g = compareNameGroupKeys(ra.nameGroup, rb.nameGroup, spec.groupAscending); break;
+                    case ESortGroupBy::Modified: g = CFileSorter::compareDateGroupKeys(ra.dateBucket, rb.dateBucket, spec.groupAscending); break;
+                    case ESortGroupBy::Size: g = compareSizeGroup(a, ra.sizeRank, b, rb.sizeRank, spec.folders, spec.groupAscending); break;
+                    case ESortGroupBy::Type: {
+                        const auto ord = CFileSorter::naturalCmp(ra.typeGroup, rb.typeGroup);
+                        g              = spec.groupAscending ? ord : reverseOrder(ord);
+                        break;
+                    }
+                    case ESortGroupBy::None: break;
+                }
+                if (g != 0)
+                    return g;
+            }
+
+            if (spec.folders != EFoldersOrder::Mixed && a.isDir != b.isDir) {
+                if (spec.folders == EFoldersOrder::Last)
                     return a.isDir ? std::strong_ordering::greater : std::strong_ordering::less;
                 return a.isDir ? std::strong_ordering::less : std::strong_ordering::greater;
             }
@@ -123,40 +354,41 @@ namespace loaf {
             auto                 byName = [&]() { return CFileSorter::naturalCmp(a.name, b.name); };
 
             std::strong_ordering ord = std::strong_ordering::equal;
-            if (spec.key == "name") {
-                ord = byName();
-                if (!spec.ascending)
-                    ord = reverseOrder(ord);
-            } else if (spec.key == "modified") {
-                const bool aUnk = !checkedLocaltime(a.modified).has_value();
-                const bool bUnk = !checkedLocaltime(b.modified).has_value();
-                if (aUnk && bUnk)
-                    ord = std::strong_ordering::equal;
-                else if (aUnk)
-                    ord = std::strong_ordering::greater;
-                else if (bUnk)
-                    ord = std::strong_ordering::less;
-                else {
-                    ord = b.modified <=> a.modified;
+            switch (spec.key) {
+                case ESortKey::Name:
+                    ord = byName();
                     if (!spec.ascending)
                         ord = reverseOrder(ord);
-                }
-            } else if (spec.key == "size") {
-                ord = a.size <=> b.size;
-                if (ord == 0)
-                    ord = byName();
-                if (!spec.ascending)
-                    ord = reverseOrder(ord);
-            } else if (spec.key == "type") {
-                ord = std::string_view(a.category) <=> std::string_view(b.category);
-                if (ord == 0)
-                    ord = CFileClassifier::extension(a.name) <=> CFileClassifier::extension(b.name);
-                if (ord == 0)
-                    ord = byName();
-                if (!spec.ascending)
-                    ord = reverseOrder(ord);
-            } else {
-                ord = byName();
+                    break;
+                case ESortKey::Modified:
+                    if (ra.modifiedUnknown && rb.modifiedUnknown)
+                        ord = std::strong_ordering::equal;
+                    else if (ra.modifiedUnknown)
+                        ord = std::strong_ordering::greater;
+                    else if (rb.modifiedUnknown)
+                        ord = std::strong_ordering::less;
+                    else {
+                        ord = b.modified <=> a.modified;
+                        if (!spec.ascending)
+                            ord = reverseOrder(ord);
+                    }
+                    break;
+                case ESortKey::Size:
+                    ord = a.size <=> b.size;
+                    if (ord == 0)
+                        ord = byName();
+                    if (!spec.ascending)
+                        ord = reverseOrder(ord);
+                    break;
+                case ESortKey::Type:
+                    ord = std::string_view(a.category) <=> std::string_view(b.category);
+                    if (ord == 0)
+                        ord = compareExtensionSlices(ra.extSlice, rb.extSlice);
+                    if (ord == 0)
+                        ord = byName();
+                    if (!spec.ascending)
+                        ord = reverseOrder(ord);
+                    break;
             }
 
             if (ord == 0)
@@ -164,6 +396,28 @@ namespace loaf {
             if (ord == 0)
                 ord = a.path <=> b.path;
             return ord;
+        }
+
+        template <typename T>
+        void applyPermutationInPlace(std::span<T> items, const std::vector<SSortRow>& rows) {
+            const std::size_t n = items.size();
+            std::vector<bool> done(n, false);
+            for (std::size_t i = 0; i < n; ++i) {
+                if (done[i] || rows[i].index == i) {
+                    done[i] = true;
+                    continue;
+                }
+                T           tmp = std::move(items[i]);
+                std::size_t cur = i;
+                while (rows[cur].index != i) {
+                    const std::size_t next = rows[cur].index;
+                    items[cur]             = std::move(items[next]);
+                    done[cur]              = true;
+                    cur                    = next;
+                }
+                items[cur] = std::move(tmp);
+                done[cur]  = true;
+            }
         }
 
     } // namespace
@@ -234,62 +488,17 @@ namespace loaf {
     }
 
     SDateBucketKey CFileSorter::dateBucketKey(std::int64_t ts, const SDateGroupContext& ctx) {
-        const auto tm = checkedLocaltime(ts);
-        if (!tm.has_value())
-            return SDateBucketKey{};
-
-        const std::int32_t year      = tm->tm_year + 1900;
-        const std::int32_t mon       = tm->tm_mon + 1;
-        const std::int32_t mday      = tm->tm_mday;
-        const std::int64_t civilDays = daysFromCivil(year, static_cast<std::uint32_t>(mon), static_cast<std::uint32_t>(mday));
-        const std::int64_t daysDiff  = ctx.civilDays - civilDays;
-
-        if (daysDiff < 0)
-            return {-1, false};
-        if (daysDiff == 0)
-            return {0, false};
-        if (daysDiff == 1)
-            return {1, false};
-        if (daysDiff < ctx.isoWday)
-            return {2, false};
-        if (daysDiff < ctx.isoWday + 7)
-            return {3, false};
-        if (year == ctx.year && mon == ctx.mon)
-            return {4, false};
-        const std::int64_t monthsAgo = (static_cast<std::int64_t>(ctx.year) * 12 + ctx.mon) - (static_cast<std::int64_t>(year) * 12 + mon);
-        return {10 + std::max<std::int64_t>(0, monthsAgo), false};
+        return computeDateBucket(ts, ctx).key;
     }
 
     std::string CFileSorter::dateGroupLabel(std::int64_t ts, const SDateGroupContext& ctx) {
-        const auto tm = checkedLocaltime(ts);
-        if (!tm.has_value())
-            return "Unknown date";
-
-        const std::int32_t year      = tm->tm_year + 1900;
-        const std::int32_t mon       = tm->tm_mon + 1;
-        const std::int32_t mday      = tm->tm_mday;
-        const std::int64_t civilDays = daysFromCivil(year, static_cast<std::uint32_t>(mon), static_cast<std::uint32_t>(mday));
-        const std::int64_t daysDiff  = ctx.civilDays - civilDays;
-
-        if (daysDiff < 0)
-            return "Future";
-        if (daysDiff == 0)
-            return "Today";
-        if (daysDiff == 1)
-            return "Yesterday";
-        if (daysDiff < ctx.isoWday)
-            return "Earlier this week";
-        if (daysDiff < ctx.isoWday + 7)
-            return "Last week";
-        if (year == ctx.year && mon == ctx.mon)
-            return "Earlier this month";
-        return formatMonthYear(*tm);
+        return labelFromDateBucket(computeDateBucket(ts, ctx));
     }
 
     SDateGroupInfo CFileSorter::dateGroupInfo(std::int64_t ts, std::int64_t nowTs) {
-        const auto ctx = SDateGroupContext::create(nowTs);
-        const auto key = dateBucketKey(ts, ctx);
-        return {dateGroupLabel(ts, ctx), key.order};
+        const auto ctx    = SDateGroupContext::create(nowTs);
+        const auto bucket = computeDateBucket(ts, ctx);
+        return {labelFromDateBucket(bucket), bucket.key.order};
     }
 
     std::strong_ordering CFileSorter::compareDateGroupKeys(SDateBucketKey a, SDateBucketKey b, bool ascending) {
@@ -304,20 +513,13 @@ namespace loaf {
     }
 
     std::string CFileSorter::nameGroupLabel(std::string_view name) {
-        while (!name.empty() && name.front() == '.')
-            name.remove_prefix(1);
-        if (name.empty())
-            return "Other";
-        const QString q = QString::fromUtf8(name.data(), static_cast<qsizetype>(name.size()));
-        if (q.isEmpty())
-            return "Other";
-        const QChar first = q.at(0);
-        if (first.isDigit() && first.unicode() < 128)
+        const SNameGroupKey k = computeNameGroupKey(name);
+        if (k.rank == 1)
             return "0\xE2\x80\x93"
                    "9";
-        if (first.isLetter())
-            return QString(first).toUpper().toStdString();
-        return "Other";
+        if (k.rank == 2)
+            return "Other";
+        return std::string(k.view());
     }
 
     std::string CFileSorter::sizeGroupLabel(const SFileEntry& entry) {
@@ -335,27 +537,7 @@ namespace loaf {
     }
 
     std::string CFileSorter::typeGroupLabel(std::string_view category, bool isDir) {
-        if (isDir || category == "folder")
-            return "Folders";
-        if (category == "document")
-            return "Documents";
-        if (category == "image")
-            return "Images";
-        if (category == "video")
-            return "Videos";
-        if (category == "audio")
-            return "Audio";
-        if (category == "code")
-            return "Code & Scripts";
-        if (category == "archive")
-            return "Archives";
-        if (category == "text")
-            return "Plain Text";
-        if (category == "font")
-            return "Fonts";
-        if (category == "application")
-            return "Applications";
-        return "Other Files";
+        return std::string(typeGroupLabelView(category, isDir));
     }
 
     std::string CFileSorter::groupLabel(const SFileEntry& entry, std::string_view groupBy, const SDateGroupContext& ctx) {
@@ -375,11 +557,8 @@ namespace loaf {
     }
 
     std::strong_ordering CFileSorter::compareWithCtx(const SFileEntry& a, const SFileEntry& b, const SSortSpec& spec, const SDateGroupContext& ctx) {
-        if (!spec.groupBy.empty() && spec.groupBy != "none") {
-            if (const auto g = compareGroupBuckets(a, b, spec, ctx); g != 0)
-                return g;
-        }
-        return compareIntraBucket(a, b, spec);
+        const SParsedSortSpec parsed = parseSortSpec(spec);
+        return compareSortRows(makeSortRow(0, a, parsed, ctx), makeSortRow(1, b, parsed, ctx), parsed);
     }
 
     void CFileSorter::sort(std::span<SFileEntry> entries, const SSortSpec& spec) {
@@ -387,11 +566,27 @@ namespace loaf {
     }
 
     void CFileSorter::sortWithCtx(std::span<SFileEntry> entries, const SSortSpec& spec, const SDateGroupContext& ctx) {
-        std::ranges::sort(entries, [&](const SFileEntry& a, const SFileEntry& b) { return compareWithCtx(a, b, spec, ctx) < 0; });
+        if (entries.size() <= 1)
+            return;
+        const SParsedSortSpec parsed = parseSortSpec(spec);
+        std::vector<SSortRow> rows;
+        rows.reserve(entries.size());
+        for (std::size_t i = 0; i < entries.size(); ++i)
+            rows.push_back(makeSortRow(i, entries[i], parsed, ctx));
+        std::ranges::sort(rows, [&](const SSortRow& a, const SSortRow& b) { return compareSortRows(a, b, parsed) < 0; });
+        applyPermutationInPlace(entries, rows);
     }
 
     void CFileSorter::sortShared(std::span<EntryPtr> entries, const SSortSpec& spec, const SDateGroupContext& ctx) {
-        std::ranges::sort(entries, [&](const EntryPtr& a, const EntryPtr& b) { return compareWithCtx(*a, *b, spec, ctx) < 0; });
+        if (entries.size() <= 1)
+            return;
+        const SParsedSortSpec parsed = parseSortSpec(spec);
+        std::vector<SSortRow> rows;
+        rows.reserve(entries.size());
+        for (std::size_t i = 0; i < entries.size(); ++i)
+            rows.push_back(makeSortRow(i, *entries[i], parsed, ctx));
+        std::ranges::sort(rows, [&](const SSortRow& a, const SSortRow& b) { return compareSortRows(a, b, parsed) < 0; });
+        applyPermutationInPlace(entries, rows);
     }
 
 } // namespace loaf
