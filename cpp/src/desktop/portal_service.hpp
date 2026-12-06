@@ -2,6 +2,7 @@
 
 #include "../core/error.hpp"
 #include "portal_filter.hpp"
+#include "portal_request_normalizer.hpp"
 
 #include "qdbusabstractadaptor.h"
 #include "qdbusargument.h"
@@ -25,15 +26,6 @@
 namespace loaf {
 
     class CNativeBridge;
-
-    namespace portal {
-
-        [[nodiscard]] bool                 isValidDbusRequestHandle(std::string_view handle);
-
-        [[nodiscard]] TResult<QJsonObject> normalizeRequest(std::string_view rawJson);
-        [[nodiscard]] std::string          normalizeRequestJson(std::string_view rawJson);
-
-    } // namespace portal
 
     // D-Bus wire types for org.freedesktop.impl.portal.FileChooser.
     struct SPortalPattern {

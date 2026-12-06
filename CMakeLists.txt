@@ -237,6 +237,8 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/desktop/file_info_provider.cpp
     cpp/src/desktop/portal_filter.hpp
     cpp/src/desktop/portal_filter.cpp
+    cpp/src/desktop/portal_request_normalizer.hpp
+    cpp/src/desktop/portal_request_normalizer.cpp
     cpp/src/desktop/portal_service.hpp
     cpp/src/desktop/portal_service.cpp
     cpp/src/network/network_service.hpp
