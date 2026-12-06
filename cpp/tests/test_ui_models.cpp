@@ -1,6 +1,7 @@
 #include "../src/ui/batch_rename_model.hpp"
 #include "../src/ui/keymap_registry.hpp"
 #include "../src/ui/loaf_format.hpp"
+#include "../src/ui/pc_dashboard_controller.hpp"
 #include "../src/ui/properties_controller.hpp"
 #include "../src/ui/theme_palette.hpp"
 
@@ -38,7 +39,7 @@ namespace loaf {
                 {QStringLiteral("is_owner"), true},
                 {QStringLiteral("size_str"), QStringLiteral("4.2 MB (4,404,019 bytes)")},
                 {QStringLiteral("device"), QStringLiteral("/dev/nvme0n1p2")},
-                {QStringLiteral("custom_icon_spec"), QStringLiteral(R"({"kind":"glyph","name":"star"})")},
+                {QStringLiteral("custom_icon_spec"), QStringLiteral("{\"kind\":\"glyph\",\"name\":\"star\"}")},
             });
             QCOMPARE(ctrl.mode(), 0755);
             QCOMPARE(ctrl.octalModeText(), QStringLiteral("755"));
@@ -58,11 +59,9 @@ namespace loaf {
             ctrl.applyDirSizeText(QStringLiteral("12.5 GB (12,345 bytes), 400 items"));
             QCOMPARE(ctrl.shortDirSize(), QStringLiteral("12.5 GB"));
 
-            ctrl.applyDetailsJson(QStringLiteral(R"([
-                {"category":"Image","label":"Width","value":"1920"},
-                {"category":"Camera","label":"Model","value":"X100V"},
-                {"category":"Image","label":"Height","value":"1080"}
-            ])"));
+            ctrl.applyDetailsJson(QStringLiteral("[{\"category\":\"Image\",\"label\":\"Width\",\"value\":\"1920\"},"
+                                                 "{\"category\":\"Camera\",\"label\":\"Model\",\"value\":\"X100V\"},"
+                                                 "{\"category\":\"Image\",\"label\":\"Height\",\"value\":\"1080\"}]"));
             QCOMPARE(ctrl.detailGroups().size(), 2);
             QCOMPARE(ctrl.detailGroups().at(0).toMap().value(QStringLiteral("name")).toString(), QStringLiteral("Image"));
             QCOMPARE(ctrl.detailGroups().at(0).toMap().value(QStringLiteral("rows")).toList().size(), 2);
@@ -73,6 +72,50 @@ namespace loaf {
             QVERIFY(ctrl.checksumMatches());
             ctrl.setCompareHash(QStringLiteral("deadbeef"));
             QVERIFY(!ctrl.checksumMatches());
+        }
+
+        void pcDashboardControllerNormalizationAndAggregation() {
+            CPcDashboardController ctrl;
+            ctrl.applyCustomizationJson(QStringLiteral("[\"external\",\"unknown\",\"places\",\"places\"]"),
+                                        QStringLiteral("{\"places\":{\"visible\":false,\"view\":\"carousel\"},\"frequent\":{\"view\":\"invalid\"}}"));
+            QCOMPARE(ctrl.sectionOrder(),
+                     (QStringList{QStringLiteral("external"), QStringLiteral("places"), QStringLiteral("frequent"), QStringLiteral("internal"), QStringLiteral("remotes"),
+                                  QStringLiteral("network")}));
+            QVERIFY(!ctrl.isSectionVisible(QStringLiteral("places")));
+            QCOMPARE(ctrl.sectionView(QStringLiteral("places")), QStringLiteral("carousel"));
+            QCOMPARE(ctrl.sectionView(QStringLiteral("frequent")), QStringLiteral("carousel"));
+
+            ctrl.reorderSection(0, 1);
+            QCOMPARE(ctrl.sectionOrder().at(0), QStringLiteral("places"));
+            QCOMPARE(ctrl.sectionOrder().at(1), QStringLiteral("external"));
+            ctrl.toggleSectionVisibility(QStringLiteral("places"));
+            QVERIFY(ctrl.isSectionVisible(QStringLiteral("places")));
+            ctrl.setSectionView(QStringLiteral("places"), QStringLiteral("grid"));
+            QCOMPARE(ctrl.sectionView(QStringLiteral("places")), QStringLiteral("grid"));
+
+            ctrl.updateDrivesJson(QStringLiteral("[{\"device\":\"/dev/nvme0n1p2\",\"is_external\":false,\"total_bytes\":1000,\"used_bytes\":250},"
+                                                 "{\"device\":\"/dev/nvme0n1p3\",\"is_external\":false,\"total_bytes\":3000,\"used_bytes\":750},"
+                                                 "{\"device\":\"/dev/sdb1\",\"is_external\":true,\"total_bytes\":500,\"used_bytes\":100}]"));
+            QCOMPARE(ctrl.internalDrives().size(), 2);
+            QCOMPARE(ctrl.externalDrives().size(), 1);
+            QCOMPARE(ctrl.totalInternalBytes(), 4000.0);
+            QCOMPARE(ctrl.usedInternalBytes(), 1000.0);
+            QCOMPARE(ctrl.freeInternalBytes(), 3000.0);
+            QCOMPARE(ctrl.overallUsage(), 0.25);
+
+            ctrl.updateDiscoveredServersJson(QStringLiteral("[{\"server\":\"nas\",\"name\":\"NAS\",\"address\":\"192.168.1.5\",\"ignored\":false},"
+                                                            "{\"server\":\"old\",\"name\":\"Old\",\"ignored\":true}]"));
+            QCOMPARE(ctrl.discoveredServers().size(), 1);
+            QCOMPARE(ctrl.serverSubtitle(ctrl.discoveredServers().at(0).toMap()), QStringLiteral("nas  \u00b7  192.168.1.5"));
+
+            ctrl.updateNetworkAndPlacesJson(QStringLiteral("[{\"id\":\"p1\",\"protocol\":\"smb\",\"server\":\"nas\",\"connected\":true},"
+                                                           "{\"id\":\"p2\",\"protocol\":\"webdav\",\"server\":\"dav\",\"connected\":false}]"),
+                                            QStringLiteral("[{\"id\":\"home\",\"kind\":\"place\",\"name\":\"Home\"},"
+                                                           "{\"id\":\"b1\",\"kind\":\"network\",\"name\":\"FTP\",\"path\":\"ftp://host\"},"
+                                                           "{\"id\":\"b2\",\"kind\":\"network\",\"profile_id\":\"p1\",\"name\":\"Dup\"}]"));
+            QCOMPARE(ctrl.quickPlaces().size(), 1);
+            QCOMPARE(ctrl.remoteItems().size(), 3);
+            QCOMPARE(ctrl.connectedRemotes(), 1);
         }
 
         void loafFormatQuickLookHtml() {
