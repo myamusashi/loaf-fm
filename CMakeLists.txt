@@ -225,6 +225,8 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/fs/file_pane_model.cpp
     cpp/src/desktop/theme_engine.hpp
     cpp/src/desktop/theme_engine.cpp
+    cpp/src/desktop/input_event_filter.hpp
+    cpp/src/desktop/input_event_filter.cpp
     cpp/src/desktop/native_bridge.hpp
     cpp/src/desktop/native_bridge.cpp
     cpp/src/desktop/mime_matcher.hpp
