@@ -63,10 +63,27 @@ namespace loaf {
             return it->second;
         }
 
-        void gioSetName(std::string_view path, std::optional<std::string_view> name) {
-            const auto gio = which("gio");
-            if (!gio)
-                return;
+        void gioRunStep(const QString& gioProgram, QStringList firstArgs, std::optional<QStringList> secondArgs = std::nullopt) {
+            SAsyncProcessSpec spec;
+            spec.program       = gioProgram;
+            spec.args          = std::move(firstArgs);
+            spec.timeoutMs     = 3000;
+            spec.discardOutput = true;
+            if (secondArgs.has_value()) {
+                CAsyncProcess::start(std::move(spec), [gioProgram, nextArgs = std::move(*secondArgs)](const SAsyncProcessResult&) mutable {
+                    SAsyncProcessSpec nextSpec;
+                    nextSpec.program       = gioProgram;
+                    nextSpec.args          = std::move(nextArgs);
+                    nextSpec.timeoutMs     = 3000;
+                    nextSpec.discardOutput = true;
+                    CAsyncProcess::start(std::move(nextSpec), {});
+                });
+            } else {
+                CAsyncProcess::start(std::move(spec), {});
+            }
+        }
+
+        QStringList gioNameArgs(std::string_view path, std::optional<std::string_view> name) {
             QStringList args{QStringLiteral("set")};
             if (name) {
                 args << QString::fromUtf8(path.data(), static_cast<qsizetype>(path.size())) << QStringLiteral("metadata::custom-icon-name")
@@ -75,18 +92,10 @@ namespace loaf {
                 args << QStringLiteral("-t") << QStringLiteral("unset") << QString::fromUtf8(path.data(), static_cast<qsizetype>(path.size()))
                      << QStringLiteral("metadata::custom-icon-name");
             }
-            SAsyncProcessSpec spec;
-            spec.program       = QString::fromStdString(gio->string());
-            spec.args          = std::move(args);
-            spec.timeoutMs     = 3000;
-            spec.discardOutput = true;
-            CAsyncProcess::start(std::move(spec), {});
+            return args;
         }
 
-        void gioSetIcon(std::string_view path, const std::optional<std::filesystem::path>& icon) {
-            const auto gio = which("gio");
-            if (!gio)
-                return;
+        QStringList gioIconArgs(std::string_view path, const std::optional<std::filesystem::path>& icon) {
             QStringList args{QStringLiteral("set")};
             if (icon) {
                 const std::string uri = "file://" + encodeFilePath(*icon);
@@ -95,12 +104,28 @@ namespace loaf {
                 args << QStringLiteral("-t") << QStringLiteral("unset") << QString::fromUtf8(path.data(), static_cast<qsizetype>(path.size()))
                      << QStringLiteral("metadata::custom-icon");
             }
-            SAsyncProcessSpec spec;
-            spec.program       = QString::fromStdString(gio->string());
-            spec.args          = std::move(args);
-            spec.timeoutMs     = 3000;
-            spec.discardOutput = true;
-            CAsyncProcess::start(std::move(spec), {});
+            return args;
+        }
+
+        void gioSetName(std::string_view path, std::optional<std::string_view> name) {
+            const auto gio = which("gio");
+            if (!gio)
+                return;
+            gioRunStep(QString::fromStdString(gio->string()), gioNameArgs(path, name));
+        }
+
+        void gioSetIcon(std::string_view path, const std::optional<std::filesystem::path>& icon) {
+            const auto gio = which("gio");
+            if (!gio)
+                return;
+            gioRunStep(QString::fromStdString(gio->string()), gioIconArgs(path, icon));
+        }
+
+        void gioSetIconThenName(std::string_view path, const std::optional<std::filesystem::path>& icon, std::optional<std::string_view> name) {
+            const auto gio = which("gio");
+            if (!gio)
+                return;
+            gioRunStep(QString::fromStdString(gio->string()), gioIconArgs(path, icon), gioNameArgs(path, name));
         }
 
         void removeOwnedCustomIcon(const std::optional<std::string>& old) {
@@ -186,9 +211,10 @@ namespace loaf {
             saveCustomIcons(map);
         }
         removeOwnedCustomIcon(old);
-        gioSetIcon(path, std::nullopt);
         if (kind == QLatin1StringView("theme"))
-            gioSetName(path, name.toStdString());
+            gioSetIconThenName(path, std::nullopt, name.toStdString());
+        else
+            gioSetIcon(path, std::nullopt);
         return {};
     }
 
@@ -280,8 +306,7 @@ namespace loaf {
             }
         }
         removeOwnedCustomIcon(old);
-        gioSetIcon(path, std::nullopt);
-        gioSetName(path, std::nullopt);
+        gioSetIconThenName(path, std::nullopt, std::nullopt);
     }
 
 } // namespace loaf
