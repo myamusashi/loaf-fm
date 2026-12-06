@@ -15,6 +15,7 @@
 #include "ui/sidebar_model.hpp"
 #include "ui/sidebar_preferences.hpp"
 #include "ui/theme_palette.hpp"
+#include "ui/view_prefs_controller.hpp"
 
 #include "qqmlengine.h"
 #include "qqmlintegration.h"
@@ -97,6 +98,12 @@ namespace loaf {
         Q_GADGET
         QML_FOREIGN(CSidebarModel)
         QML_NAMED_ELEMENT(SidebarModel)
+    };
+
+    struct SViewPrefsControllerForeign {
+        Q_GADGET
+        QML_FOREIGN(CViewPrefsController)
+        QML_NAMED_ELEMENT(ViewPrefsController)
     };
 
     struct SLoafCoreForeign {
