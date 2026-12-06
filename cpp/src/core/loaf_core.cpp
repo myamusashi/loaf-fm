@@ -9,6 +9,7 @@
 #include "../desktop/quick_look_provider.hpp"
 #include "../desktop/theme_engine.hpp"
 #include "../desktop/thumbnail_provider.hpp"
+#include "../desktop/xdg_collections_store.hpp"
 #include "../fs/archive_service.hpp"
 #include "../fs/file_operation_runner.hpp"
 #include "../fs/folder_watcher.hpp"
@@ -512,7 +513,7 @@ namespace loaf {
                 push(std::move(o));
             }
 
-            for (const auto& bm : CDesktopIntegration::bookmarks()) {
+            for (const auto& bm : CXdgCollectionsStore::bookmarks()) {
                 if (const auto localPath = bm.path()) {
                     const std::string id = "bookmark:" + localPath->string();
                     QJsonObject       o;
@@ -550,7 +551,7 @@ namespace loaf {
             for (const auto& o : items)
                 arr.append(o);
 
-            for (const auto& bm : CDesktopIntegration::bookmarks()) {
+            for (const auto& bm : CXdgCollectionsStore::bookmarks()) {
                 if (!bm.path().has_value()) {
                     if (const auto netPlace = networkPlaceFromBookmark(SBookmarkEntry{bm.uri, bm.label}))
                         arr.append(*netPlace);
@@ -603,20 +604,20 @@ namespace loaf {
     }
 
     void CLoafCore::add_bookmark(const QString& path) {
-        if (const auto res = CDesktopIntegration::addBookmark(std::filesystem::path(path.toStdString())); !res.has_value())
+        if (const auto res = CXdgCollectionsStore::addBookmark(std::filesystem::path(path.toStdString())); !res.has_value())
             emit notify(QStringLiteral("error"), res.error().toQString());
         load_places();
     }
 
     void CLoafCore::remove_bookmark(const QString& path) {
-        if (const auto res = CDesktopIntegration::removeBookmark(std::filesystem::path(path.toStdString())); !res.has_value())
+        if (const auto res = CXdgCollectionsStore::removeBookmark(std::filesystem::path(path.toStdString())); !res.has_value())
             emit notify(QStringLiteral("error"), res.error().toQString());
         load_places();
     }
 
     bool CLoafCore::is_bookmarked(const QString& path) const {
         const std::filesystem::path target(path.toStdString());
-        for (const auto& bm : CDesktopIntegration::bookmarks()) {
+        for (const auto& bm : CXdgCollectionsStore::bookmarks()) {
             if (bm.path() == target)
                 return true;
         }
@@ -626,7 +627,7 @@ namespace loaf {
     void CLoafCore::edit_place(const QString& id, const QString& name, const QString& path) {
         if (id.startsWith(QLatin1StringView("bookmark:"))) {
             const std::filesystem::path p = path.isEmpty() ? std::filesystem::path(id.mid(9).toStdString()) : std::filesystem::path(path.toStdString());
-            (void)CDesktopIntegration::renameBookmark(p, name.toStdString());
+            (void)CXdgCollectionsStore::renameBookmark(p, name.toStdString());
         }
         load_places();
     }
@@ -1310,7 +1311,7 @@ namespace loaf {
 
     void CLoafCore::set_starred(const QString& pathsJson, bool on) {
         for (const auto& p : parseLocalPaths(pathsJson.toStdString()))
-            (void)CDesktopIntegration::setStarred(p, on);
+            (void)CXdgCollectionsStore::setStarred(p, on);
         emit starred_changed();
     }
 
@@ -1409,7 +1410,7 @@ namespace loaf {
     void CLoafCore::open_item(const QString& path) {
         const std::filesystem::path p(path.toStdString());
         const QString               mime = QMimeDatabase().mimeTypeForFile(path).name();
-        CDesktopIntegration::addRecent(p, mime.toStdString());
+        CXdgCollectionsStore::addRecent(p, mime.toStdString());
         if (const auto app = CDesktopIntegration::defaultFor(mime.toStdString())) {
             if (const auto res = CDesktopIntegration::launchApp(*app, {p}); res.has_value())
                 return;

@@ -2,7 +2,7 @@
 
 #include "../core/settings_store.hpp"
 #include "../core/util.hpp"
-#include "../desktop/desktop_integration.hpp"
+#include "../desktop/xdg_collections_store.hpp"
 #include "../desktop/metadata_extractor.hpp"
 #include "../desktop/custom_icon_store.hpp"
 #include "../desktop/thumbnail_provider.hpp"
@@ -1524,7 +1524,7 @@ namespace loaf {
 
     void CFilePaneModel::loadStarredSet() {
         mStarredPaths.clear();
-        for (const auto& p : CDesktopIntegration::starred())
+        for (const auto& p : CXdgCollectionsStore::starred())
             mStarredPaths.insert(p.string());
     }
 
@@ -1874,7 +1874,7 @@ namespace loaf {
                     }
                 }
             } else if (loc.kind == ELocationKind::Recent) {
-                const auto items = CDesktopIntegration::recentFiles(200);
+                const auto items = CXdgCollectionsStore::recentFiles(200);
                 shared.reserve(items.size());
                 for (const auto& p : items) {
                     if (auto entry = entryFromPath(p, p.parent_path().string()); entry.has_value()) {
@@ -1883,7 +1883,7 @@ namespace loaf {
                     }
                 }
             } else if (loc.kind == ELocationKind::Starred) {
-                const auto items = CDesktopIntegration::starred();
+                const auto items = CXdgCollectionsStore::starred();
                 shared.reserve(items.size());
                 for (const auto& p : items) {
                     if (auto entry = entryFromPath(p, p.parent_path().string()); entry.has_value()) {
