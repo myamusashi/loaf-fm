@@ -12,6 +12,7 @@
 #include "ui/pc_dashboard_controller.hpp"
 #include "ui/picker_controller.hpp"
 #include "ui/properties_controller.hpp"
+#include "ui/sidebar_model.hpp"
 #include "ui/sidebar_preferences.hpp"
 #include "ui/theme_palette.hpp"
 
@@ -90,6 +91,12 @@ namespace loaf {
         Q_GADGET
         QML_FOREIGN(CAppPreferences)
         QML_NAMED_ELEMENT(AppPreferences)
+    };
+
+    struct SSidebarModelForeign {
+        Q_GADGET
+        QML_FOREIGN(CSidebarModel)
+        QML_NAMED_ELEMENT(SidebarModel)
     };
 
     struct SLoafCoreForeign {
