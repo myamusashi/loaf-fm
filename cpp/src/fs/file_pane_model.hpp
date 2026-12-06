@@ -1,14 +1,11 @@
 #pragma once
 
 #include "../core/gui_dispatcher.hpp"
-#include "directory_scanner.hpp"
+#include "file_entry.hpp"
 #include "file_sorter.hpp"
-#include "folder_watcher.hpp"
 #include "grouped_rows_model.hpp"
-#include "list_diff.hpp"
 #include "pane_location.hpp"
 #include "pane_selection.hpp"
-#include "size_totals.hpp"
 
 #include "qabstractitemmodel.h"
 #include "qqmlintegration.h"
@@ -20,18 +17,15 @@ class QTimer;
 
 #include <atomic>
 #include <cstdint>
-#include <filesystem>
 #include <memory>
-#include <optional>
-#include <span>
 #include <string>
-#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
 namespace loaf {
 
+    class CFolderWatcher;
     class CPickerFilter;
 
     // Ownership: QML-parented when instantiated in FilePane / PickerWindow, or C++-parented in tests.
@@ -375,8 +369,6 @@ namespace loaf {
         bool                                                                          mNavigating                 = false;
         CFolderWatcher*                                                               mWatcher                    = nullptr;
         QTimer*                                                                       mHeapTrimTimer              = nullptr;
-        CSizeLane                                                                     mDirSizeLane;
-        CSizeLane                                                                     mSelSizeLane;
         CGuiDispatcher                                                                mDispatcher;
     };
 
