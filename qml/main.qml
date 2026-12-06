@@ -1968,6 +1968,7 @@ ApplicationWindow {
 
     Theme {
         id: theme
+        coreBackend: core
         // Archives open like folders on double click.
         property bool browseArchives: true
     }
