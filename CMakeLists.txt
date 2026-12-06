@@ -432,7 +432,7 @@ qt_add_qml_module(loaf_qml_core
 
 qt_add_library(loaf_qml_theme STATIC)
 target_link_libraries(loaf_qml_theme PUBLIC loaf_qml_core PRIVATE loaf_compile_options)
-loaf_pch(loaf_qml_theme)
+loaf_pch(loaf_qml_theme SET qml)
 qt_add_qml_module(loaf_qml_theme
     URI Loaf.Theme
     VERSION 1.0
@@ -446,6 +446,7 @@ qt_add_qml_module(loaf_qml_theme
 
 qt_add_library(loaf_qml_shaders STATIC)
 target_link_libraries(loaf_qml_shaders PUBLIC Qt6::Qml Qt6::Quick PRIVATE loaf_compile_options)
+loaf_pch(loaf_qml_shaders SET qml)
 qt_add_qml_module(loaf_qml_shaders
     URI Loaf.Shaders
     VERSION 1.0
@@ -498,10 +499,11 @@ target_include_directories(m3shapes_lib
         "${CMAKE_CURRENT_SOURCE_DIR}/cpp/m3shapes"
 )
 target_link_libraries(m3shapes_lib PUBLIC Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick)
+loaf_pch(m3shapes_lib SET m3shapes)
 
 qt_add_library(loaf_qml_components STATIC)
 target_link_libraries(loaf_qml_components PUBLIC loaf_qml_core loaf_qml_theme loaf_qml_shaders m3shapes_lib PRIVATE loaf_compile_options)
-loaf_pch(loaf_qml_components)
+loaf_pch(loaf_qml_components SET qml)
 qt_add_qml_module(loaf_qml_components
     URI Loaf.Components
     VERSION 1.0
@@ -542,7 +544,7 @@ qt_add_qml_module(loaf_qml_components
 
 qt_add_library(loaf_qml_filepane STATIC)
 target_link_libraries(loaf_qml_filepane PUBLIC loaf_qml_components PRIVATE loaf_compile_options)
-loaf_pch(loaf_qml_filepane)
+loaf_pch(loaf_qml_filepane SET qml)
 qt_add_qml_module(loaf_qml_filepane
     URI Loaf.FilePane
     VERSION 1.0
@@ -566,7 +568,7 @@ qt_add_qml_module(loaf_qml_filepane
 
 qt_add_library(loaf_qml_dialogs STATIC)
 target_link_libraries(loaf_qml_dialogs PUBLIC loaf_qml_components PRIVATE loaf_compile_options)
-loaf_pch(loaf_qml_dialogs)
+loaf_pch(loaf_qml_dialogs SET qml)
 qt_add_qml_module(loaf_qml_dialogs
     URI Loaf.Dialogs
     VERSION 1.0
@@ -606,7 +608,7 @@ set_source_files_properties(qml/settings/SettingsSearch.qml PROPERTIES QT_QML_SI
 
 qt_add_library(loaf_qml_settings STATIC)
 target_link_libraries(loaf_qml_settings PUBLIC loaf_qml_components PRIVATE loaf_compile_options)
-loaf_pch(loaf_qml_settings)
+loaf_pch(loaf_qml_settings SET qml)
 qt_add_qml_module(loaf_qml_settings
     URI Loaf.Settings
     VERSION 1.0
@@ -635,7 +637,7 @@ qt_add_qml_module(loaf_qml_settings
 
 qt_add_library(loaf_qml_app STATIC)
 target_link_libraries(loaf_qml_app PUBLIC loaf_qml_filepane loaf_qml_dialogs loaf_qml_settings PRIVATE loaf_compile_options)
-loaf_pch(loaf_qml_app)
+loaf_pch(loaf_qml_app SET qml)
 qt_add_qml_module(loaf_qml_app
     URI Loaf.App
     VERSION 1.0
@@ -682,7 +684,7 @@ target_link_libraries(loaf_backend
     PRIVATE
         loaf_compile_options
 )
-loaf_pch(loaf_backend)
+loaf_pch(loaf_backend SET qml)
 
 qt_add_qml_module(loaf_backend
     URI Loaf
@@ -702,6 +704,26 @@ if(LOAF_TS_FILES)
         RESOURCE_PREFIX "/i18n"
     )
 endif()
+
+foreach(LOAF_QML_MOD IN ITEMS
+    loaf_qml_core
+    loaf_qml_theme
+    loaf_qml_shaders
+    m3shapes_lib
+    loaf_qml_components
+    loaf_qml_filepane
+    loaf_qml_dialogs
+    loaf_qml_settings
+    loaf_qml_app
+    loaf_backend
+)
+    if(TARGET "${LOAF_QML_MOD}plugin")
+        loaf_pch("${LOAF_QML_MOD}plugin" SET qtplugin)
+    endif()
+    if(TARGET "${LOAF_QML_MOD}plugin_init")
+        loaf_pch("${LOAF_QML_MOD}plugin_init" SET qtplugin)
+    endif()
+endforeach()
 
 # Main executable
 qt_add_executable(loaf

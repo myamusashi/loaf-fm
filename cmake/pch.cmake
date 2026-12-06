@@ -18,13 +18,16 @@ function(loaf_add_pchset arg_SETNAME)
         return()
     endif()
 
-    cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "HEADERS;DEPENDENCIES;LIBRARIES")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "HEADERS;DEPENDENCIES;LIBRARIES;DEFINITIONS")
 
     set(LIBNAME "loaf-pchset-${arg_SETNAME}")
 
     add_library(${LIBNAME} STATIC EXCLUDE_FROM_ALL "${CMAKE_BINARY_DIR}/pchstub.cpp")
     set_target_properties(${LIBNAME} PROPERTIES AUTOMOC OFF)
     target_link_libraries(${LIBNAME} PRIVATE ${arg_LIBRARIES})
+    if(arg_DEFINITIONS)
+        target_compile_definitions(${LIBNAME} PRIVATE ${arg_DEFINITIONS})
+    endif()
     foreach(dep IN LISTS arg_DEPENDENCIES)
         target_include_directories(${LIBNAME} SYSTEM PUBLIC
             $<TARGET_PROPERTY:${dep},INTERFACE_INCLUDE_DIRECTORIES>
@@ -71,4 +74,50 @@ loaf_add_pchset(common
         Qt6::Concurrent
     HEADERS
         "${CMAKE_SOURCE_DIR}/cpp/pch/loaf_pch.hpp"
+)
+
+loaf_add_pchset(qml
+    DEPENDENCIES
+        Qt6::Core
+        Qt6::Gui
+        Qt6::Qml
+        Qt6::Quick
+    LIBRARIES
+        loaf_compile_options
+        Qt6::Core
+        Qt6::Gui
+        Qt6::Qml
+        Qt6::Quick
+    HEADERS
+        "${CMAKE_SOURCE_DIR}/cpp/pch/loaf_qml_pch.hpp"
+)
+
+loaf_add_pchset(qtplugin
+    DEPENDENCIES
+        Qt6::Core
+        Qt6::Qml
+    LIBRARIES
+        Qt6::Core
+        Qt6::Qml
+    DEFINITIONS
+        QT_DEPRECATED_WARNINGS
+        QT_PLUGIN
+        QT_STATICPLUGIN
+    HEADERS
+        "${CMAKE_SOURCE_DIR}/cpp/pch/loaf_plugin_pch.hpp"
+)
+
+loaf_add_pchset(m3shapes
+    DEPENDENCIES
+        Qt6::Core
+        Qt6::Gui
+        Qt6::Qml
+        Qt6::Quick
+    LIBRARIES
+        Qt6::Core
+        Qt6::Gui
+        Qt6::Qml
+        Qt6::Quick
+    HEADERS
+        "${CMAKE_SOURCE_DIR}/cpp/pch/loaf_m3shapes_pch.hpp"
 )

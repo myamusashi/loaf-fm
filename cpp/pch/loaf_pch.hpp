@@ -3,8 +3,6 @@
 #include "qabstractitemmodel.h"
 #include "qbytearray.h"
 #include "qcoreapplication.h"
-#include "qdbusconnection.h"
-#include "qdbusextratypes.h"
 #include "qdir.h"
 #include "qfile.h"
 #include "qfileinfo.h"
@@ -19,9 +17,6 @@
 #include "qpointer.h"
 #include "qprocess.h"
 #include "qqmlengine.h"
-#include "qqmlintegration.h"
-#include "qquickitem.h"
-#include "qregularexpression.h"
 #include "qstring.h"
 #include "qstringlist.h"
 #include "qtimer.h"
@@ -29,19 +24,20 @@
 #include "qvariant.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <filesystem>
-#include <flat_map>
 #include <format>
+#include <fstream>
 #include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <print>
 #include <span>
 #include <string>
 #include <string_view>
