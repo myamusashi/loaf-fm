@@ -671,7 +671,7 @@ namespace loaf {
 
     void CNativeBridge::computeChecksums(const QString& path) {
         const auto token = mDispatcher.token();
-        runBulk([this, token, path]() {
+        runBulk([this, token, path](std::stop_token stopToken) {
             const QByteArray rawPath = path.toUtf8();
             CScopedFd        fd(::open(rawPath.constData(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC));
             if (!fd.isValid()) {
@@ -685,10 +685,14 @@ namespace loaf {
                 CGuiDispatcher::post(token, [this, path, err]() { emit checksumsReady(path, QString{}, QString{}, err); });
                 return;
             }
-            QCryptographicHash md5(QCryptographicHash::Md5);
-            QCryptographicHash sha256(QCryptographicHash::Sha256);
-            QByteArray         buf(64 * 1024, Qt::Uninitialized);
+            QCryptographicHash    md5(QCryptographicHash::Md5);
+            QCryptographicHash    sha256(QCryptographicHash::Sha256);
+            QByteArray            buf(64 * 1024, Qt::Uninitialized);
+            std::size_t           bytesSinceYield     = 0;
+            constexpr std::size_t kChecksumYieldBytes = 4U * 1024U * 1024U;
             for (;;) {
+                if (stopToken.stop_requested())
+                    return;
                 const ssize_t n = ::read(fd.get(), buf.data(), static_cast<std::size_t>(buf.size()));
                 if (n < 0) {
                     if (errno == EINTR)
@@ -702,7 +706,14 @@ namespace loaf {
                 const QByteArrayView chunk(buf.constData(), static_cast<qsizetype>(n));
                 md5.addData(chunk);
                 sha256.addData(chunk);
+                bytesSinceYield += static_cast<std::size_t>(n);
+                if (bytesSinceYield >= kChecksumYieldBytes) {
+                    bytesSinceYield = 0;
+                    yieldToInteractive();
+                }
             }
+            if (stopToken.stop_requested())
+                return;
             const QString md5Hex    = QString::fromLatin1(md5.result().toHex());
             const QString sha256Hex = QString::fromLatin1(sha256.result().toHex());
             CGuiDispatcher::post(token, [this, path, md5Hex, sha256Hex]() { emit checksumsReady(path, md5Hex, sha256Hex, QString{}); });

@@ -6,6 +6,23 @@
 
 namespace loaf {
 
+    namespace {
+
+        thread_local std::stop_token gCurrentStopToken;
+        thread_local bool            gInInteractiveExecution = false;
+
+        struct SStopTokenGuard {
+            std::stop_token previous;
+            explicit SStopTokenGuard(std::stop_token next) : previous(std::move(gCurrentStopToken)) {
+                gCurrentStopToken = std::move(next);
+            }
+            ~SStopTokenGuard() {
+                gCurrentStopToken = std::move(previous);
+            }
+        };
+
+    } // namespace
+
     CWorkerThread::CWorkerThread() : mThread([this](std::stop_token stopToken) { runLoop(std::move(stopToken)); }) {}
 
     CWorkerThread::~CWorkerThread() {
@@ -57,6 +74,35 @@ namespace loaf {
         return mThread.get_id();
     }
 
+    std::stop_token CWorkerThread::currentStopToken() noexcept {
+        return gCurrentStopToken;
+    }
+
+    void CWorkerThread::drainInteractiveIfPending() {
+        if (!mHasInteractive.load(std::memory_order_acquire))
+            return;
+        if (std::this_thread::get_id() != mThread.get_id() || gInInteractiveExecution)
+            return;
+
+        gInInteractiveExecution = true;
+        for (;;) {
+            TTask task;
+            {
+                std::scoped_lock lock(mMutex);
+                if (mShuttingDown || gCurrentStopToken.stop_requested() || mInteractiveQueue.empty()) {
+                    mHasInteractive.store(!mInteractiveQueue.empty(), std::memory_order_release);
+                    break;
+                }
+                task = std::move(mInteractiveQueue.front());
+                mInteractiveQueue.pop_front();
+                mHasInteractive.store(!mInteractiveQueue.empty(), std::memory_order_release);
+            }
+            if (task)
+                task(gCurrentStopToken);
+        }
+        gInInteractiveExecution = false;
+    }
+
     void CWorkerThread::waitUntilIdle() {
         std::unique_lock lock(mMutex);
         mIdleCv.wait(lock, [this]() { return !mBusy && mInteractiveQueue.empty() && mBulkQueue.empty(); });
@@ -89,8 +135,10 @@ namespace loaf {
     }
 
     void CWorkerThread::runLoop(std::stop_token stopToken) {
+        SStopTokenGuard tokenGuard(stopToken);
         for (;;) {
             TTask task;
+            bool  isInteractive = false;
             {
                 std::unique_lock lock(mMutex);
                 mCv.wait(lock, stopToken, [this]() { return mShuttingDown || !mInteractiveQueue.empty() || !mBulkQueue.empty(); });
@@ -100,7 +148,8 @@ namespace loaf {
                     return;
                 }
                 if (!mInteractiveQueue.empty()) {
-                    task = std::move(mInteractiveQueue.front());
+                    task          = std::move(mInteractiveQueue.front());
+                    isInteractive = true;
                     mInteractiveQueue.pop_front();
                     mHasInteractive.store(!mInteractiveQueue.empty(), std::memory_order_release);
                 } else if (!mBulkQueue.empty()) {
@@ -112,8 +161,11 @@ namespace loaf {
                 mBusy = true;
             }
 
-            if (task)
+            if (task) {
+                gInInteractiveExecution = isInteractive;
                 task(stopToken);
+                gInInteractiveExecution = false;
+            }
 
             {
                 std::scoped_lock lock(mMutex);

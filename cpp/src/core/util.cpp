@@ -1,5 +1,7 @@
 #include "util.hpp"
 
+#include "worker_thread.hpp"
+
 #include "qcoreapplication.h"
 #include "qprocess.h"
 #include "qrunnable.h"
@@ -352,9 +354,35 @@ namespace loaf {
             interactiveThreadPool()->start(new CTaskRunnable(std::move(task)));
     }
 
+    void runInteractive(std::move_only_function<void(std::stop_token)> task) {
+        if (task)
+            interactiveThreadPool()->start(new CTaskRunnable([fn = std::move(task)]() mutable { fn(std::stop_token{}); }));
+    }
+
     void runBulk(std::move_only_function<void()> task) {
         if (task)
             bulkThreadPool()->start(new CTaskRunnable(std::move(task)));
+    }
+
+    void runBulk(std::move_only_function<void(std::stop_token)> task) {
+        if (task)
+            bulkThreadPool()->start(new CTaskRunnable([fn = std::move(task)]() mutable { fn(std::stop_token{}); }));
+    }
+
+    bool hasInteractivePending() noexcept {
+        return CWorkerThread::shared().hasInteractivePending();
+    }
+
+    void yieldToInteractive() {
+        CWorkerThread::shared().drainInteractiveIfPending();
+    }
+
+    std::stop_token workerStopToken() noexcept {
+        return CWorkerThread::currentStopToken();
+    }
+
+    bool workerStopRequested() noexcept {
+        return CWorkerThread::currentStopToken().stop_requested();
     }
 
     void shutdownThreadPools(int timeoutMs) {

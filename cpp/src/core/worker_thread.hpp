@@ -18,22 +18,24 @@ namespace loaf {
         CWorkerThread();
         ~CWorkerThread();
 
-        CWorkerThread(const CWorkerThread&)                            = delete ("CWorkerThread owns a single std::jthread and cannot be copied");
-        CWorkerThread& operator=(const CWorkerThread&)                 = delete ("CWorkerThread owns a single std::jthread and cannot be copied");
-        CWorkerThread(CWorkerThread&&)                                 = delete ("CWorkerThread owns a single std::jthread and cannot be moved");
-        CWorkerThread&                      operator=(CWorkerThread&&) = delete ("CWorkerThread owns a single std::jthread and cannot be moved");
+        CWorkerThread(const CWorkerThread&)                             = delete ("CWorkerThread owns a single std::jthread and cannot be copied");
+        CWorkerThread& operator=(const CWorkerThread&)                  = delete ("CWorkerThread owns a single std::jthread and cannot be copied");
+        CWorkerThread(CWorkerThread&&)                                  = delete ("CWorkerThread owns a single std::jthread and cannot be moved");
+        CWorkerThread&                       operator=(CWorkerThread&&) = delete ("CWorkerThread owns a single std::jthread and cannot be moved");
 
-        void                                postInteractive(TTask task);
-        void                                postInteractive(std::move_only_function<void()> task);
-        void                                postBulk(TTask task);
-        void                                postBulk(std::move_only_function<void()> task);
+        void                                 postInteractive(TTask task);
+        void                                 postInteractive(std::move_only_function<void()> task);
+        void                                 postBulk(TTask task);
+        void                                 postBulk(std::move_only_function<void()> task);
 
-        [[nodiscard]] bool                  hasInteractivePending() const noexcept;
-        [[nodiscard]] std::thread::id       workerThreadId() const noexcept;
-        void                                waitUntilIdle();
-        void                                shutdown();
+        [[nodiscard]] bool                   hasInteractivePending() const noexcept;
+        [[nodiscard]] std::thread::id        workerThreadId() const noexcept;
+        void                                 drainInteractiveIfPending();
+        void                                 waitUntilIdle();
+        void                                 shutdown();
 
-        [[nodiscard]] static CWorkerThread& shared();
+        [[nodiscard]] static CWorkerThread&  shared();
+        [[nodiscard]] static std::stop_token currentStopToken() noexcept;
 
       private:
         void                        runLoop(std::stop_token stopToken);

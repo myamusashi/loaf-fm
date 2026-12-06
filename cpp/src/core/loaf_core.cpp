@@ -153,7 +153,11 @@ namespace loaf {
                 mCancelFlag(std::move(cancelFlag)), mTotalBytes(totalBytes), mOnProgress(std::move(onProgress)), mStart(std::chrono::steady_clock::now()), mLastReport(mStart) {}
 
             [[nodiscard]] bool cancelled() const override {
-                return mCancelFlag && mCancelFlag->load(std::memory_order_relaxed);
+                return (mCancelFlag && mCancelFlag->load(std::memory_order_relaxed)) || workerStopRequested();
+            }
+
+            void yield() override {
+                yieldToInteractive();
             }
 
             void advance(std::uint64_t bytes, const std::filesystem::path&) override {
@@ -856,8 +860,9 @@ namespace loaf {
             QString                                                              firstError;
 
             for (const auto& src : paths) {
-                if (cancelFlag->load(std::memory_order_relaxed))
+                if (cancelFlag->load(std::memory_order_relaxed) || workerStopRequested())
                     break;
+                yieldToInteractive();
                 std::filesystem::path target = dest / src.filename();
                 std::error_code       ec;
                 const bool            exists = std::filesystem::exists(target, ec) || std::filesystem::is_symlink(target, ec);
@@ -953,8 +958,9 @@ namespace loaf {
             std::vector<STrashedItem> trashed;
             QJsonArray                failed;
             for (const auto& p : paths) {
-                if (cancelFlag->load(std::memory_order_relaxed))
+                if (cancelFlag->load(std::memory_order_relaxed) || workerStopRequested())
                     break;
+                yieldToInteractive();
                 if (auto res = CTrashService::trash(p); res.has_value())
                     trashed.push_back(std::move(*res));
                 else
@@ -985,8 +991,9 @@ namespace loaf {
         runBulk([this, token, paths, opId, cancelFlag]() {
             QString firstError;
             for (const auto& p : paths) {
-                if (cancelFlag->load(std::memory_order_relaxed))
+                if (cancelFlag->load(std::memory_order_relaxed) || workerStopRequested())
                     break;
+                yieldToInteractive();
                 TResult<void> res;
                 if (CTrashService::isInTrash(p)) {
                     if (const auto item = CTrashService::lookup(p))

@@ -5,6 +5,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <stop_token>
 
 namespace loaf {
 
@@ -27,8 +28,8 @@ namespace loaf {
 
         [[nodiscard]] virtual bool                   supportsMime(const QString& mimeType) const = 0;
 
-        [[nodiscard]] virtual SThumbnailRenderResult render(const QString& filePath, int targetSize, std::chrono::milliseconds timeout,
-                                                            const std::atomic<bool>& cancelled) const = 0;
+        [[nodiscard]] virtual SThumbnailRenderResult render(const QString& filePath, int targetSize, std::chrono::milliseconds timeout, const std::atomic<bool>& cancelled,
+                                                            std::stop_token stopToken = {}) const = 0;
     };
 
 } // namespace loaf
