@@ -13,6 +13,7 @@
 #include "entry_serializer.hpp"
 #include "file_classifier.hpp"
 #include "file_filter.hpp"
+#include "picker_filter.hpp"
 #include "search_service.hpp"
 #include "trash_service.hpp"
 
@@ -92,7 +93,7 @@ namespace loaf {
 
     CFilePaneModel::CFilePaneModel(QObject* parent) :
         QAbstractListModel(parent), mLocation{ELocationKind::Dir, homeDir(), {}, {}, false}, mShowHidden(CSettingsStore::getBool("show_hidden", false)),
-        mViewMode(QString::fromStdString(CSettingsStore::getOr("view_mode", "grid"))), mDateCtx(SDateGroupContext::create(0)),
+        mViewMode(QString::fromStdString(CSettingsStore::getOr("view_mode", "grid"))), mPickerFilter(std::make_unique<CPickerFilter>()), mDateCtx(SDateGroupContext::create(0)),
         mScanGeneration(std::make_shared<std::atomic<std::uint64_t>>(0)), mMetaGeneration(std::make_shared<std::atomic<std::uint64_t>>(0)),
         mGroupedRowsModel(new CGroupedRowsModel(this)), mDispatcher(this) {
         mSortSpec.groupBy        = CSettingsStore::getOr("group_by", "none");
@@ -908,48 +909,7 @@ namespace loaf {
     }
 
     void CFilePaneModel::set_picker_rules(const QString& filterJson, bool directoriesOnly) {
-        mDirsOnlyPicker = directoriesOnly;
-        mPickerFilter.reset();
-        mPickerMimeMatcher.reset();
-        if (!filterJson.isEmpty()) {
-            const QJsonDocument doc = QJsonDocument::fromJson(filterJson.toUtf8());
-            if (doc.isObject()) {
-                QJsonObject obj = doc.object();
-                if (!obj.contains(QStringLiteral("name")))
-                    obj.insert(QStringLiteral("name"), QStringLiteral("filter"));
-                if (auto parsed = portal::SFilter::fromJson(obj); parsed.has_value()) {
-                    mPickerFilter = std::move(*parsed);
-                } else if (obj.value(QStringLiteral("patterns")).isArray()) {
-                    portal::SFilter fallback;
-                    fallback.name = obj.value(QStringLiteral("name")).toString().toStdString();
-                    for (const QJsonValue& v : obj.value(QStringLiteral("patterns")).toArray()) {
-                        if (v.isString()) {
-                            fallback.patterns.push_back(portal::SFilterPattern::create(portal::EFilterKind::Glob, v.toString().toStdString()));
-                        } else if (v.isArray()) {
-                            const QJsonArray pair = v.toArray();
-                            if (pair.size() == 2 && pair.at(0).isString() && pair.at(1).isString()) {
-                                const QString kindStr = pair.at(0).toString();
-                                if (kindStr == QLatin1StringView("glob"))
-                                    fallback.patterns.push_back(portal::SFilterPattern::create(portal::EFilterKind::Glob, pair.at(1).toString().toStdString()));
-                                else if (kindStr == QLatin1StringView("mime"))
-                                    fallback.patterns.push_back(portal::SFilterPattern::create(portal::EFilterKind::MimeType, pair.at(1).toString().toStdString()));
-                            }
-                        }
-                    }
-                    if (!fallback.patterns.empty())
-                        mPickerFilter = std::move(fallback);
-                }
-            }
-        }
-        if (mPickerFilter.has_value()) {
-            QStringList mimes;
-            for (const portal::SFilterPattern& pat : mPickerFilter->patterns) {
-                if (pat.kind == portal::EFilterKind::MimeType)
-                    mimes.append(QString::fromStdString(pat.pattern));
-            }
-            if (!mimes.isEmpty())
-                mPickerMimeMatcher.emplace(mimes);
-        }
+        mPickerFilter->setRules(filterJson, directoriesOnly);
         rebuildVisibleRows(false);
     }
 
@@ -1254,15 +1214,8 @@ namespace loaf {
         for (const auto& entry : mAllRows) {
             if (!CFileFilter::visible(*entry, mShowHidden, mFilterLower))
                 continue;
-            if (mDirsOnlyPicker && !entry->isDir)
+            if (!mPickerFilter->matches(*entry))
                 continue;
-            if (mPickerFilter.has_value() && !mPickerFilter->patterns.empty() && !entry->isDir) {
-                const bool match = mPickerFilter->matches(entry->name, [&](std::string_view fname, const portal::SFilter&) {
-                    return mPickerMimeMatcher.has_value() && mPickerMimeMatcher->matches(QString::fromUtf8(fname.data(), static_cast<qsizetype>(fname.size())));
-                });
-                if (!match)
-                    continue;
-            }
             next.push_back(entry);
         }
         if (!preSorted)

@@ -1,8 +1,6 @@
 #pragma once
 
 #include "../core/gui_dispatcher.hpp"
-#include "../desktop/mime_matcher.hpp"
-#include "../desktop/portal_filter.hpp"
 #include "directory_scanner.hpp"
 #include "file_sorter.hpp"
 #include "folder_watcher.hpp"
@@ -33,6 +31,8 @@ class QTimer;
 #include <vector>
 
 namespace loaf {
+
+    class CPickerFilter;
 
     // Ownership: QML-parented when instantiated in FilePane / PickerWindow, or C++-parented in tests.
     class CFilePaneModel : public QAbstractListModel {
@@ -355,11 +355,9 @@ namespace loaf {
         QString                                                                       mSelectionSizeText;
         QString                                                                       mSelectionSizeState;
         QString                                                                       mSearchQuery;
-        bool                                                                          mSearching      = false;
-        int                                                                           mMetaRevision   = 0;
-        bool                                                                          mDirsOnlyPicker = false;
-        std::optional<portal::SFilter>                                                mPickerFilter;
-        std::optional<CMimeFilterMatcher>                                             mPickerMimeMatcher;
+        bool                                                                          mSearching    = false;
+        int                                                                           mMetaRevision = 0;
+        std::unique_ptr<CPickerFilter>                                                mPickerFilter;
 
         std::vector<EntryPtr>                                                         mAllRows;
         std::vector<EntryPtr>                                                         mVisibleRows;

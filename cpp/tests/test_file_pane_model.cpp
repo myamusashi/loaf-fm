@@ -2,6 +2,7 @@
 #include "../src/fs/archive_entries.hpp"
 #include "../src/fs/file_filter.hpp"
 #include "../src/fs/file_pane_model.hpp"
+#include "../src/fs/picker_filter.hpp"
 
 #include "qelapsedtimer.h"
 #include "qsignalspy.h"
@@ -30,6 +31,7 @@ namespace loaf {
         void interactiveSortChangeRebuildsGroupedModelOnce();
         void paneHistoryNavigationAndStateSerialization();
         void paneSelectionTracksRevisionsBandAndShallowSize();
+        void pickerFilterMatchesGlobsMimesAndDirectoriesOnly();
     };
 
     void CFilePaneModelTest::locationsRoundTrip() {
@@ -450,6 +452,35 @@ namespace loaf {
 
         QVERIFY(sel.trim({rows[0]}));
         QCOMPARE(sel.selectedPaths(rows), QStringList{QStringLiteral("/tmp/sel/a.txt")});
+    }
+
+    void CFilePaneModelTest::pickerFilterMatchesGlobsMimesAndDirectoriesOnly() {
+        SFileEntry dirEntry;
+        dirEntry.name  = "Docs";
+        dirEntry.isDir = true;
+        SFileEntry pngEntry;
+        pngEntry.name = "image.png";
+        SFileEntry txtEntry;
+        txtEntry.name = "readme.txt";
+        SFileEntry binEntry;
+        binEntry.name = "blob.bin";
+
+        CPickerFilter filter;
+        QVERIFY(filter.matches(binEntry));
+
+        filter.setRules(QStringLiteral(R"({"patterns":["*.png"]})"), false);
+        QVERIFY(filter.matches(dirEntry));
+        QVERIFY(filter.matches(pngEntry));
+        QVERIFY(!filter.matches(txtEntry));
+
+        filter.setRules(QStringLiteral(R"({"patterns":[["mime","text/plain"]]})"), false);
+        QVERIFY(filter.matches(dirEntry));
+        QVERIFY(filter.matches(txtEntry));
+        QVERIFY(!filter.matches(binEntry));
+
+        filter.setRules(QString{}, true);
+        QVERIFY(filter.matches(dirEntry));
+        QVERIFY(!filter.matches(pngEntry));
     }
 
 } // namespace loaf
