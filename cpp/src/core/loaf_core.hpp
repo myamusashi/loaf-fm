@@ -1,8 +1,5 @@
 #pragma once
 
-#include "gui_dispatcher.hpp"
-#include "undo_stack.hpp"
-
 #include "qobject.h"
 #include "qqmlintegration.h"
 #include "qstring.h"
@@ -14,6 +11,7 @@ namespace loaf {
     class CAppLaunchService;
     class CAppearanceController;
     class CDriveController;
+    class CFileOperationsController;
     class CNetworkController;
     class COperationTracker;
     class CPlacesController;
@@ -69,17 +67,11 @@ namespace loaf {
         [[nodiscard]] QString smbDiscoveredJson() const;
         [[nodiscard]] bool    smbDiscoveryScanning() const;
         [[nodiscard]] bool    busy() const;
-        [[nodiscard]] bool    canUndo() const {
-            return mUndoStack.canUndo();
-        }
-        [[nodiscard]] bool canRedo() const {
-            return mUndoStack.canRedo();
-        }
-        [[nodiscard]] bool trashEmpty() const {
-            return mTrashEmpty;
-        }
-        [[nodiscard]] bool cloudflaredReady() const;
-        [[nodiscard]] bool lowEndHardware() const;
+        [[nodiscard]] bool    canUndo() const;
+        [[nodiscard]] bool    canRedo() const;
+        [[nodiscard]] bool    trashEmpty() const;
+        [[nodiscard]] bool    cloudflaredReady() const;
+        [[nodiscard]] bool    lowEndHardware() const;
 
         // C++ camelCase API (kept for existing tests)
         Q_INVOKABLE QString getSetting(const QString& key) const;
@@ -240,22 +232,14 @@ namespace loaf {
         void template_created(const QString& destDir, const QString& createdPath, const QString& error);
 
       private:
-        void                   refreshTrashEmpty();
-        void                   refreshUndoSignals();
-
-        COperationTracker*     mOperationTracker = nullptr;
-        CShareController*      mShareController  = nullptr;
-        CDriveController*      mDriveController  = nullptr;
-        CAppearanceController* mAppearance       = nullptr;
-        CAppLaunchService*     mAppLaunch        = nullptr;
-        CNetworkController*    mNetwork          = nullptr;
-        CPlacesController*     mPlaces           = nullptr;
-
-        bool                   mTrashEmpty = true;
-
-        CUndoStack             mUndoStack;
-        bool                   mUndoBusy = false;
-        CGuiDispatcher         mDispatcher;
+        COperationTracker*         mOperationTracker = nullptr;
+        CShareController*          mShareController  = nullptr;
+        CDriveController*          mDriveController  = nullptr;
+        CAppearanceController*     mAppearance       = nullptr;
+        CAppLaunchService*         mAppLaunch        = nullptr;
+        CNetworkController*        mNetwork          = nullptr;
+        CPlacesController*         mPlaces           = nullptr;
+        CFileOperationsController* mFileOps          = nullptr;
     };
 
 } // namespace loaf

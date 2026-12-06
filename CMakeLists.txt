@@ -212,6 +212,8 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/core/network_controller.cpp
     cpp/src/core/places_controller.hpp
     cpp/src/core/places_controller.cpp
+    cpp/src/core/file_operations_controller.hpp
+    cpp/src/core/file_operations_controller.cpp
     cpp/src/core/loaf_core.hpp
     cpp/src/core/loaf_core.cpp
     cpp/src/fs/file_entry.hpp

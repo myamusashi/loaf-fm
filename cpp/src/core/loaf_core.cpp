@@ -1,20 +1,12 @@
 #include "loaf_core.hpp"
 
-#include "../desktop/custom_icon_store.hpp"
-#include "../desktop/file_info_provider.hpp"
-#include "../desktop/metadata_extractor.hpp"
 #include "../desktop/native_bridge.hpp"
-#include "../desktop/quick_look_provider.hpp"
 #include "../desktop/thumbnail_provider.hpp"
-#include "../desktop/xdg_collections_store.hpp"
-#include "../fs/archive_service.hpp"
-#include "../fs/file_operation_runner.hpp"
-#include "../fs/size_totals.hpp"
-#include "../fs/trash_service.hpp"
 #include "app_launch_service.hpp"
 #include "appearance_controller.hpp"
 #include "core_helpers.hpp"
 #include "drive_controller.hpp"
+#include "file_operations_controller.hpp"
 #include "network_controller.hpp"
 #include "operation_tracker.hpp"
 #include "places_controller.hpp"
@@ -22,23 +14,13 @@
 #include "share_controller.hpp"
 #include "util.hpp"
 
-#include "qjsonarray.h"
-#include "qjsondocument.h"
-#include "qjsonobject.h"
-
-#include <cerrno>
-#include <fcntl.h>
-#include <filesystem>
-#include <system_error>
-#include <unistd.h>
-
 namespace loaf {
 
     CLoafCore::CLoafCore(QObject* parent) :
         QObject(parent), mOperationTracker(new COperationTracker(this)), mShareController(new CShareController(this)), mDriveController(new CDriveController(this)),
         mAppearance(new CAppearanceController(this)), mAppLaunch(new CAppLaunchService(this)), mNetwork(new CNetworkController(this)),
         mPlaces(new CPlacesController([this]() { return SPlacesContext{mAppearance->pcName(), mAppearance->hostname(), mAppearance->deviceType(), mNetwork->profiles()}; }, this)),
-        mDispatcher(this) {
+        mFileOps(new CFileOperationsController(mOperationTracker, this)) {
         connect(mOperationTracker, &COperationTracker::operationsJsonChanged, this, &CLoafCore::operations_jsonChanged);
         connect(mOperationTracker, &COperationTracker::busyChanged, this, &CLoafCore::busyChanged);
         connect(mShareController, &CShareController::cloudflaredReadyChanged, this, &CLoafCore::cloudflared_readyChanged);
@@ -69,14 +51,25 @@ namespace loaf {
         connect(mPlaces, &CPlacesController::placesJsonChanged, this, &CLoafCore::places_jsonChanged);
         connect(mPlaces, &CPlacesController::frequentDirsJsonChanged, this, &CLoafCore::frequent_dirs_jsonChanged);
         connect(mPlaces, &CPlacesController::notify, this, &CLoafCore::notify);
+        connect(mFileOps, &CFileOperationsController::canUndoChanged, this, &CLoafCore::can_undoChanged);
+        connect(mFileOps, &CFileOperationsController::canRedoChanged, this, &CLoafCore::can_redoChanged);
+        connect(mFileOps, &CFileOperationsController::trashEmptyChanged, this, &CLoafCore::trash_emptyChanged);
+        connect(mFileOps, &CFileOperationsController::notify, this, &CLoafCore::notify);
+        connect(mFileOps, &CFileOperationsController::operationFinished, this, &CLoafCore::operation_finished);
+        connect(mFileOps, &CFileOperationsController::passwordRequired, this, &CLoafCore::password_required);
+        connect(mFileOps, &CFileOperationsController::starredChanged, this, &CLoafCore::starred_changed);
+        connect(mFileOps, &CFileOperationsController::dirSizeReady, this, &CLoafCore::dir_size_ready);
+        connect(mFileOps, &CFileOperationsController::itemDetailsReady, this, &CLoafCore::item_details_ready);
+        connect(mFileOps, &CFileOperationsController::quickLookReady, this, &CLoafCore::quick_look_ready);
+        connect(mFileOps, &CFileOperationsController::permissionsChanged, this, &CLoafCore::permissions_changed);
+        connect(mFileOps, &CFileOperationsController::templateCreated, this, &CLoafCore::template_created);
 
         load_places();
         refresh_frequent_dirs();
-        refreshTrashEmpty();
+        mFileOps->refreshTrashEmpty();
     }
 
     CLoafCore::~CLoafCore() {
-        mDispatcher.invalidate();
         mOperationTracker->cancelAll();
     }
 
@@ -142,6 +135,18 @@ namespace loaf {
 
     bool CLoafCore::busy() const {
         return mOperationTracker->busy();
+    }
+
+    bool CLoafCore::canUndo() const {
+        return mFileOps->canUndo();
+    }
+
+    bool CLoafCore::canRedo() const {
+        return mFileOps->canRedo();
+    }
+
+    bool CLoafCore::trashEmpty() const {
+        return mFileOps->trashEmpty();
     }
 
     bool CLoafCore::cloudflaredReady() const {
@@ -298,401 +303,63 @@ namespace loaf {
     }
 
     void CLoafCore::transfer(const QString& pathsJson, const QString& destDir, const QString& mode, const QString& resolution) {
-        const auto paths = parseLocalPaths(pathsJson.toStdString());
-        if (paths.empty())
-            return;
-        const std::filesystem::path        dest(destDir.toStdString());
-        const bool                         isMove = (mode == QLatin1StringView("move"));
-        const bool                         isLink = (mode == QLatin1StringView("link"));
-        std::shared_ptr<std::atomic<bool>> cancelFlag;
-        const QString                      title = isMove ? QStringLiteral("Moving items…") : (isLink ? QStringLiteral("Linking items…") : QStringLiteral("Copying items…"));
-        const std::int64_t                 opId  = mOperationTracker->begin(title, cancelFlag);
-        const auto                         token = mDispatcher.token();
-
-        runBulk([this, token, paths, dest, isMove, isLink, resolution, opId, cancelFlag]() {
-            std::uint64_t totalBytes = 0;
-            if (!isLink) {
-                const auto measured = measureDetailed(paths, [&]() { return cancelFlag->load(std::memory_order_relaxed); });
-                totalBytes          = measured.bytes;
-            }
-            CProgressMonitor                                                     monitor(cancelFlag, totalBytes, [this, token, opId](double prog, const QString& speed) {
-                CGuiDispatcher::post(token, [this, opId, prog, speed]() { mOperationTracker->update(opId, prog, speed); });
-            });
-
-            std::vector<std::pair<std::filesystem::path, std::filesystem::path>> pairs;
-            QJsonArray                                                           created;
-            std::size_t                                                          skipped = 0;
-            QString                                                              firstError;
-
-            for (const auto& src : paths) {
-                if (cancelFlag->load(std::memory_order_relaxed) || workerStopRequested())
-                    break;
-                yieldToInteractive();
-                std::filesystem::path target = dest / src.filename();
-                std::error_code       ec;
-                const bool            exists = std::filesystem::exists(target, ec) || std::filesystem::is_symlink(target, ec);
-                if (exists) {
-                    if (resolution == QLatin1StringView("skip")) {
-                        ++skipped;
-                        continue;
-                    }
-                    if (resolution == QLatin1StringView("rename") || src == target) {
-                        target = CFileOperationRunner::uniqueName(dest, src.filename().string());
-                    }
-                }
-
-                TResult<void> res;
-                if (isLink) {
-                    if (exists && resolution == QLatin1StringView("replace")) {
-                        res = CFileOperationRunner::replaceWithLink(src, target);
-                    } else {
-                        std::error_code linkEc;
-                        std::filesystem::create_symlink(src, target, linkEc);
-                        if (linkEc)
-                            res = std::unexpected(SError{EErrorCode::IoError, linkEc.message()});
-                    }
-                } else if (exists && resolution == QLatin1StringView("replace")) {
-                    res = CFileOperationRunner::replace(src, target, isMove, monitor);
-                } else if (isMove) {
-                    res = CFileOperationRunner::movePath(src, target, monitor);
-                } else {
-                    res = CFileOperationRunner::copyTree(src, target, monitor);
-                }
-
-                if (res.has_value()) {
-                    pairs.emplace_back(src, target);
-                    created.append(QString::fromStdString(target.string()));
-                } else if (res.error().code == EErrorCode::Cancelled) {
-                    break;
-                } else if (firstError.isEmpty()) {
-                    firstError = res.error().toQString();
-                }
-            }
-
-            if (!pairs.empty() && !isLink)
-                CFileOperationRunner::syncFilesystem(dest);
-
-            const bool wasCancelled = cancelFlag->load(std::memory_order_relaxed);
-            CGuiDispatcher::post(token, [this, opId, isMove, isLink, pairs = std::move(pairs), created, skipped, firstError, wasCancelled]() mutable {
-                mOperationTracker->end(opId);
-                if (!pairs.empty()) {
-                    if (isMove)
-                        mUndoStack.push(SUndoEntry{"Move", SUndoMove{std::move(pairs)}});
-                    else if (!isLink)
-                        mUndoStack.push(SUndoEntry{"Copy", SUndoCopy{std::move(pairs)}});
-                    refreshUndoSignals();
-                }
-                if (!firstError.isEmpty())
-                    emit notify(QStringLiteral("error"), firstError);
-                QJsonObject out;
-                out.insert(QStringLiteral("created"), created);
-                out.insert(QStringLiteral("skipped"), static_cast<int>(skipped));
-                out.insert(QStringLiteral("cancelled"), wasCancelled);
-                emit operation_finished(QStringLiteral("transfer"), firstError.isEmpty() && !wasCancelled, QString::fromUtf8(QJsonDocument(out).toJson(QJsonDocument::Compact)));
-            });
-        });
+        mFileOps->transfer(pathsJson, destDir, mode, resolution);
     }
 
     QString CLoafCore::check_conflicts(const QString& pathsJson, const QString& destDir) const {
-        const auto                  paths = parseLocalPaths(pathsJson.toStdString());
-        const std::filesystem::path dest(destDir.toStdString());
-        QJsonArray                  conflicts;
-        for (const auto& src : paths) {
-            const auto      dst = dest / src.filename();
-            std::error_code ec;
-            if (dst != src && (std::filesystem::exists(dst, ec) || std::filesystem::is_symlink(dst, ec))) {
-                QJsonObject c;
-                c.insert(QStringLiteral("name"), QString::fromStdString(src.filename().string()));
-                c.insert(QStringLiteral("src"), QString::fromStdString(src.string()));
-                c.insert(QStringLiteral("dst"), QString::fromStdString(dst.string()));
-                conflicts.append(c);
-            }
-        }
-        return QString::fromUtf8(QJsonDocument(conflicts).toJson(QJsonDocument::Compact));
+        return mFileOps->checkConflicts(pathsJson, destDir);
     }
 
     void CLoafCore::trash_items(const QString& pathsJson) {
-        const auto paths = parseLocalPaths(pathsJson.toStdString());
-        if (paths.empty())
-            return;
-        std::shared_ptr<std::atomic<bool>> cancelFlag;
-        const std::int64_t                 opId  = mOperationTracker->begin(QStringLiteral("Moving to Trash…"), cancelFlag);
-        const auto                         token = mDispatcher.token();
-
-        runBulk([this, token, paths, opId, cancelFlag]() {
-            std::vector<STrashedItem> trashed;
-            QJsonArray                failed;
-            for (const auto& p : paths) {
-                if (cancelFlag->load(std::memory_order_relaxed) || workerStopRequested())
-                    break;
-                yieldToInteractive();
-                if (auto res = CTrashService::trash(p); res.has_value())
-                    trashed.push_back(std::move(*res));
-                else
-                    failed.append(QString::fromStdString(p.string()));
-            }
-            CGuiDispatcher::post(token, [this, opId, trashed = std::move(trashed), failed]() mutable {
-                mOperationTracker->end(opId);
-                if (!trashed.empty()) {
-                    mUndoStack.push(SUndoEntry{"Trash", SUndoTrash{std::move(trashed)}});
-                    refreshUndoSignals();
-                }
-                refreshTrashEmpty();
-                QJsonObject out;
-                out.insert(QStringLiteral("failed"), failed);
-                emit operation_finished(QStringLiteral("trash"), failed.isEmpty(), QString::fromUtf8(QJsonDocument(out).toJson(QJsonDocument::Compact)));
-            });
-        });
+        mFileOps->trashItems(pathsJson);
     }
 
     void CLoafCore::delete_items(const QString& pathsJson) {
-        const auto paths = parseLocalPaths(pathsJson.toStdString());
-        if (paths.empty())
-            return;
-        std::shared_ptr<std::atomic<bool>> cancelFlag;
-        const std::int64_t                 opId  = mOperationTracker->begin(QStringLiteral("Deleting items…"), cancelFlag);
-        const auto                         token = mDispatcher.token();
-
-        runBulk([this, token, paths, opId, cancelFlag]() {
-            QString firstError;
-            for (const auto& p : paths) {
-                if (cancelFlag->load(std::memory_order_relaxed) || workerStopRequested())
-                    break;
-                yieldToInteractive();
-                TResult<void> res;
-                if (CTrashService::isInTrash(p)) {
-                    if (const auto item = CTrashService::lookup(p))
-                        res = CTrashService::erase(*item);
-                    else
-                        res = CFileOperationRunner::removeTree(p);
-                } else {
-                    res = CFileOperationRunner::removeTree(p);
-                }
-                if (!res.has_value() && firstError.isEmpty())
-                    firstError = res.error().toQString();
-            }
-            CGuiDispatcher::post(token, [this, opId, firstError]() {
-                mOperationTracker->end(opId);
-                refreshTrashEmpty();
-                if (!firstError.isEmpty())
-                    emit notify(QStringLiteral("error"), firstError);
-                emit operation_finished(QStringLiteral("delete"), firstError.isEmpty(), QStringLiteral("{}"));
-            });
-        });
+        mFileOps->deleteItems(pathsJson);
     }
 
     void CLoafCore::restore_items(const QString& pathsJson) {
-        const auto paths = parseLocalPaths(pathsJson.toStdString());
-        if (paths.empty())
-            return;
-        const auto token = mDispatcher.token();
-        runBulk([this, token, paths]() {
-            std::size_t restored = 0;
-            std::size_t renamed  = 0;
-            std::string singleName;
-            QString     firstError;
-            for (const auto& p : paths) {
-                const auto item = CTrashService::lookup(p);
-                if (!item.has_value())
-                    continue;
-                if (const auto res = CTrashService::restore(*item); res.has_value()) {
-                    ++restored;
-                    if (*res != item->original)
-                        ++renamed;
-                    singleName = res->filename().string();
-                } else if (firstError.isEmpty()) {
-                    firstError = res.error().toQString();
-                }
-            }
-            CGuiDispatcher::post(token, [this, restored, renamed, singleName, firstError]() {
-                refreshTrashEmpty();
-                if (!firstError.isEmpty())
-                    emit notify(QStringLiteral("error"), firstError);
-                else if (restored > 0)
-                    emit notify(QStringLiteral("info"),
-                                QString::fromStdString(restoreSuccessMessage(restored, renamed, restored == 1 ? std::optional<std::string_view>(singleName) : std::nullopt)));
-                emit operation_finished(QStringLiteral("restore"), firstError.isEmpty(), QStringLiteral("{}"));
-            });
-        });
+        mFileOps->restoreItems(pathsJson);
     }
 
     void CLoafCore::empty_trash() {
-        const auto token = mDispatcher.token();
-        runBulk([this, token]() {
-            const auto res = CTrashService::emptyAll();
-            CGuiDispatcher::post(token, [this, res]() {
-                refreshTrashEmpty();
-                if (!res.has_value())
-                    emit notify(QStringLiteral("error"), res.error().toQString());
-                emit operation_finished(QStringLiteral("empty_trash"), res.has_value(), QStringLiteral("{}"));
-            });
-        });
+        mFileOps->emptyTrash();
     }
 
     QString CLoafCore::create_folder(const QString& parentDir, const QString& name) {
-        const auto valid = validateName(name.toStdString());
-        if (!valid.has_value())
-            return valid.error().toQString();
-        const auto      target = std::filesystem::path(parentDir.toStdString()) / *valid;
-        std::error_code ec;
-        if (std::filesystem::exists(target, ec))
-            return QStringLiteral("An item with that name already exists");
-        if (!std::filesystem::create_directory(target, ec) || ec)
-            return QString::fromStdString(ec.message());
-        mUndoStack.push(SUndoEntry{"New Folder", SUndoCreate{{target}}});
-        refreshUndoSignals();
-        return {};
+        return mFileOps->createFolder(parentDir, name);
     }
 
     QString CLoafCore::create_file(const QString& parentDir, const QString& name) {
-        const auto valid = validateName(name.toStdString());
-        if (!valid.has_value())
-            return valid.error().toQString();
-        const auto target = std::filesystem::path(parentDir.toStdString()) / *valid;
-        CScopedFd  fd(::open(target.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644));
-        if (!fd.isValid()) {
-            if (errno == EEXIST)
-                return QStringLiteral("An item with that name already exists");
-            return QString::fromStdString(std::generic_category().message(errno));
-        }
-        if (::close(fd.release()) != 0)
-            return QString::fromStdString(std::generic_category().message(errno));
-        mUndoStack.push(SUndoEntry{"New File", SUndoCreate{{target}}});
-        refreshUndoSignals();
-        return {};
+        return mFileOps->createFile(parentDir, name);
     }
 
     QString CLoafCore::create_from_template(const QString& templatePath, const QString& destDir) {
-        const std::filesystem::path src(templatePath.toStdString());
-        const std::filesystem::path dst = CFileOperationRunner::uniqueName(std::filesystem::path(destDir.toStdString()), src.filename().string());
-        CSilentMonitor              monitor;
-        if (const auto res = CFileOperationRunner::copyTree(src, dst, monitor); !res.has_value())
-            return res.error().toQString();
-        mUndoStack.push(SUndoEntry{"New from Template", SUndoCreate{{dst}}});
-        refreshUndoSignals();
-        return {};
+        return mFileOps->createFromTemplate(templatePath, destDir);
     }
 
     void CLoafCore::start_create_from_template(const QString& templatePath, const QString& destDir) {
-        const std::filesystem::path src(templatePath.toStdString());
-        const std::filesystem::path dstDir(destDir.toStdString());
-        const auto                  token = mDispatcher.token();
-        runBulk([this, token, src, dstDir, destDir]() {
-            const std::filesystem::path dst = CFileOperationRunner::uniqueName(dstDir, src.filename().string());
-            CSilentMonitor              monitor;
-            const auto                  res = CFileOperationRunner::copyTree(src, dst, monitor);
-            CGuiDispatcher::post(token, [this, destDir, dst, res]() {
-                if (!res.has_value()) {
-                    emit template_created(destDir, QString{}, res.error().toQString());
-                    return;
-                }
-                mUndoStack.push(SUndoEntry{"New from Template", SUndoCreate{{dst}}});
-                refreshUndoSignals();
-                emit template_created(destDir, QString::fromStdString(dst.string()), QString{});
-            });
-        });
+        mFileOps->startCreateFromTemplate(templatePath, destDir);
     }
 
     QString CLoafCore::create_symlink(const QString& target, const QString& linkPath) {
-        std::error_code ec;
-        std::filesystem::create_symlink(std::filesystem::path(target.toStdString()), std::filesystem::path(linkPath.toStdString()), ec);
-        return ec ? QString::fromStdString(ec.message()) : QString{};
+        return mFileOps->createSymlink(target, linkPath);
     }
 
     QString CLoafCore::rename_item(const QString& path, const QString& newName) {
-        const auto valid = validateName(newName.toStdString());
-        if (!valid.has_value())
-            return valid.error().toQString();
-        const std::filesystem::path from(path.toStdString());
-        const std::filesystem::path to = from.parent_path() / *valid;
-        if (from == to)
-            return {};
-        if (const auto res = CFileOperationRunner::renameNoReplace(from, to); !res.has_value())
-            return res.error().toQString();
-        CCustomIconStore::moved(from.string(), to.string());
-        mUndoStack.push(SUndoEntry{"Rename", SUndoRename{{{from, to}}}});
-        refreshUndoSignals();
-        return {};
+        return mFileOps->renameItem(path, newName);
     }
 
     QString CLoafCore::batch_rename(const QString& pairsJson) {
-        const QJsonDocument doc = QJsonDocument::fromJson(pairsJson.toUtf8());
-        if (!doc.isArray())
-            return QStringLiteral("Invalid rename list");
-        std::vector<std::pair<std::filesystem::path, std::filesystem::path>> pairs;
-        for (const QJsonValue& v : doc.array()) {
-            const QJsonObject           o = v.toObject();
-            const std::filesystem::path from(o.value(QStringLiteral("from")).toString().toStdString());
-            const auto                  valid = validateName(o.value(QStringLiteral("to")).toString().toStdString());
-            if (!valid.has_value())
-                return valid.error().toQString();
-            pairs.emplace_back(from, from.parent_path() / *valid);
-        }
-        if (const auto res = batchRenamePairs(pairs); !res.has_value())
-            return res.error().toQString();
-        mUndoStack.push(SUndoEntry{"Batch Rename", SUndoRename{std::move(pairs)}});
-        refreshUndoSignals();
-        return {};
+        return mFileOps->batchRename(pairsJson);
     }
 
     void CLoafCore::undo() {
-        if (mUndoBusy || !mUndoStack.canUndo())
-            return;
-        auto entry = mUndoStack.popUndo();
-        if (!entry.has_value())
-            return;
-        mUndoBusy = true;
-        refreshUndoSignals();
-        std::shared_ptr<std::atomic<bool>> cancelFlag;
-        const std::int64_t                 opId  = mOperationTracker->begin(QStringLiteral("Undoing…"), cancelFlag);
-        const auto                         token = mDispatcher.token();
-        runBulk([this, token, opId, entry = std::move(*entry)]() mutable {
-            auto outcome = CUndoStack::executeUndo(std::move(entry));
-            CGuiDispatcher::post(token, [this, opId, outcome = std::move(outcome)]() mutable {
-                const auto        err   = outcome.error;
-                const std::string label = outcome.label;
-                mUndoStack.commitUndo(std::move(outcome));
-                mUndoBusy = false;
-                mOperationTracker->end(opId);
-                refreshUndoSignals();
-                refreshTrashEmpty();
-                if (!err.has_value())
-                    emit notify(QStringLiteral("info"), QString::fromStdString(label));
-                else
-                    emit notify(QStringLiteral("error"), err->toQString());
-                emit operation_finished(QStringLiteral("undo"), !err.has_value(), QStringLiteral("{}"));
-            });
-        });
+        mFileOps->undo();
     }
 
     void CLoafCore::redo() {
-        if (mUndoBusy || !mUndoStack.canRedo())
-            return;
-        auto entry = mUndoStack.popRedo();
-        if (!entry.has_value())
-            return;
-        mUndoBusy = true;
-        refreshUndoSignals();
-        std::shared_ptr<std::atomic<bool>> cancelFlag;
-        const std::int64_t                 opId  = mOperationTracker->begin(QStringLiteral("Redoing…"), cancelFlag);
-        const auto                         token = mDispatcher.token();
-        runBulk([this, token, opId, entry = std::move(*entry)]() mutable {
-            auto outcome = CUndoStack::executeRedo(std::move(entry));
-            CGuiDispatcher::post(token, [this, opId, outcome = std::move(outcome)]() mutable {
-                const auto        err   = outcome.error;
-                const std::string label = outcome.label;
-                mUndoStack.commitRedo(std::move(outcome));
-                mUndoBusy = false;
-                mOperationTracker->end(opId);
-                refreshUndoSignals();
-                refreshTrashEmpty();
-                if (!err.has_value())
-                    emit notify(QStringLiteral("info"), QString::fromStdString(label));
-                else
-                    emit notify(QStringLiteral("error"), err->toQString());
-                emit operation_finished(QStringLiteral("redo"), !err.has_value(), QStringLiteral("{}"));
-            });
-        });
+        mFileOps->redo();
     }
 
     void CLoafCore::cancel_operation(qint64 opId) {
@@ -700,158 +367,47 @@ namespace loaf {
     }
 
     void CLoafCore::compress(const QString& pathsJson, const QString& format, const QString& password) {
-        const auto paths = parseLocalPaths(pathsJson.toStdString());
-        if (paths.empty())
-            return;
-        const std::filesystem::path        parent  = paths.front().parent_path();
-        const std::string                  base    = paths.size() == 1 ? paths.front().filename().string() : std::string("Archive");
-        const std::string                  ext     = (format == QLatin1StringView("zip_encrypted")) ? std::string("zip") : format.toStdString();
-        const std::filesystem::path        archive = CFileOperationRunner::uniqueName(parent, base + "." + ext);
-        std::shared_ptr<std::atomic<bool>> cancelFlag;
-        const std::int64_t                 opId  = mOperationTracker->begin(QStringLiteral("Compressing…"), cancelFlag);
-        const auto                         token = mDispatcher.token();
-
-        CArchiveService::startCompress(archive, paths, format.toStdString(), password.toStdString(), cancelFlag, [this, token, opId, archive](TResult<void> res) mutable {
-            CGuiDispatcher::post(token, [this, opId, res = std::move(res), archive]() {
-                mOperationTracker->end(opId);
-                QJsonObject out;
-                if (res.has_value()) {
-                    QJsonArray created;
-                    created.append(QString::fromStdString(archive.string()));
-                    out.insert(QStringLiteral("created"), created);
-                } else if (res.error().code != EErrorCode::Cancelled) {
-                    emit notify(QStringLiteral("error"), res.error().toQString());
-                }
-                emit operation_finished(QStringLiteral("compress"), res.has_value(), QString::fromUtf8(QJsonDocument(out).toJson(QJsonDocument::Compact)));
-            });
-        });
+        mFileOps->compress(pathsJson, format, password);
     }
 
     void CLoafCore::extract(const QString& archivePath, bool intoSubfolder, const QString& password) {
-        const std::filesystem::path        archive(archivePath.toStdString());
-        const std::filesystem::path        targetDir = archive.parent_path();
-        std::shared_ptr<std::atomic<bool>> cancelFlag;
-        const std::int64_t                 opId  = mOperationTracker->begin(QStringLiteral("Extracting…"), cancelFlag);
-        const auto                         token = mDispatcher.token();
-
-        CArchiveService::startExtractSafely(archive, targetDir, intoSubfolder, password.toStdString(), static_cast<std::uint64_t>(opId), cancelFlag,
-                                            [this, token, opId, archive, intoSubfolder, password](TResult<std::vector<std::filesystem::path>> res) mutable {
-                                                CGuiDispatcher::post(token, [this, opId, res = std::move(res), archive, intoSubfolder, password]() {
-                                                    mOperationTracker->end(opId);
-                                                    QJsonObject out;
-                                                    if (res.has_value()) {
-                                                        QJsonArray created;
-                                                        for (const auto& p : *res)
-                                                            created.append(QString::fromStdString(p.string()));
-                                                        out.insert(QStringLiteral("created"), created);
-                                                    } else if (res.error().code == EErrorCode::NeedPassword) {
-                                                        QJsonObject req;
-                                                        req.insert(QStringLiteral("kind"), QStringLiteral("archive"));
-                                                        req.insert(QStringLiteral("archive"), QString::fromStdString(archive.string()));
-                                                        req.insert(QStringLiteral("into_subfolder"), intoSubfolder);
-                                                        req.insert(QStringLiteral("error"), !password.isEmpty());
-                                                        emit password_required(QString::fromUtf8(QJsonDocument(req).toJson(QJsonDocument::Compact)));
-                                                    } else if (res.error().code != EErrorCode::Cancelled) {
-                                                        emit notify(QStringLiteral("error"), res.error().toQString());
-                                                    }
-                                                    emit operation_finished(QStringLiteral("extract"), res.has_value(),
-                                                                            QString::fromUtf8(QJsonDocument(out).toJson(QJsonDocument::Compact)));
-                                                });
-                                            });
+        mFileOps->extract(archivePath, intoSubfolder, password);
     }
 
     bool CLoafCore::is_archive_file(const QString& path) const {
-        return CArchiveService::kindOf(std::filesystem::path(path.toStdString())).has_value();
+        return mFileOps->isArchiveFile(path);
     }
 
     void CLoafCore::set_starred(const QString& pathsJson, bool on) {
-        for (const auto& p : parseLocalPaths(pathsJson.toStdString()))
-            (void)CXdgCollectionsStore::setStarred(p, on);
-        emit starred_changed();
+        mFileOps->setStarred(pathsJson, on);
     }
 
     QString CLoafCore::set_permissions(const QString& path, int mode, bool recursive) {
-        const auto res = CFileInfoProvider::setPermissions(std::filesystem::path(path.toStdString()), static_cast<std::uint32_t>(mode), recursive);
-        return res.has_value() ? QString{} : res.error().toQString();
+        return mFileOps->setPermissions(path, mode, recursive);
     }
 
     void CLoafCore::start_set_permissions(const QString& path, int mode, bool recursive) {
-        const auto token = mDispatcher.token();
-        runBulk([this, token, path, mode, recursive]() {
-            const auto    res = CFileInfoProvider::setPermissions(std::filesystem::path(path.toStdString()), static_cast<std::uint32_t>(mode), recursive);
-            const QString err = res.has_value() ? QString{} : res.error().toQString();
-            CGuiDispatcher::post(token, [this, path, err]() { emit permissions_changed(path, err); });
-        });
+        mFileOps->startSetPermissions(path, mode, recursive);
     }
 
     QString CLoafCore::get_item_info(const QString& path) const {
-        return QString::fromUtf8(QJsonDocument(CFileInfoProvider::itemInfo(std::filesystem::path(path.toStdString()))).toJson(QJsonDocument::Compact));
+        return mFileOps->itemInfo(path);
     }
 
     QString CLoafCore::quick_look(const QString& path) const {
-        const SQuickLook ql = CQuickLookProvider::quickLook(std::filesystem::path(path.toStdString()));
-        QJsonObject      o;
-        o.insert(QStringLiteral("name"), QString::fromStdString(ql.name));
-        o.insert(QStringLiteral("path"), QString::fromStdString(ql.path));
-        o.insert(QStringLiteral("kind"), QString::fromStdString(ql.kind));
-        o.insert(QStringLiteral("language"), QString::fromStdString(ql.language));
-        o.insert(QStringLiteral("text"), QString::fromStdString(ql.text));
-        o.insert(QStringLiteral("truncated"), ql.truncated);
-        o.insert(QStringLiteral("image_url"), QString::fromStdString(ql.imageUrl));
-        o.insert(QStringLiteral("thumb_id"), QString::fromStdString(ql.thumbId));
-        o.insert(QStringLiteral("size_str"), QString::fromStdString(ql.sizeStr));
-        o.insert(QStringLiteral("modified"), static_cast<qint64>(ql.modified));
-        o.insert(QStringLiteral("mime"), QString::fromStdString(ql.mime));
-        o.insert(QStringLiteral("note"), QString::fromStdString(ql.note));
-        return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
+        return mFileOps->quickLook(path);
     }
 
     void CLoafCore::start_quick_look(const QString& path) {
-        const auto token = mDispatcher.token();
-        runInteractive([this, token, path]() {
-            const QString json = quick_look(path);
-            CGuiDispatcher::post(token, [this, path, json]() { emit quick_look_ready(path, json); });
-        });
+        mFileOps->startQuickLook(path);
     }
 
     void CLoafCore::start_dir_size(const QString& key, const QString& pathsJson) {
-        const auto paths = parseLocalPaths(pathsJson.toStdString());
-        const auto token = mDispatcher.token();
-        runBulk([this, token, key, paths]() {
-            auto isCancelled = [&]() {
-                std::scoped_lock lock(token->mutex);
-                return token->target == nullptr;
-            };
-            const auto  measured = measureDetailed(paths, isCancelled);
-            QJsonObject o;
-            o.insert(QStringLiteral("bytes"), static_cast<qint64>(measured.bytes));
-            o.insert(QStringLiteral("count"), static_cast<qint64>(measured.count));
-            o.insert(QStringLiteral("text"), QString::fromStdString(formatSize(measured.bytes)));
-            const QString json = QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
-            CGuiDispatcher::post(token, [this, key, json]() { emit dir_size_ready(key, json); });
-        });
+        mFileOps->startDirSize(key, pathsJson);
     }
 
     void CLoafCore::start_item_details(const QString& path) {
-        const auto        token = mDispatcher.token();
-        const std::string p     = path.toStdString();
-        runInteractive([this, token, path, p]() {
-            const std::vector<std::string> cols = {"dimensions", "duration", "camera", "date_taken", "artist", "album", "title", "bitrate", "codec", "pages"};
-            const auto                     map  = CMetadataExtractor::extractBatch({p}, cols);
-            QJsonArray                     arr;
-            if (const auto it = map.find(p); it != map.end()) {
-                for (const auto& [k, v] : it->second) {
-                    if (v.empty())
-                        continue;
-                    QJsonObject row;
-                    row.insert(QStringLiteral("label"), QString::fromStdString(k));
-                    row.insert(QStringLiteral("value"), QString::fromStdString(v));
-                    arr.append(row);
-                }
-            }
-            const QString json = QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact));
-            CGuiDispatcher::post(token, [this, path, json]() { emit item_details_ready(path, json); });
-        });
+        mFileOps->startItemDetails(path);
     }
 
     QString CLoafCore::complete_path(const QString& input, bool showHidden) const {
@@ -1017,24 +573,6 @@ namespace loaf {
 
     void CLoafCore::install_cloudflared() {
         mShareController->installCloudflared();
-    }
-
-    void CLoafCore::refreshTrashEmpty() {
-        const auto token = mDispatcher.token();
-        runInteractive([this, token]() {
-            const bool empty = CTrashService::list().empty();
-            CGuiDispatcher::post(token, [this, empty]() {
-                if (mTrashEmpty == empty)
-                    return;
-                mTrashEmpty = empty;
-                emit trash_emptyChanged();
-            });
-        });
-    }
-
-    void CLoafCore::refreshUndoSignals() {
-        emit can_undoChanged();
-        emit can_redoChanged();
     }
 
     void CLoafCore::release_heap() const {
