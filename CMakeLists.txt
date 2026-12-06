@@ -236,6 +236,8 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/desktop/mime_matcher.hpp
     cpp/src/desktop/mime_matcher.cpp
     cpp/src/desktop/thumbnail_renderer.hpp
+    cpp/src/desktop/external_thumbnailer_runner.hpp
+    cpp/src/desktop/external_thumbnailer_runner.cpp
     cpp/src/desktop/ffmpeg_thumbnail_renderer.hpp
     cpp/src/desktop/ffmpeg_thumbnail_renderer.cpp
     cpp/src/desktop/mupdf_thumbnail_renderer.hpp
