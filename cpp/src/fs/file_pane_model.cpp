@@ -4,7 +4,7 @@
 #include "../core/util.hpp"
 #include "../desktop/desktop_integration.hpp"
 #include "../desktop/file_info_provider.hpp"
-#include "../desktop/icon_resolver.hpp"
+#include "../desktop/custom_icon_store.hpp"
 #include "../desktop/thumbnail_provider.hpp"
 #include "../network/mtp_service.hpp"
 #include "../network/network_service.hpp"

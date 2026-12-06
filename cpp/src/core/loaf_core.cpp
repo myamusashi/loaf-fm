@@ -1,5 +1,6 @@
 #include "loaf_core.hpp"
 
+#include "../desktop/custom_icon_store.hpp"
 #include "../desktop/desktop_integration.hpp"
 #include "../desktop/file_info_provider.hpp"
 #include "../desktop/icon_resolver.hpp"
