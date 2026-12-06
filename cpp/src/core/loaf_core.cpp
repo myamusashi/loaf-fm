@@ -23,6 +23,7 @@
 #include "../network/mtp_service.hpp"
 #include "../network/share_service.hpp"
 #include "../network/smb_discovery.hpp"
+#include "admin_snapshot.hpp"
 #include "core_helpers.hpp"
 #include "message.hpp"
 #include "settings_store.hpp"
@@ -346,13 +347,13 @@ namespace loaf {
     }
 
     QString CLoafCore::imported_admin_font_family() const {
-        if (const auto& snap = CSettingsStore::importedAdminSnapshot(); snap.has_value() && snap->fontFamily.has_value())
+        if (const auto& snap = CAdminSnapshot::imported(); snap.has_value() && snap->fontFamily.has_value())
             return QString::fromStdString(*snap->fontFamily);
         return {};
     }
 
     double CLoafCore::imported_admin_font_factor() const {
-        if (const auto& snap = CSettingsStore::importedAdminSnapshot(); snap.has_value() && snap->fontFactor.has_value())
+        if (const auto& snap = CAdminSnapshot::imported(); snap.has_value() && snap->fontFactor.has_value())
             return *snap->fontFactor;
         return 0.0;
     }
@@ -1598,10 +1599,10 @@ namespace loaf {
             emit notify(QStringLiteral("error"), QStringLiteral("pkexec is not installed"));
             return;
         }
-        const auto snapRes = CSettingsStore::buildAdminSnapshot(mWallpaperColorsJson.isEmpty() ? std::nullopt : std::optional<std::string>(mWallpaperColorsJson.toStdString()),
-                                                                mIsDark, fontFamily.isEmpty() ? std::nullopt : std::optional<std::string>(fontFamily.toStdString()),
-                                                                fontFactor > 0.0 ? std::optional<double>(fontFactor) : std::nullopt,
-                                                                mPlacesJson.isEmpty() ? std::nullopt : std::optional<std::string>(mPlacesJson.toStdString()));
+        const auto        snapRes  = CAdminSnapshot::build(mWallpaperColorsJson.isEmpty() ? std::nullopt : std::optional<std::string>(mWallpaperColorsJson.toStdString()), mIsDark,
+                                                   fontFamily.isEmpty() ? std::nullopt : std::optional<std::string>(fontFamily.toStdString()),
+                                                   fontFactor > 0.0 ? std::optional<double>(fontFactor) : std::nullopt,
+                                                   mPlacesJson.isEmpty() ? std::nullopt : std::optional<std::string>(mPlacesJson.toStdString()));
         const std::string snapJson = snapRes.has_value() ? *snapRes : std::string(R"({"version":1,"settings":{}})");
         const auto        spec     = buildAdminCommand(std::filesystem::path(pkexec.toStdString()), std::filesystem::path(QCoreApplication::applicationFilePath().toStdString()),
                                                        std::filesystem::path(path.toStdString()), snapJson);

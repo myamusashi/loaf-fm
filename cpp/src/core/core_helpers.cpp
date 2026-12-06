@@ -1,7 +1,7 @@
 #include "core_helpers.hpp"
 
 #include "../fs/file_operation_runner.hpp"
-#include "settings_store.hpp"
+#include "admin_snapshot.hpp"
 
 #include "qjsonarray.h"
 #include "qjsondocument.h"

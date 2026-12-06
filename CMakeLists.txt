@@ -186,6 +186,8 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/core/async_process.cpp
     cpp/src/core/message.hpp
     cpp/src/core/message.cpp
+    cpp/src/core/admin_snapshot.hpp
+    cpp/src/core/admin_snapshot.cpp
     cpp/src/core/settings_store.hpp
     cpp/src/core/settings_store.cpp
     cpp/src/core/startup.hpp
