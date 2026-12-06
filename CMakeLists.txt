@@ -180,6 +180,8 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/core/util.cpp
     cpp/src/core/worker_thread.hpp
     cpp/src/core/worker_thread.cpp
+    cpp/src/core/async_process.hpp
+    cpp/src/core/async_process.cpp
     cpp/src/core/message.hpp
     cpp/src/core/message.cpp
     cpp/src/core/settings_store.hpp
