@@ -11,6 +11,7 @@
 #include "archive_entries.hpp"
 #include "archive_service.hpp"
 #include "file_classifier.hpp"
+#include "file_filter.hpp"
 #include "search_service.hpp"
 #include "trash_service.hpp"
 
@@ -54,84 +55,6 @@ namespace loaf {
             }
         }
 
-        bool matchCharClass(std::string_view pattern, std::size_t& pi, char ch) {
-            if (pi >= pattern.size() || pattern[pi] != '[')
-                return false;
-            std::size_t pos    = pi + 1;
-            bool        negate = false;
-            if (pos < pattern.size() && (pattern[pos] == '!' || pattern[pos] == '^')) {
-                negate = true;
-                ++pos;
-            }
-            bool        matched = false;
-            bool        first   = true;
-            std::size_t close   = std::string_view::npos;
-            while (pos < pattern.size()) {
-                if (pattern[pos] == ']' && !first) {
-                    close = pos;
-                    break;
-                }
-                first = false;
-                if (pos + 2 < pattern.size() && pattern[pos + 1] == '-' && pattern[pos + 2] != ']') {
-                    if (ch >= pattern[pos] && ch <= pattern[pos + 2])
-                        matched = true;
-                    pos += 3;
-                } else {
-                    if (ch == pattern[pos])
-                        matched = true;
-                    ++pos;
-                }
-            }
-            if (close == std::string_view::npos)
-                return false;
-            pi = close + 1;
-            return negate ? !matched : matched;
-        }
-
-        bool globMatchIter(std::string_view pat, std::string_view txt) {
-            std::size_t pi      = 0;
-            std::size_t ti      = 0;
-            std::size_t starPat = std::string_view::npos;
-            std::size_t starTxt = 0;
-
-            while (ti < txt.size()) {
-                if (pi < pat.size() && pat[pi] == '*') {
-                    while (pi < pat.size() && pat[pi] == '*')
-                        ++pi;
-                    starPat = pi;
-                    starTxt = ti;
-                } else if (pi < pat.size() && pat[pi] == '?') {
-                    ++pi;
-                    ++ti;
-                } else if (pi < pat.size() && pat[pi] == '[') {
-                    std::size_t nextPi = pi;
-                    if (matchCharClass(pat, nextPi, txt[ti])) {
-                        pi = nextPi;
-                        ++ti;
-                    } else if (nextPi == pi && txt[ti] == '[') {
-                        ++pi;
-                        ++ti;
-                    } else if (starPat != std::string_view::npos) {
-                        pi = starPat;
-                        ti = ++starTxt;
-                    } else {
-                        return false;
-                    }
-                } else if (pi < pat.size() && pat[pi] == txt[ti]) {
-                    ++pi;
-                    ++ti;
-                } else if (starPat != std::string_view::npos) {
-                    pi = starPat;
-                    ti = ++starTxt;
-                } else {
-                    return false;
-                }
-            }
-            while (pi < pat.size() && pat[pi] == '*')
-                ++pi;
-            return pi == pat.size();
-        }
-
         QString hexEncodePath(const std::string& path) {
             return QString::fromLatin1(QByteArray::fromStdString(path).toHex());
         }
@@ -154,7 +77,7 @@ namespace loaf {
             const auto        cls  = CFileClassifier::classify(name, isDir);
             return SFileEntry{
                 name,
-                CDirectoryScanner::lowerFilter(name),
+                CFileFilter::lowerFilter(name),
                 path.string(),
                 isDir,
                 isSymlink,
@@ -269,10 +192,6 @@ namespace loaf {
             case ELocationKind::Search: return path.string();
         }
         return {};
-    }
-
-    bool fnmatchGlob(std::string_view pattern, std::string_view text) {
-        return globMatchIter(pattern, text);
     }
 
     CGroupedRowsModel::CGroupedRowsModel(QObject* parent) : QAbstractListModel(parent) {}
@@ -718,7 +637,7 @@ namespace loaf {
         if (mFilterText == text)
             return;
         mFilterText  = text;
-        mFilterLower = CDirectoryScanner::lowerFilter(text.toStdString());
+        mFilterLower = CFileFilter::lowerFilter(text.toStdString());
         emit filter_textChanged();
         rebuildVisibleRows(false);
     }
@@ -913,10 +832,10 @@ namespace loaf {
     }
 
     QString CFilePaneModel::rows_matching(const QString& pattern) const {
-        const std::string patLower = CDirectoryScanner::lowerFilter(pattern.toStdString());
+        const std::string patLower = CFileFilter::lowerFilter(pattern.toStdString());
         QJsonArray        arr;
         for (std::size_t i = 0; i < mVisibleRows.size(); ++i) {
-            if (fnmatchGlob(patLower, mVisibleRows[i]->nameLower))
+            if (CFileFilter::fnmatchGlob(patLower, mVisibleRows[i]->nameLower))
                 arr.append(static_cast<int>(i));
         }
         return QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact));
@@ -981,10 +900,10 @@ namespace loaf {
     }
 
     QList<int> CFilePaneModel::rows_matching_list(const QString& pattern) const {
-        const std::string patLower = CDirectoryScanner::lowerFilter(pattern.toStdString());
+        const std::string patLower = CFileFilter::lowerFilter(pattern.toStdString());
         QList<int>        out;
         for (std::size_t i = 0; i < mVisibleRows.size(); ++i) {
-            if (fnmatchGlob(patLower, mVisibleRows[i]->nameLower))
+            if (CFileFilter::fnmatchGlob(patLower, mVisibleRows[i]->nameLower))
                 out.append(static_cast<int>(i));
         }
         return out;
@@ -1242,10 +1161,10 @@ namespace loaf {
     }
 
     void CFilePaneModel::select_pattern(const QString& pattern) {
-        const std::string patLower = CDirectoryScanner::lowerFilter(pattern.toStdString());
+        const std::string patLower = CFileFilter::lowerFilter(pattern.toStdString());
         mSelectedPaths.clear();
         for (const auto& e : mVisibleRows) {
-            if (fnmatchGlob(patLower, e->nameLower))
+            if (CFileFilter::fnmatchGlob(patLower, e->nameLower))
                 mSelectedPaths.insert(e->path);
         }
         notifySelectionChanged();
@@ -1984,7 +1903,7 @@ namespace loaf {
         std::vector<EntryPtr> next;
         next.reserve(mAllRows.size());
         for (const auto& entry : mAllRows) {
-            if (!CDirectoryScanner::visible(*entry, mShowHidden, mFilterLower))
+            if (!CFileFilter::visible(*entry, mShowHidden, mFilterLower))
                 continue;
             if (mDirsOnlyPicker && !entry->isDir)
                 continue;

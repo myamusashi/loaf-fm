@@ -210,91 +210,6 @@ namespace loaf {
             return ord;
         }
 
-        bool globMatch(std::string_view pattern, std::string_view text) {
-            const QString p    = QString::fromUtf8(pattern.data(), static_cast<qsizetype>(pattern.size()));
-            const QString t    = QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
-            qsizetype     pi   = 0;
-            qsizetype     ti   = 0;
-            qsizetype     star = -1;
-            qsizetype     mti  = 0;
-            while (ti < t.size()) {
-                if (pi < p.size() && (p[pi] == QLatin1Char('?') || p[pi] == t[ti])) {
-                    ++pi;
-                    ++ti;
-                } else if (pi < p.size() && p[pi] == QLatin1Char('*')) {
-                    star = pi++;
-                    mti  = ti;
-                } else if (star >= 0) {
-                    pi = star + 1;
-                    ti = ++mti;
-                } else {
-                    return false;
-                }
-            }
-            while (pi < p.size() && p[pi] == QLatin1Char('*'))
-                ++pi;
-            return pi == p.size();
-        }
-
-        std::optional<std::pair<std::uint8_t, std::uint64_t>> parseSizeFilter(std::string_view filterLower) {
-            std::uint8_t     op = 0;
-            std::string_view rest;
-            if (filterLower.starts_with(">=")) {
-                op   = 0;
-                rest = filterLower.substr(2);
-            } else if (filterLower.starts_with("<=")) {
-                op   = 1;
-                rest = filterLower.substr(2);
-            } else if (filterLower.starts_with('>')) {
-                op   = 2;
-                rest = filterLower.substr(1);
-            } else if (filterLower.starts_with('<')) {
-                op   = 3;
-                rest = filterLower.substr(1);
-            } else {
-                return std::nullopt;
-            }
-
-            while (!rest.empty() && std::isspace(static_cast<unsigned char>(rest.front())) != 0)
-                rest.remove_prefix(1);
-
-            std::size_t split = 0;
-            while (split < rest.size() && (std::isdigit(static_cast<unsigned char>(rest[split])) != 0 || rest[split] == '.'))
-                ++split;
-            if (split == 0)
-                return std::nullopt;
-
-            double     num = 0.0;
-            const auto res = std::from_chars(rest.data(), rest.data() + split, num);
-            if (res.ec != std::errc{} || res.ptr != rest.data() + split)
-                return std::nullopt;
-
-            std::string_view unit = rest.substr(split);
-            while (!unit.empty() && std::isspace(static_cast<unsigned char>(unit.front())) != 0)
-                unit.remove_prefix(1);
-            while (!unit.empty() && std::isspace(static_cast<unsigned char>(unit.back())) != 0)
-                unit.remove_suffix(1);
-
-            double mult = 0.0;
-            if (unit.empty() || unit == "b")
-                mult = 1.0;
-            else if (unit == "k" || unit == "kb" || unit == "kib")
-                mult = 1024.0;
-            else if (unit == "m" || unit == "mb" || unit == "mib")
-                mult = 1024.0 * 1024.0;
-            else if (unit == "g" || unit == "gb" || unit == "gib")
-                mult = 1024.0 * 1024.0 * 1024.0;
-            else if (unit == "t" || unit == "tb" || unit == "tib")
-                mult = 1024.0 * 1024.0 * 1024.0 * 1024.0;
-            else
-                return std::nullopt;
-
-            const double scaled = num * mult;
-            if (!std::isfinite(scaled) || scaled < 0.0 || scaled >= 18446744073709551616.0)
-                return std::nullopt;
-            return std::pair{op, static_cast<std::uint64_t>(scaled)};
-        }
-
         std::unordered_set<std::string> dotHidden(const std::filesystem::path& dir) {
             std::unordered_set<std::string> out;
             std::ifstream                   in(dir / ".hidden");
@@ -656,31 +571,6 @@ namespace loaf {
 
     void CDirectoryScanner::sortShared(std::span<EntryPtr> entries, const SSortSpec& spec, const SDateGroupContext& ctx) {
         std::ranges::sort(entries, [&](const EntryPtr& a, const EntryPtr& b) { return compareWithCtx(*a, *b, spec, ctx) < 0; });
-    }
-
-    std::string CDirectoryScanner::lowerFilter(std::string_view filter) {
-        return QString::fromUtf8(filter.data(), static_cast<qsizetype>(filter.size())).trimmed().toLower().toStdString();
-    }
-
-    bool CDirectoryScanner::visible(const SFileEntry& entry, bool showHidden, std::string_view filterLower) {
-        if (entry.isHidden && !showHidden && !filterLower.starts_with('.'))
-            return false;
-        if (filterLower.empty())
-            return true;
-        if (const auto sz = parseSizeFilter(filterLower); sz.has_value()) {
-            if (entry.isDir)
-                return false;
-            switch (sz->first) {
-                case 0: return entry.size >= sz->second;
-                case 1: return entry.size <= sz->second;
-                case 2: return entry.size > sz->second;
-                case 3: return entry.size < sz->second;
-                default: return false;
-            }
-        }
-        if (filterLower.find('*') != std::string_view::npos || filterLower.find('?') != std::string_view::npos)
-            return globMatch(filterLower, entry.nameLower);
-        return entry.nameLower.find(filterLower) != std::string::npos;
     }
 
     void CDirectoryScanner::disambiguate(std::span<SFileEntry> entries) {

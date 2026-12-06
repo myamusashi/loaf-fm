@@ -2,6 +2,7 @@
 
 #include "../core/mount_uri_util.hpp"
 #include "../core/util.hpp"
+#include "file_filter.hpp"
 
 #include "qstring.h"
 
@@ -72,14 +73,14 @@ namespace loaf {
             const std::size_t checkLen = std::min<std::size_t>(got, 8192);
             if (buf.substr(0, checkLen).find('\0') != std::string::npos)
                 return false;
-            const std::string low = CDirectoryScanner::lowerFilter(buf);
+            const std::string low = CFileFilter::lowerFilter(buf);
             return low.find(needleLower) != std::string::npos;
         }
 
     } // namespace
 
     std::size_t CSearchService::run(const SSearchQuery& query, std::function_ref<bool()> cancelled, std::function_ref<void(std::vector<SFileEntry>)> onBatch) {
-        const std::string needle = CDirectoryScanner::lowerFilter(query.text);
+        const std::string needle = CFileFilter::lowerFilter(query.text);
         if (needle.empty())
             return 0;
 
@@ -118,7 +119,7 @@ namespace loaf {
                 if (::lstat(entryPath.c_str(), &lmeta) != 0)
                     continue;
 
-                const std::string nameLower = CDirectoryScanner::lowerFilter(name);
+                const std::string nameLower = CFileFilter::lowerFilter(name);
                 const bool        nameHit   = nameLower.find(needle) != std::string::npos;
 
                 if (S_ISDIR(lmeta.st_mode)) {

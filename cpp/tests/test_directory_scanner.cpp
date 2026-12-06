@@ -1,5 +1,6 @@
 #include "../src/fs/directory_scanner.hpp"
 #include "../src/fs/file_classifier.hpp"
+#include "../src/fs/file_filter.hpp"
 
 #include "../src/core/util.hpp"
 
@@ -18,7 +19,7 @@ namespace loaf {
             const auto cls = CFileClassifier::classify(name, isDir);
             return SFileEntry{
                 std::string(name),
-                CDirectoryScanner::lowerFilter(name),
+                CFileFilter::lowerFilter(name),
                 std::string("/d/") + std::string(name),
                 isDir,
                 false,
@@ -286,10 +287,10 @@ namespace loaf {
 
     void CDirectoryScannerTest::hiddenFilterRules() {
         const auto dot = makeEntry(".bashrc", false, 1);
-        QVERIFY(!CDirectoryScanner::visible(dot, false, ""));
-        QVERIFY(CDirectoryScanner::visible(dot, false, ".bash"));
-        QVERIFY(!CDirectoryScanner::visible(dot, false, "bash"));
-        QVERIFY(CDirectoryScanner::visible(dot, true, "bash"));
+        QVERIFY(!CFileFilter::visible(dot, false, ""));
+        QVERIFY(CFileFilter::visible(dot, false, ".bash"));
+        QVERIFY(!CFileFilter::visible(dot, false, "bash"));
+        QVERIFY(CFileFilter::visible(dot, true, "bash"));
     }
 
     void CDirectoryScannerTest::smartFilterGlobAndSize() {
@@ -297,13 +298,13 @@ namespace loaf {
         const auto big = makeEntry("video.mp4", false, 20ULL * 1024 * 1024);
         const auto dir = makeEntry("src", true, 1);
 
-        QVERIFY(CDirectoryScanner::visible(rs, false, "*.rs"));
-        QVERIFY(CDirectoryScanner::visible(rs, false, "m?in.rs"));
-        QVERIFY(!CDirectoryScanner::visible(big, false, "*.rs"));
-        QVERIFY(CDirectoryScanner::visible(big, false, ">10mb"));
-        QVERIFY(!CDirectoryScanner::visible(rs, false, ">10mb"));
-        QVERIFY(CDirectoryScanner::visible(rs, false, "<=2kb"));
-        QVERIFY(!CDirectoryScanner::visible(dir, false, ">0"));
+        QVERIFY(CFileFilter::visible(rs, false, "*.rs"));
+        QVERIFY(CFileFilter::visible(rs, false, "m?in.rs"));
+        QVERIFY(!CFileFilter::visible(big, false, "*.rs"));
+        QVERIFY(CFileFilter::visible(big, false, ">10mb"));
+        QVERIFY(!CFileFilter::visible(rs, false, ">10mb"));
+        QVERIFY(CFileFilter::visible(rs, false, "<=2kb"));
+        QVERIFY(!CFileFilter::visible(dir, false, ">0"));
     }
 
     void CDirectoryScannerTest::diffCases() {
