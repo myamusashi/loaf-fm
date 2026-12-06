@@ -6,6 +6,7 @@
 #include "../core/util.hpp"
 #include "../fs/archive_service.hpp"
 #include "../fs/directory_scanner.hpp"
+#include "../fs/file_classifier.hpp"
 #include "drive_manager.hpp"
 #include "icon_resolver.hpp"
 
@@ -290,9 +291,9 @@ namespace loaf {
 
         q.sizeStr             = formatSize(static_cast<std::uint64_t>(st.st_size));
         q.mime                = QMimeDatabase{}.mimeTypeForFile(QString::fromStdString(q.path)).name().toStdString();
-        const std::string ext = CDirectoryScanner::extension(q.name);
+        const std::string ext = CFileClassifier::extension(q.name);
 
-        if (CDirectoryScanner::isImageExt(ext) || q.mime.starts_with("image/")) {
+        if (CFileClassifier::isImageExt(ext) || q.mime.starts_with("image/")) {
             q.kind     = "image";
             q.imageUrl = "file://" + encodeFilePath(path);
             q.thumbId  = std::format("{}-{}", hexEncodePath(q.path), q.modified);
@@ -335,8 +336,8 @@ namespace loaf {
             return q;
         }
 
-        const auto classified = CDirectoryScanner::classify(q.name, false);
-        if (CDirectoryScanner::isVideoExt(ext) || CDirectoryScanner::isAudioExt(ext) || classified.thumbable) {
+        const auto classified = CFileClassifier::classify(q.name, false);
+        if (CFileClassifier::isVideoExt(ext) || CFileClassifier::isAudioExt(ext) || classified.thumbable) {
             q.kind    = classified.thumbable ? "thumbnail" : "media";
             q.thumbId = std::format("{}-{}", hexEncodePath(q.path), q.modified);
             q.note    = SMessage::key(EMessageKey::InfoPressEnter).toJsonString();
@@ -439,7 +440,7 @@ namespace loaf {
         }
 
         const std::string nameStr    = path.filename().empty() ? "/" : path.filename().string();
-        const auto        classified = CDirectoryScanner::classify(nameStr, isDir);
+        const auto        classified = CFileClassifier::classify(nameStr, isDir);
         const std::string customIcon = CCustomIconStore::get(pathStr).value_or("");
         std::string       thumbId;
         if (!customIcon.empty())
@@ -475,7 +476,7 @@ namespace loaf {
         obj.insert(QStringLiteral("modified"), QString());
         obj.insert(QStringLiteral("accessed"), QString());
         obj.insert(QStringLiteral("created"), birthTs > 0 ? QString::fromStdString(formatTimestamp(birthTs)) : QStringLiteral("-"));
-        if (!isDir && (CDirectoryScanner::isImageExt(CDirectoryScanner::extension(nameStr)) || mime.starts_with("image/"))) {
+        if (!isDir && (CFileClassifier::isImageExt(CFileClassifier::extension(nameStr)) || mime.starts_with("image/"))) {
             QImageReader reader(QString::fromStdString(pathStr));
             if (const QSize sz = reader.size(); sz.isValid() && sz.width() > 0 && sz.height() > 0)
                 obj.insert(QStringLiteral("dimensions"), QStringLiteral("%1 x %2").arg(sz.width()).arg(sz.height()));
@@ -491,7 +492,7 @@ namespace loaf {
         obj.insert(QStringLiteral("size_on_disk_str"), isDir ? QStringLiteral("-") : QString::fromStdString(formatSize(diskBytes)));
         obj.insert(QStringLiteral("inode"), static_cast<qint64>(st.st_ino));
         obj.insert(QStringLiteral("hard_links"), static_cast<qint64>(st.st_nlink));
-        obj.insert(QStringLiteral("extension"), isDir ? QString() : QString::fromStdString(CDirectoryScanner::extension(nameStr)));
+        obj.insert(QStringLiteral("extension"), isDir ? QString() : QString::fromStdString(CFileClassifier::extension(nameStr)));
         obj.insert(QStringLiteral("is_hidden"), nameStr.starts_with('.'));
         obj.insert(QStringLiteral("readable"), ::access(path.c_str(), R_OK) == 0);
         obj.insert(QStringLiteral("writable"), ::access(path.c_str(), W_OK) == 0);
@@ -704,7 +705,7 @@ namespace loaf {
                 continue;
             auto& map = result[p];
             if (want.contains("extension") && !S_ISDIR(st.st_mode)) {
-                std::string ext = CDirectoryScanner::extension(std::filesystem::path(p).filename().string());
+                std::string ext = CFileClassifier::extension(std::filesystem::path(p).filename().string());
                 if (!ext.empty()) {
                     for (char& c : ext)
                         c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
@@ -719,8 +720,8 @@ namespace loaf {
             if (want.contains("accessed"))
                 map["accessed"] = formatTimestamp(static_cast<std::int64_t>(st.st_atim.tv_sec));
             if (want.contains("dimensions") && S_ISREG(st.st_mode)) {
-                const std::string ext = CDirectoryScanner::extension(std::filesystem::path(p).filename().string());
-                if (CDirectoryScanner::isImageExt(ext)) {
+                const std::string ext = CFileClassifier::extension(std::filesystem::path(p).filename().string());
+                if (CFileClassifier::isImageExt(ext)) {
                     QImageReader reader(QString::fromStdString(p));
                     if (const QSize sz = reader.size(); sz.isValid() && sz.width() > 0 && sz.height() > 0)
                         map["dimensions"] = std::format("{} x {}", sz.width(), sz.height());

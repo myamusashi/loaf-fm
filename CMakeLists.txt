@@ -197,6 +197,8 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/core/loaf_core.hpp
     cpp/src/core/loaf_core.cpp
     cpp/src/fs/file_entry.hpp
+    cpp/src/fs/file_classifier.hpp
+    cpp/src/fs/file_classifier.cpp
     cpp/src/fs/list_diff.hpp
     cpp/src/fs/list_diff.cpp
     cpp/src/fs/directory_scanner.hpp

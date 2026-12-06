@@ -1,4 +1,5 @@
 #include "../src/fs/directory_scanner.hpp"
+#include "../src/fs/file_classifier.hpp"
 
 #include "../src/core/util.hpp"
 
@@ -14,7 +15,7 @@ namespace loaf {
     namespace {
 
         SFileEntry makeEntry(std::string_view name, bool isDir, std::uint64_t size, std::int64_t modified = 0) {
-            const auto cls = CDirectoryScanner::classify(name, isDir);
+            const auto cls = CFileClassifier::classify(name, isDir);
             return SFileEntry{
                 std::string(name),
                 CDirectoryScanner::lowerFilter(name),

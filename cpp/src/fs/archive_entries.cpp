@@ -1,5 +1,7 @@
 #include "archive_entries.hpp"
 
+#include "file_classifier.hpp"
+
 #include <format>
 #include <set>
 #include <utility>
@@ -59,7 +61,7 @@ namespace loaf {
             if (p.empty() || p.find('/') != std::string_view::npos)
                 continue;
 
-            const auto cls       = CDirectoryScanner::classify(p, e.isDir);
+            const auto cls       = CFileClassifier::classify(p, e.isDir);
             const auto entryPath = std::format("{}{}#{}", kArchiveScheme, archiveFile.string(), e.path);
             const auto nameStr   = std::string(p);
             out.push_back(SFileEntry{

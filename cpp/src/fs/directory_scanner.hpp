@@ -45,12 +45,6 @@ namespace loaf {
 
     class CDirectoryScanner {
       public:
-        [[nodiscard]] static std::string               extension(std::string_view name);
-        [[nodiscard]] static bool                      isImageExt(std::string_view ext);
-        [[nodiscard]] static bool                      isVideoExt(std::string_view ext);
-        [[nodiscard]] static bool                      isAudioExt(std::string_view ext);
-        [[nodiscard]] static SClassifyResult           classify(std::string_view name, bool isDir);
-
         [[nodiscard]] static std::optional<SFileEntry> entryFor(const std::filesystem::path& path, std::string_view name, const std::unordered_set<std::string>& hiddenNames);
         [[nodiscard]] static TResult<std::vector<SFileEntry>> scan(const std::filesystem::path& dir, std::function_ref<bool()> cancelled);
         [[nodiscard]] static std::vector<SFileEntry>          entriesForPaths(std::span<const std::filesystem::path> paths);

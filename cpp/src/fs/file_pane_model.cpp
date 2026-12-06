@@ -10,6 +10,7 @@
 #include "../network/network_service.hpp"
 #include "archive_entries.hpp"
 #include "archive_service.hpp"
+#include "file_classifier.hpp"
 #include "search_service.hpp"
 #include "trash_service.hpp"
 
@@ -150,7 +151,7 @@ namespace loaf {
                 }
             }
             const std::string name = path.filename().string();
-            const auto        cls  = CDirectoryScanner::classify(name, isDir);
+            const auto        cls  = CFileClassifier::classify(name, isDir);
             return SFileEntry{
                 name,
                 CDirectoryScanner::lowerFilter(name),
