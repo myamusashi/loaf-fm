@@ -12,61 +12,60 @@
 #include "qstringlist.h"
 
 #include <array>
-#include <string_view>
 
 namespace loaf {
 
     namespace {
 
         struct SDefaultKeybind {
-            std::string_view id;
-            std::string_view seq;
+            QLatin1StringView id;
+            QLatin1StringView seq;
         };
 
         constexpr std::array<SDefaultKeybind, 40> kDefaultKeybindings = {{
-            {"undo", "Ctrl+Z"},
-            {"redo", "Ctrl+Shift+Z"},
-            {"copy", "Ctrl+C"},
-            {"cut", "Ctrl+X"},
-            {"paste", "Ctrl+V"},
-            {"selectAll", "Ctrl+A"},
-            {"invertSelection", "Ctrl+Shift+I"},
-            {"selectPattern", "Ctrl+S"},
-            {"toggleHidden", "Ctrl+H"},
-            {"editPath", "Ctrl+L"},
-            {"search", "Ctrl+F"},
-            {"rename", "F2"},
-            {"quickLook", "Space"},
-            {"cloneQuickLook", "Ctrl+Shift+Space"},
-            {"closeQuickLook", "Escape"},
-            {"trash", "Delete"},
-            {"deletePermanent", "Shift+Delete"},
-            {"back", "Alt+Left"},
-            {"forward", "Alt+Right"},
-            {"up", "Alt+Up"},
-            {"home", "Alt+Home"},
-            {"backAlt", "Backspace"},
-            {"refresh", "F5"},
-            {"newTab", "Ctrl+T"},
-            {"closeTab", "Ctrl+W"},
-            {"nextTab", "Ctrl+Tab"},
-            {"prevTab", "Ctrl+Shift+Tab"},
-            {"newWindow", "Ctrl+N"},
-            {"newFolder", "Ctrl+Shift+N"},
-            {"toggleSplit", "F3"},
-            {"toggleSidebar", "F9"},
-            {"zoomIn", "Ctrl+="},
-            {"zoomOut", "Ctrl+-"},
-            {"zoomReset", "Ctrl+0"},
-            {"viewGrid", "Ctrl+1"},
-            {"viewList", "Ctrl+2"},
-            {"bookmark", "Ctrl+D"},
-            {"copyPath", "Ctrl+Shift+C"},
-            {"properties", "Alt+Return"},
-            {"quit", "Ctrl+Q"},
+            {QLatin1StringView("undo"), QLatin1StringView("Ctrl+Z")},
+            {QLatin1StringView("redo"), QLatin1StringView("Ctrl+Shift+Z")},
+            {QLatin1StringView("copy"), QLatin1StringView("Ctrl+C")},
+            {QLatin1StringView("cut"), QLatin1StringView("Ctrl+X")},
+            {QLatin1StringView("paste"), QLatin1StringView("Ctrl+V")},
+            {QLatin1StringView("selectAll"), QLatin1StringView("Ctrl+A")},
+            {QLatin1StringView("invertSelection"), QLatin1StringView("Ctrl+Shift+I")},
+            {QLatin1StringView("selectPattern"), QLatin1StringView("Ctrl+S")},
+            {QLatin1StringView("toggleHidden"), QLatin1StringView("Ctrl+H")},
+            {QLatin1StringView("editPath"), QLatin1StringView("Ctrl+L")},
+            {QLatin1StringView("search"), QLatin1StringView("Ctrl+F")},
+            {QLatin1StringView("rename"), QLatin1StringView("F2")},
+            {QLatin1StringView("quickLook"), QLatin1StringView("Space")},
+            {QLatin1StringView("cloneQuickLook"), QLatin1StringView("Ctrl+Shift+Space")},
+            {QLatin1StringView("closeQuickLook"), QLatin1StringView("Escape")},
+            {QLatin1StringView("trash"), QLatin1StringView("Delete")},
+            {QLatin1StringView("deletePermanent"), QLatin1StringView("Shift+Delete")},
+            {QLatin1StringView("back"), QLatin1StringView("Alt+Left")},
+            {QLatin1StringView("forward"), QLatin1StringView("Alt+Right")},
+            {QLatin1StringView("up"), QLatin1StringView("Alt+Up")},
+            {QLatin1StringView("home"), QLatin1StringView("Alt+Home")},
+            {QLatin1StringView("backAlt"), QLatin1StringView("Backspace")},
+            {QLatin1StringView("refresh"), QLatin1StringView("F5")},
+            {QLatin1StringView("newTab"), QLatin1StringView("Ctrl+T")},
+            {QLatin1StringView("closeTab"), QLatin1StringView("Ctrl+W")},
+            {QLatin1StringView("nextTab"), QLatin1StringView("Ctrl+Tab")},
+            {QLatin1StringView("prevTab"), QLatin1StringView("Ctrl+Shift+Tab")},
+            {QLatin1StringView("newWindow"), QLatin1StringView("Ctrl+N")},
+            {QLatin1StringView("newFolder"), QLatin1StringView("Ctrl+Shift+N")},
+            {QLatin1StringView("toggleSplit"), QLatin1StringView("F3")},
+            {QLatin1StringView("toggleSidebar"), QLatin1StringView("F9")},
+            {QLatin1StringView("zoomIn"), QLatin1StringView("Ctrl+=")},
+            {QLatin1StringView("zoomOut"), QLatin1StringView("Ctrl+-")},
+            {QLatin1StringView("zoomReset"), QLatin1StringView("Ctrl+0")},
+            {QLatin1StringView("viewGrid"), QLatin1StringView("Ctrl+1")},
+            {QLatin1StringView("viewList"), QLatin1StringView("Ctrl+2")},
+            {QLatin1StringView("bookmark"), QLatin1StringView("Ctrl+D")},
+            {QLatin1StringView("copyPath"), QLatin1StringView("Ctrl+Shift+C")},
+            {QLatin1StringView("properties"), QLatin1StringView("Alt+Return")},
+            {QLatin1StringView("quit"), QLatin1StringView("Ctrl+Q")},
         }};
 
-        std::string_view                          lookupDefault(std::string_view id) {
+        QLatin1StringView                         lookupDefault(QStringView id) {
             for (const auto& kb : kDefaultKeybindings) {
                 if (kb.id == id)
                     return kb.seq;
@@ -100,23 +99,24 @@ namespace loaf {
         const auto raw = CSettingsStore::get("keybindings");
         if (!raw || raw->empty())
             return;
-        const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromStdString(*raw));
+        const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromRawData(raw->data(), static_cast<qsizetype>(raw->size())));
         if (!doc.isObject())
             return;
         const QJsonObject obj = doc.object();
+        mOverrides.reserve(obj.size());
         for (auto it = obj.constBegin(); it != obj.constEnd(); ++it) {
             if (it.value().isString()) {
-                const std::string val = it.value().toString().toStdString();
-                if (!val.empty())
-                    mOverrides[it.key().toStdString()] = val;
+                const QString val = it.value().toString();
+                if (!val.isEmpty())
+                    mOverrides.insert(it.key(), val);
             }
         }
     }
 
     void CKeymapRegistry::saveToStore() const {
         QJsonObject obj;
-        for (const auto& [k, v] : mOverrides)
-            obj.insert(QString::fromStdString(k), QString::fromStdString(v));
+        for (auto it = mOverrides.cbegin(); it != mOverrides.cend(); ++it)
+            obj.insert(it.key(), it.value());
         CSettingsStore::set("keybindings", QJsonDocument(obj).toJson(QJsonDocument::Compact).toStdString());
     }
 
@@ -127,25 +127,26 @@ namespace loaf {
     }
 
     QString CKeymapRegistry::defaultShortcut(const QString& action) const {
-        const auto seq = lookupDefault(action.toStdString());
-        return QString::fromUtf8(seq.data(), static_cast<qsizetype>(seq.size()));
+        const QLatin1StringView seq = lookupDefault(action);
+        return seq.isEmpty() ? QString{} : QString(seq);
     }
 
     QString CKeymapRegistry::shortcutFor(const QString& action) const {
-        const std::string key = action.toStdString();
-        if (const auto it = mOverrides.find(key); it != mOverrides.end() && !it->second.empty())
-            return QString::fromStdString(it->second);
-        const auto def = lookupDefault(key);
-        return QString::fromUtf8(def.data(), static_cast<qsizetype>(def.size()));
+        if (const auto it = mOverrides.constFind(action); it != mOverrides.cend() && !it.value().isEmpty())
+            return it.value();
+        const QLatin1StringView def = lookupDefault(action);
+        return def.isEmpty() ? QString{} : QString(def);
     }
 
     void CKeymapRegistry::setShortcut(const QString& action, const QString& seq) {
-        const std::string key = action.toStdString();
-        const std::string val = seq.toStdString();
-        if (val.empty() || val == lookupDefault(key))
-            mOverrides.erase(key);
-        else
-            mOverrides[key] = val;
+        if (seq.isEmpty() || seq == lookupDefault(action)) {
+            if (!mOverrides.remove(action))
+                return;
+        } else {
+            if (const auto it = mOverrides.constFind(action); it != mOverrides.cend() && it.value() == seq)
+                return;
+            mOverrides.insert(action, seq);
+        }
         saveToStore();
         ++mRevision;
         Q_EMIT changed();
@@ -156,7 +157,7 @@ namespace loaf {
     }
 
     void CKeymapRegistry::resetAll() {
-        if (mOverrides.empty())
+        if (mOverrides.isEmpty())
             return;
         mOverrides.clear();
         saveToStore();
@@ -167,10 +168,20 @@ namespace loaf {
     QString CKeymapRegistry::findConflict(const QString& action, const QString& seq) const {
         if (seq.isEmpty())
             return {};
+        const bool hasOverrides = !mOverrides.isEmpty();
         for (const auto& kb : kDefaultKeybindings) {
-            const QString id = QString::fromUtf8(kb.id.data(), static_cast<qsizetype>(kb.id.size()));
-            if (id != action && shortcutFor(id).compare(seq, Qt::CaseInsensitive) == 0)
-                return id;
+            if (action == kb.id)
+                continue;
+            if (hasOverrides) {
+                const QString id(kb.id);
+                if (const auto it = mOverrides.constFind(id); it != mOverrides.cend() && !it.value().isEmpty()) {
+                    if (it.value().compare(seq, Qt::CaseInsensitive) == 0)
+                        return id;
+                    continue;
+                }
+            }
+            if (kb.seq.compare(seq, Qt::CaseInsensitive) == 0)
+                return QString(kb.id);
         }
         return {};
     }
@@ -227,16 +238,19 @@ namespace loaf {
 
     QVariantMap CKeymapRegistry::bindingsMap() const {
         QVariantMap map;
-        for (const auto& [k, v] : mOverrides)
-            map.insert(QString::fromStdString(k), QString::fromStdString(v));
+        for (auto it = mOverrides.cbegin(); it != mOverrides.cend(); ++it)
+            map.insert(it.key(), it.value());
         return map;
     }
 
     QVariantMap CKeymapRegistry::defaultsMap() const {
-        QVariantMap map;
-        for (const auto& kb : kDefaultKeybindings)
-            map.insert(QString::fromUtf8(kb.id.data(), static_cast<qsizetype>(kb.id.size())), QString::fromUtf8(kb.seq.data(), static_cast<qsizetype>(kb.seq.size())));
-        return map;
+        static const QVariantMap kDefaults = []() {
+            QVariantMap map;
+            for (const auto& kb : kDefaultKeybindings)
+                map.insert(QString(kb.id), QString(kb.seq));
+            return map;
+        }();
+        return kDefaults;
     }
 
 } // namespace loaf
