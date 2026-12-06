@@ -591,6 +591,11 @@ qt_add_qml_module(loaf_qml_app
         qml/app/DriveCard.qml
         qml/app/OperationsPanel.qml
         qml/app/PCView.qml
+        qml/app/PcCustomizePanel.qml
+        qml/app/PcFrequentSection.qml
+        qml/app/PcHeroHeader.qml
+        qml/app/PcNetworkSection.qml
+        qml/app/PcPlacesSection.qml
         qml/app/PickerWindow.qml
         qml/app/RemoteCard.qml
         qml/app/Sidebar.qml
