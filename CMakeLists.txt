@@ -236,6 +236,8 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/desktop/mupdf_thumbnail_renderer.cpp
     cpp/src/desktop/thumbnail_provider.hpp
     cpp/src/desktop/thumbnail_provider.cpp
+    cpp/src/desktop/custom_icon_store.hpp
+    cpp/src/desktop/custom_icon_store.cpp
     cpp/src/desktop/icon_resolver.hpp
     cpp/src/desktop/icon_resolver.cpp
     cpp/src/desktop/desktop_integration.hpp

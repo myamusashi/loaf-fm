@@ -8,7 +8,7 @@
 #include "../fs/directory_scanner.hpp"
 #include "../fs/file_classifier.hpp"
 #include "drive_manager.hpp"
-#include "icon_resolver.hpp"
+#include "custom_icon_store.hpp"
 
 #include "qimagereader.h"
 #include "qjsonarray.h"

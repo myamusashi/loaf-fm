@@ -1,3 +1,4 @@
+#include "../src/desktop/custom_icon_store.hpp"
 #include "../src/desktop/icon_resolver.hpp"
 #include "../src/desktop/thumbnail_provider.hpp"
 
