@@ -1,16 +1,11 @@
 #include "loaf_core.hpp"
 
 #include "../desktop/custom_icon_store.hpp"
-#include "../desktop/desktop_app_registry.hpp"
-#include "../desktop/desktop_integration.hpp"
-#include "../desktop/desktop_launcher.hpp"
 #include "../desktop/drive_manager.hpp"
 #include "../desktop/file_info_provider.hpp"
-#include "../desktop/icon_resolver.hpp"
 #include "../desktop/metadata_extractor.hpp"
 #include "../desktop/native_bridge.hpp"
 #include "../desktop/quick_look_provider.hpp"
-#include "../desktop/terminal_resolver.hpp"
 #include "../desktop/thumbnail_provider.hpp"
 #include "../desktop/xdg_collections_store.hpp"
 #include "../desktop/xdg_user_dirs.hpp"
@@ -18,9 +13,8 @@
 #include "../fs/file_operation_runner.hpp"
 #include "../fs/size_totals.hpp"
 #include "../fs/trash_service.hpp"
-#include "../network/mtp_service.hpp"
 #include "../network/smb_discovery.hpp"
-#include "admin_snapshot.hpp"
+#include "app_launch_service.hpp"
 #include "appearance_controller.hpp"
 #include "core_helpers.hpp"
 #include "drive_controller.hpp"
@@ -31,15 +25,9 @@
 #include "util.hpp"
 #include "visit_tracker.hpp"
 
-#include "qcoreapplication.h"
-#include "qdesktopservices.h"
 #include "qjsonarray.h"
 #include "qjsondocument.h"
 #include "qjsonobject.h"
-#include "qmimedatabase.h"
-#include "qprocess.h"
-#include "qstandardpaths.h"
-#include "qurl.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -48,35 +36,12 @@
 #include <fcntl.h>
 #include <filesystem>
 #include <set>
-#include <sys/stat.h>
 #include <system_error>
 #include <unistd.h>
 
 namespace loaf {
 
     namespace {
-
-        QJsonObject appToJson(const SDesktopApp& app, std::string_view iconTheme) {
-            QJsonObject o;
-            o.insert(QStringLiteral("id"), QString::fromStdString(app.id));
-            o.insert(QStringLiteral("name"), QString::fromStdString(app.name));
-            const std::string resolved = app.icon.empty() ? std::string{} : CIconResolver::resolve(iconTheme, app.icon, 24);
-            o.insert(QStringLiteral("icon"), QString::fromStdString(resolved));
-            return o;
-        }
-
-        QJsonArray menuFilesToJson(const std::vector<SMenuFile>& items) {
-            QJsonArray arr;
-            for (const auto& item : items) {
-                QJsonObject o;
-                o.insert(QStringLiteral("name"), QString::fromStdString(item.name));
-                o.insert(QStringLiteral("path"), QString::fromStdString(item.path));
-                if (!item.children.empty())
-                    o.insert(QStringLiteral("children"), menuFilesToJson(item.children));
-                arr.append(o);
-            }
-            return arr;
-        }
 
         QJsonObject profileToJson(const SNetworkProfile& p) {
             const auto  mp        = CNetworkService::findMountPoint(p);
@@ -113,7 +78,7 @@ namespace loaf {
 
     CLoafCore::CLoafCore(QObject* parent) :
         QObject(parent), mOperationTracker(new COperationTracker(this)), mShareController(new CShareController(this)), mDriveController(new CDriveController(this)),
-        mAppearance(new CAppearanceController(this)), mDispatcher(this) {
+        mAppearance(new CAppearanceController(this)), mAppLaunch(new CAppLaunchService(this)), mDispatcher(this) {
         connect(mOperationTracker, &COperationTracker::operationsJsonChanged, this, &CLoafCore::operations_jsonChanged);
         connect(mOperationTracker, &COperationTracker::busyChanged, this, &CLoafCore::busyChanged);
         connect(mShareController, &CShareController::cloudflaredReadyChanged, this, &CLoafCore::cloudflared_readyChanged);
@@ -131,6 +96,8 @@ namespace loaf {
             emit pc_nameChanged();
             load_places();
         });
+        connect(mAppLaunch, &CAppLaunchService::notify, this, &CLoafCore::notify);
+        connect(mAppLaunch, &CAppLaunchService::mtpPreviewReady, this, &CLoafCore::mtp_preview_ready);
 
         loadNetworkProfiles();
         load_places();
@@ -1174,235 +1141,99 @@ namespace loaf {
     }
 
     void CLoafCore::open_item(const QString& path) {
-        const std::filesystem::path p(path.toStdString());
-        const QString               mime = QMimeDatabase().mimeTypeForFile(path).name();
-        CXdgCollectionsStore::addRecent(p, mime.toStdString());
-        if (const auto app = CDesktopAppRegistry::defaultFor(mime.toStdString())) {
-            if (const auto res = CDesktopIntegration::launchApp(*app, {p}); res.has_value())
-                return;
-        }
-        QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+        mAppLaunch->openItem(path);
     }
 
     void CLoafCore::open_uri(const QString& uri) {
-        QDesktopServices::openUrl(QUrl(uri));
+        mAppLaunch->openUri(uri);
     }
 
     QString CLoafCore::open_with_apps(const QString& path) const {
-        const std::string mime  = QMimeDatabase().mimeTypeForFile(path).name().toStdString();
-        const std::string theme = mAppearance->iconTheme().toStdString();
-        QJsonArray        arr;
-        for (const auto& app : CDesktopAppRegistry::appsForMime(mime))
-            arr.append(appToJson(app, theme));
-        return QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact));
+        return mAppLaunch->openWithApps(path, mAppearance->iconTheme());
     }
 
     QString CLoafCore::open_with_data(const QString& path) const {
-        const std::string mime  = QMimeDatabase().mimeTypeForFile(path).name().toStdString();
-        const std::string theme = mAppearance->iconTheme().toStdString();
-        QJsonArray        rec;
-        for (const auto& app : CDesktopAppRegistry::appsForMime(mime))
-            rec.append(appToJson(app, theme));
-        const auto  def = CDesktopAppRegistry::defaultFor(mime);
-        QJsonObject o;
-        o.insert(QStringLiteral("recommended"), rec);
-        o.insert(QStringLiteral("recent"), QJsonArray{});
-        o.insert(QStringLiteral("defaultId"), def ? QString::fromStdString(def->id) : QString{});
-        o.insert(QStringLiteral("hasOthers"), true);
-        return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
+        return mAppLaunch->openWithData(path, mAppearance->iconTheme());
     }
 
     QString CLoafCore::all_open_with_apps() const {
-        const std::string theme = mAppearance->iconTheme().toStdString();
-        QJsonArray        arr;
-        for (const auto& app : CDesktopAppRegistry::allApps()) {
-            if (!app.noDisplay)
-                arr.append(appToJson(app, theme));
-        }
-        return QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact));
+        return mAppLaunch->allOpenWithApps(mAppearance->iconTheme());
     }
 
     QString CLoafCore::apps_for_mime(const QString& mime) const {
-        const std::string theme = mAppearance->iconTheme().toStdString();
-        QJsonArray        arr;
-        for (const auto& app : CDesktopAppRegistry::appsForMime(mime.toStdString()))
-            arr.append(appToJson(app, theme));
-        return QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact));
+        return mAppLaunch->appsForMime(mime, mAppearance->iconTheme());
     }
 
     QString CLoafCore::default_app_for(const QString& path) const {
-        const std::string mime = QMimeDatabase().mimeTypeForFile(path).name().toStdString();
-        if (const auto app = CDesktopAppRegistry::defaultFor(mime))
-            return QString::fromStdString(app->id);
-        return {};
+        return mAppLaunch->defaultAppFor(path);
     }
 
     QString CLoafCore::user_default_app_for_mime(const QString& mime) const {
-        if (const auto id = CDesktopAppRegistry::userDefaultApp(mime.toStdString()))
-            return QString::fromStdString(*id);
-        return {};
+        return mAppLaunch->userDefaultAppForMime(mime);
     }
 
     void CLoafCore::set_default_app(const QString& path, const QString& appId) {
-        const std::string mime = QMimeDatabase().mimeTypeForFile(path).name().toStdString();
-        set_default_mime_app(QString::fromStdString(mime), appId);
+        mAppLaunch->setDefaultApp(path, appId);
     }
 
     void CLoafCore::set_default_mime_app(const QString& mime, const QString& appId) {
-        if (const auto res = CDesktopAppRegistry::setDefaultApp(mime.toStdString(), appId.toStdString()); !res.has_value())
-            emit notify(QStringLiteral("error"), res.error().toQString());
+        mAppLaunch->setDefaultMimeApp(mime, appId);
     }
 
     void CLoafCore::clear_default_mime_app(const QString& mime) {
-        if (const auto res = CDesktopAppRegistry::clearDefaultApp(mime.toStdString()); !res.has_value())
-            emit notify(QStringLiteral("error"), res.error().toQString());
+        mAppLaunch->clearDefaultMimeApp(mime);
     }
 
     QString CLoafCore::used_mime_types() const {
-        struct SMimeEntry {
-            const char* mime;
-            const char* label;
-            const char* icon;
-            bool        archive;
-        };
-        static constexpr SMimeEntry kCommon[] = {
-            {"text/plain", "Plain Text", "file-text", false},     {"application/pdf", "PDF Document", "file-pdf", false},
-            {"image/png", "PNG Image", "image", false},           {"image/jpeg", "JPEG Image", "image", false},
-            {"video/mp4", "MP4 Video", "video", false},           {"audio/mpeg", "MP3 Audio", "music", false},
-            {"application/zip", "ZIP Archive", "file-zip", true},
-        };
-        QJsonArray arr;
-        for (const auto& m : kCommon) {
-            QJsonObject o;
-            o.insert(QStringLiteral("mime"), QString::fromLatin1(m.mime));
-            o.insert(QStringLiteral("label"), QString::fromLatin1(m.label));
-            o.insert(QStringLiteral("icon"), QString::fromLatin1(m.icon));
-            o.insert(QStringLiteral("archive"), m.archive);
-            arr.append(o);
-        }
-        return QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact));
+        return mAppLaunch->usedMimeTypes();
     }
 
     void CLoafCore::open_with_app(const QString& pathsJson, const QString& appId) {
-        const auto app = CDesktopAppRegistry::findApp(appId.toStdString());
-        if (!app.has_value()) {
-            emit notify(QStringLiteral("error"), QStringLiteral("Application not found"));
-            return;
-        }
-        const auto paths = parseLocalPaths(pathsJson.toStdString());
-        if (const auto res = CDesktopIntegration::launchApp(*app, paths); !res.has_value())
-            emit notify(QStringLiteral("error"), res.error().toQString());
+        mAppLaunch->openWithApp(pathsJson, appId);
     }
 
     void CLoafCore::run_executable(const QString& path) {
-        const std::filesystem::path p(path.toStdString());
-        QProcess::startDetached(path, {}, QString::fromStdString(p.parent_path().string()));
+        mAppLaunch->runExecutable(path);
     }
 
     bool CLoafCore::is_runnable(const QString& path) const {
-        struct stat st{};
-        if (::stat(path.toUtf8().constData(), &st) != 0)
-            return false;
-        return S_ISREG(st.st_mode) && ((st.st_mode & 0111) != 0);
+        return mAppLaunch->isRunnable(path);
     }
 
     void CLoafCore::run_custom_command(const QString& command, const QString& targetPath) {
-        const std::string cmd = command.toStdString();
-        if (CDesktopLauncher::usesShellSyntax(cmd)) {
-            const std::string script = CDesktopLauncher::commandScript(cmd);
-            QProcess::startDetached(QStringLiteral("/bin/sh"), {QStringLiteral("-c"), QString::fromStdString(script), QStringLiteral("loaf"), targetPath});
-            return;
-        }
-        auto tokens = CDesktopLauncher::tokenize(cmd);
-        if (tokens.empty())
-            return;
-        const QString prog        = QString::fromStdString(tokens.front());
-        const QString targetUri   = QUrl::fromLocalFile(targetPath).toString();
-        bool          substituted = false;
-        QStringList   args;
-        for (std::size_t i = 1; i < tokens.size(); ++i) {
-            const std::string& tok = tokens[i];
-            if (tok == "%f" || tok == "%F") {
-                args.append(targetPath);
-                substituted = true;
-            } else if (tok == "%u" || tok == "%U") {
-                args.append(targetUri);
-                substituted = true;
-            } else {
-                args.append(QString::fromStdString(tok));
-            }
-        }
-        if (!substituted)
-            args.append(targetPath);
-        QProcess::startDetached(prog, args);
+        mAppLaunch->runCustomCommand(command, targetPath);
     }
 
     void CLoafCore::open_terminal(const QString& dir) {
-        if (const auto res = CTerminalResolver::openTerminalIn(std::filesystem::path(dir.toStdString())); !res.has_value())
-            emit notify(QStringLiteral("error"), res.error().toQString());
+        mAppLaunch->openTerminal(dir);
     }
 
     QString CLoafCore::available_terminal_options_json() const {
-        return QString::fromStdString(CTerminalResolver::availableTerminalOptionsJson(mAppearance->iconTheme().toStdString()));
+        return mAppLaunch->availableTerminalOptionsJson(mAppearance->iconTheme());
     }
 
     void CLoafCore::open_new_window(const QString& path) {
-        const QString exe = QCoreApplication::applicationFilePath();
-        QStringList   args{QStringLiteral("--new-window")};
-        if (!path.isEmpty())
-            args.append(path);
-        QProcess::startDetached(exe, args);
+        mAppLaunch->openNewWindow(path);
     }
 
     void CLoafCore::open_as_admin(const QString& path, const QString& fontFamily, double fontFactor) {
-        const QString pkexec = QStandardPaths::findExecutable(QStringLiteral("pkexec"));
-        if (pkexec.isEmpty()) {
-            emit notify(QStringLiteral("error"), QStringLiteral("pkexec is not installed"));
-            return;
-        }
-        const QString     colors   = mAppearance->wallpaperColorsJson();
-        const auto        snapRes  = CAdminSnapshot::build(colors.isEmpty() ? std::nullopt : std::optional<std::string>(colors.toStdString()), mAppearance->isDark(),
-                                                   fontFamily.isEmpty() ? std::nullopt : std::optional<std::string>(fontFamily.toStdString()),
-                                                   fontFactor > 0.0 ? std::optional<double>(fontFactor) : std::nullopt,
-                                                   mPlacesJson.isEmpty() ? std::nullopt : std::optional<std::string>(mPlacesJson.toStdString()));
-        const std::string snapJson = snapRes.has_value() ? *snapRes : std::string(R"({"version":1,"settings":{}})");
-        const auto        spec     = buildAdminCommand(std::filesystem::path(pkexec.toStdString()), std::filesystem::path(QCoreApplication::applicationFilePath().toStdString()),
-                                                       std::filesystem::path(path.toStdString()), snapJson);
-        QStringList       args;
-        for (const auto& a : spec.args)
-            args.append(QString::fromStdString(a));
-        QProcess::startDetached(QString::fromStdString(spec.program.string()), args);
+        mAppLaunch->openAsAdmin(path, fontFamily, fontFactor, mAppearance->wallpaperColorsJson(), mAppearance->isDark(), mPlacesJson);
     }
 
     QString CLoafCore::templates_json() const {
-        return QString::fromUtf8(QJsonDocument(menuFilesToJson(CXdgUserDirs::templates())).toJson(QJsonDocument::Compact));
+        return mAppLaunch->templatesJson();
     }
 
     QString CLoafCore::scripts_json() const {
-        return QString::fromUtf8(QJsonDocument(menuFilesToJson(CXdgUserDirs::scripts())).toJson(QJsonDocument::Compact));
+        return mAppLaunch->scriptsJson();
     }
 
     void CLoafCore::run_script(const QString& scriptPath, const QString& currentDir, const QString& selectedJson) {
-        const auto selected = parseLocalPaths(selectedJson.toStdString());
-        if (const auto res = CXdgUserDirs::runScript(std::filesystem::path(scriptPath.toStdString()), std::filesystem::path(currentDir.toStdString()), selected); !res.has_value())
-            emit notify(QStringLiteral("error"), res.error().toQString());
+        mAppLaunch->runScript(scriptPath, currentDir, selectedJson);
     }
 
     void CLoafCore::preview_mtp(const QString& path) {
-        const auto parsed = SMtpLocation::parse(path.toStdString());
-        if (!parsed) {
-            emit notify(QStringLiteral("error"), QStringLiteral("Invalid MTP file path"));
-            return;
-        }
-        const auto token = mDispatcher.token();
-        CMtpService::startDownloadToTemp(*parsed, [this, token](TResult<std::filesystem::path> res) mutable {
-            CGuiDispatcher::post(token, [this, res = std::move(res)]() {
-                if (res.has_value())
-                    emit mtp_preview_ready(QString::fromStdString(res->string()));
-                else
-                    emit notify(QStringLiteral("error"), res.error().toQString());
-            });
-        });
+        mAppLaunch->previewMtp(path);
     }
 
     QString CLoafCore::save_network_profile(const QString& id, const QString& protocol, const QString& name, const QString& server, const QString& share, const QString& username,
