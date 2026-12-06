@@ -59,7 +59,7 @@ namespace loaf {
         QAbstractListModel(parent), mLocation{ELocationKind::Dir, homeDir(), {}, {}, false}, mShowHidden(CSettingsStore::getBool("show_hidden", false)),
         mViewMode(QString::fromStdString(CSettingsStore::getOr("view_mode", "grid"))), mPickerFilter(std::make_unique<CPickerFilter>()), mDateCtx(SDateGroupContext::create(0)),
         mScanGeneration(std::make_shared<std::atomic<std::uint64_t>>(0)), mMetaGeneration(std::make_shared<std::atomic<std::uint64_t>>(0)),
-        mGroupedRowsModel(new CGroupedRowsModel(this)), mDispatcher(this) {
+        mSelectionSizeGeneration(std::make_shared<std::atomic<std::uint64_t>>(0)), mGroupedRowsModel(new CGroupedRowsModel(this)), mDispatcher(this) {
         mSortSpec.groupBy        = CSettingsStore::getOr("group_by", "none");
         mSortSpec.groupAscending = CSettingsStore::getBool("group_ascending", true);
         mSortSpec.key            = CSettingsStore::getOr("sort_by", "name");
@@ -82,6 +82,7 @@ namespace loaf {
         mDispatcher.invalidate();
         mScanGeneration->fetch_add(1, std::memory_order_seq_cst);
         mMetaGeneration->fetch_add(1, std::memory_order_seq_cst);
+        mSelectionSizeGeneration->fetch_add(1, std::memory_order_seq_cst);
         const std::size_t prevCount = mAllRows.size();
         mAllRows.clear();
         mAllRows.shrink_to_fit();
@@ -677,6 +678,7 @@ namespace loaf {
     void CFilePaneModel::clear_entries() {
         mScanGeneration->fetch_add(1, std::memory_order_seq_cst);
         mMetaGeneration->fetch_add(1, std::memory_order_seq_cst);
+        mSelectionSizeGeneration->fetch_add(1, std::memory_order_seq_cst);
         mWatcher->unwatch();
 
         const std::size_t prevCount = mAllRows.size();
@@ -810,11 +812,16 @@ namespace loaf {
     }
 
     void CFilePaneModel::updateSelectionSize() {
+        mSelectionSizeGeneration->fetch_add(1, std::memory_order_seq_cst);
         if (mSelection.empty()) {
-            if (!mSelectionSizeText.isEmpty() || !mSelectionSizeState.isEmpty()) {
+            const bool textChanged  = !mSelectionSizeText.isEmpty();
+            const bool stateChanged = !mSelectionSizeState.isEmpty();
+            if (textChanged) {
                 mSelectionSizeText.clear();
-                mSelectionSizeState.clear();
                 emit selection_size_textChanged();
+            }
+            if (stateChanged) {
+                mSelectionSizeState.clear();
                 emit selection_size_stateChanged();
             }
             return;
@@ -825,10 +832,12 @@ namespace loaf {
         const SShallowSizeSummary summary   = mSelection.computeShallowSize(mVisibleRows);
         const QString             nextText  = (!summary.hasDirectory && summary.hasRegular) ? QString::fromStdString(formatSize(summary.totalBytes)) : QString{};
         const QString             nextState = QStringLiteral("ready");
-        if (mSelectionSizeText != nextText || mSelectionSizeState != nextState) {
-            mSelectionSizeText  = nextText;
-            mSelectionSizeState = nextState;
+        if (mSelectionSizeText != nextText) {
+            mSelectionSizeText = nextText;
             emit selection_size_textChanged();
+        }
+        if (mSelectionSizeState != nextState) {
+            mSelectionSizeState = nextState;
             emit selection_size_stateChanged();
         }
     }
@@ -846,10 +855,12 @@ namespace loaf {
 
         const QString nextText  = hasRegular ? QString::fromStdString(formatSize(totalBytes)) : QString{};
         const QString nextState = QStringLiteral("ready");
-        if (mDirectorySizeText != nextText || mDirectorySizeState != nextState) {
-            mDirectorySizeText  = nextText;
-            mDirectorySizeState = nextState;
+        if (mDirectorySizeText != nextText) {
+            mDirectorySizeText = nextText;
             emit directory_size_textChanged();
+        }
+        if (mDirectorySizeState != nextState) {
+            mDirectorySizeState = nextState;
             emit directory_size_stateChanged();
         }
     }
@@ -883,32 +894,99 @@ namespace loaf {
     }
 
     void CFilePaneModel::setSelectedSizePaths(const QStringList& paths) {
+        const std::uint64_t gen = mSelectionSizeGeneration->fetch_add(1, std::memory_order_seq_cst) + 1;
         if (paths.isEmpty()) {
-            mSelectionSizeText.clear();
-            mSelectionSizeState.clear();
-            emit selection_size_textChanged();
-            emit selection_size_stateChanged();
+            if (!mSelectionSizeText.isEmpty()) {
+                mSelectionSizeText.clear();
+                emit selection_size_textChanged();
+            }
+            if (!mSelectionSizeState.isEmpty()) {
+                mSelectionSizeState.clear();
+                emit selection_size_stateChanged();
+            }
             return;
         }
-        std::uint64_t totalBytes   = 0;
-        bool          hasDirectory = false;
-        bool          hasRegular   = false;
-        for (const QString& qPath : paths) {
-            const std::string path = qPath.toStdString();
-            struct stat       st{};
-            if (::lstat(path.c_str(), &st) != 0)
-                continue;
-            if (S_ISDIR(st.st_mode)) {
-                hasDirectory = true;
-            } else if (S_ISREG(st.st_mode)) {
-                totalBytes += static_cast<std::uint64_t>(st.st_size);
-                hasRegular = true;
+
+        std::vector<std::string> requested;
+        requested.reserve(static_cast<std::size_t>(paths.size()));
+        for (const QString& qPath : paths)
+            requested.push_back(qPath.toStdString());
+
+        std::unordered_map<std::string_view, const SFileEntry*> visibleByPath;
+        if (!mVisibleRows.empty()) {
+            visibleByPath.reserve(mVisibleRows.size());
+            for (const auto& entry : mVisibleRows)
+                visibleByPath.emplace(entry->path, entry.get());
+        }
+
+        std::uint64_t            totalBytes   = 0;
+        bool                     hasDirectory = false;
+        bool                     hasRegular   = false;
+        std::vector<std::string> missingPaths;
+
+        for (const std::string& p : requested) {
+            if (const auto it = visibleByPath.find(p); it != visibleByPath.end()) {
+                const SFileEntry& entry = *it->second;
+                if (entry.isDir) {
+                    hasDirectory = true;
+                } else if (!entry.isSymlink) {
+                    totalBytes += entry.size;
+                    hasRegular = true;
+                }
+            } else {
+                missingPaths.push_back(p);
             }
         }
-        mSelectionSizeText  = (!hasDirectory && hasRegular) ? QString::fromStdString(formatSize(totalBytes)) : QString{};
-        mSelectionSizeState = QStringLiteral("ready");
-        emit selection_size_textChanged();
-        emit selection_size_stateChanged();
+
+        auto applyResult = [this](std::uint64_t bytes, bool hasDir, bool hasReg) {
+            const QString nextText  = (!hasDir && hasReg) ? QString::fromStdString(formatSize(bytes)) : QString{};
+            const QString nextState = QStringLiteral("ready");
+            if (mSelectionSizeText != nextText) {
+                mSelectionSizeText = nextText;
+                emit selection_size_textChanged();
+            }
+            if (mSelectionSizeState != nextState) {
+                mSelectionSizeState = nextState;
+                emit selection_size_stateChanged();
+            }
+        };
+
+        if (missingPaths.empty()) {
+            applyResult(totalBytes, hasDirectory, hasRegular);
+            return;
+        }
+
+        auto       genPtr = mSelectionSizeGeneration;
+        const auto token  = mDispatcher.token();
+        runInteractive([this, token, gen, genPtr, missingPaths = std::move(missingPaths), totalBytes, hasDirectory, hasRegular]() mutable {
+            for (const std::string& path : missingPaths) {
+                if (genPtr->load(std::memory_order_seq_cst) != gen)
+                    return;
+                struct stat st{};
+                if (::lstat(path.c_str(), &st) != 0)
+                    continue;
+                if (S_ISDIR(st.st_mode)) {
+                    hasDirectory = true;
+                } else if (S_ISREG(st.st_mode)) {
+                    totalBytes += static_cast<std::uint64_t>(st.st_size);
+                    hasRegular = true;
+                }
+            }
+            CGuiDispatcher::post(token, [this, gen, genPtr, totalBytes, hasDirectory, hasRegular]() {
+                if (genPtr->load(std::memory_order_seq_cst) != gen)
+                    return;
+                const QString nextText  = (!hasDirectory && hasRegular) ? QString::fromStdString(formatSize(totalBytes)) : QString{};
+                const QString nextState = QStringLiteral("ready");
+                if (mSelectionSizeText != nextText) {
+                    mSelectionSizeText = nextText;
+                    emit selection_size_textChanged();
+                }
+                if (mSelectionSizeState != nextState) {
+                    mSelectionSizeState = nextState;
+                    emit selection_size_stateChanged();
+                }
+            });
+        });
     }
 
     void CFilePaneModel::set_selected_size_paths(const QString& pathsJson) {
@@ -1068,10 +1146,14 @@ namespace loaf {
     void CFilePaneModel::startScan(bool resetModel) {
         const std::uint64_t gen = mScanGeneration->fetch_add(1, std::memory_order_seq_cst) + 1;
 
-        mDirectorySizeText.clear();
-        mDirectorySizeState.clear();
-        emit directory_size_textChanged();
-        emit directory_size_stateChanged();
+        if (!mDirectorySizeText.isEmpty()) {
+            mDirectorySizeText.clear();
+            emit directory_size_textChanged();
+        }
+        if (!mDirectorySizeState.isEmpty()) {
+            mDirectorySizeState.clear();
+            emit directory_size_stateChanged();
+        }
 
         if (!mLoading) {
             mLoading = true;
@@ -1101,12 +1183,18 @@ namespace loaf {
                         auto oldRows = std::move(mAllRows);
                         mAllRows     = std::move(collected);
                     }
-                    mErrorText.clear();
-                    mLoading   = false;
-                    mSearching = false;
-                    emit error_textChanged();
-                    emit loadingChanged();
-                    emit searchingChanged();
+                    if (!mErrorText.isEmpty()) {
+                        mErrorText.clear();
+                        emit error_textChanged();
+                    }
+                    if (mLoading) {
+                        mLoading = false;
+                        emit loadingChanged();
+                    }
+                    if (mSearching) {
+                        mSearching = false;
+                        emit searchingChanged();
+                    }
                     rebuildVisibleRows(true);
                     releaseRowsIfLarge(prevCount);
                     emit loaded();
@@ -1142,10 +1230,14 @@ namespace loaf {
                             });
                         }
                     }
-                    mErrorText = errText;
-                    mLoading   = false;
-                    emit       error_textChanged();
-                    emit       loadingChanged();
+                    if (mErrorText != errText) {
+                        mErrorText = errText;
+                        emit error_textChanged();
+                    }
+                    if (mLoading) {
+                        mLoading = false;
+                        emit loadingChanged();
+                    }
                     const bool stillMatchesSort = (mSortSpec == sortSpec);
                     mDateCtx                    = dateCtx;
                     rebuildVisibleRows(resetModel, stillMatchesSort);
@@ -1190,15 +1282,27 @@ namespace loaf {
             return;
         }
 
-        const std::size_t oldCount = mVisibleRows.size();
+        const std::size_t oldCount           = mVisibleRows.size();
+        int               pendingUpdateFirst = -1;
+        int               pendingUpdateLast  = -1;
+        auto              flushUpdates       = [&]() {
+            if (pendingUpdateFirst >= 0) {
+                emit dataChanged(index(pendingUpdateFirst, 0), index(pendingUpdateLast, 0));
+                pendingUpdateFirst = -1;
+                pendingUpdateLast  = -1;
+            }
+        };
+
         for (const auto& change : changes) {
             if (const auto* rem = std::get_if<SChangeRemove<EntryPtr>>(&change)) {
+                flushUpdates();
                 const int first = static_cast<int>(rem->at);
                 const int last  = static_cast<int>(rem->at + rem->count - 1);
                 beginRemoveRows(QModelIndex(), first, last);
                 mVisibleRows.erase(mVisibleRows.begin() + static_cast<std::ptrdiff_t>(rem->at), mVisibleRows.begin() + static_cast<std::ptrdiff_t>(rem->at + rem->count));
                 endRemoveRows();
             } else if (const auto* ins = std::get_if<SChangeInsert<EntryPtr>>(&change)) {
+                flushUpdates();
                 const int first = static_cast<int>(ins->at);
                 const int last  = static_cast<int>(ins->at + ins->items.size() - 1);
                 beginInsertRows(QModelIndex(), first, last);
@@ -1206,10 +1310,17 @@ namespace loaf {
                 endInsertRows();
             } else if (const auto* upd = std::get_if<SChangeUpdate<EntryPtr>>(&change)) {
                 mVisibleRows[upd->at] = upd->item;
-                const QModelIndex idx = index(static_cast<int>(upd->at), 0);
-                emit              dataChanged(idx, idx);
+                const int row         = static_cast<int>(upd->at);
+                if (pendingUpdateFirst >= 0 && row == pendingUpdateLast + 1) {
+                    pendingUpdateLast = row;
+                } else {
+                    flushUpdates();
+                    pendingUpdateFirst = row;
+                    pendingUpdateLast  = row;
+                }
             }
         }
+        flushUpdates();
         if (mVisibleRows.size() != oldCount)
             emit item_countChanged();
         syncGroupedRowsModel();

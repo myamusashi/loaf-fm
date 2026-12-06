@@ -95,6 +95,13 @@ namespace loaf {
         }
         flushGroup(curTitle, static_cast<int>(curStart), static_cast<int>(visibleRows.size() - curStart));
 
+        if (nextRows == mRows && nextGroups == mGroups) {
+            // Preserve existing visual delegates while still bumping revision so cards re-read reordered items.
+            ++mRevision;
+            emit layoutUpdated();
+            return;
+        }
+
         beginResetModel();
         mGroups = std::move(nextGroups);
         mRows   = std::move(nextRows);

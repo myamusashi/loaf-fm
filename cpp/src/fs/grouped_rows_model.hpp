@@ -37,6 +37,8 @@ namespace loaf {
             int     count      = 0;
             double  y          = 0.0;
             double  height     = 0.0;
+
+            bool    operator==(const SVisualRow&) const = default;
         };
 
         struct SGroupSpan {
@@ -46,6 +48,8 @@ namespace loaf {
             int     firstVisualRow = 0;
             int     visualRowCount = 0;
             double  topY           = 0.0;
+
+            bool    operator==(const SGroupSpan&) const = default;
         };
 
         explicit CGroupedRowsModel(QObject* parent = nullptr);
