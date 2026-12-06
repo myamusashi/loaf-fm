@@ -10,18 +10,16 @@
 #include "qqmlintegration.h"
 #include "qstring.h"
 
-#include <atomic>
 #include <cstdint>
 #include <memory>
-#include <mutex>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 namespace loaf {
 
     class CDeviceWatcher;
     class CFolderWatcher;
+    class COperationTracker;
     class CShareService;
 
     // Ownership: QML-parented when instantiated in the root window, or C++-parented in tests.
@@ -83,9 +81,7 @@ namespace loaf {
         [[nodiscard]] QString drivesJson() const {
             return mDrivesJson;
         }
-        [[nodiscard]] QString operationsJson() const {
-            return mOperationsJson;
-        }
+        [[nodiscard]] QString operationsJson() const;
         [[nodiscard]] QString frequentDirsJson() const {
             return mFrequentDirsJson;
         }
@@ -101,9 +97,7 @@ namespace loaf {
         [[nodiscard]] bool smbDiscoveryScanning() const {
             return mSmbDiscoveryScanning;
         }
-        [[nodiscard]] bool busy() const {
-            return mBusy;
-        }
+        [[nodiscard]] bool busy() const;
         [[nodiscard]] bool canUndo() const {
             return mUndoStack.canUndo();
         }
@@ -282,14 +276,6 @@ namespace loaf {
         void onPortalSettingChanged(const QString& ns, const QString& key, const QDBusVariant& value);
 
       private:
-        struct SActiveOp {
-            std::int64_t                       id = 0;
-            QString                            title;
-            double                             progress = -1.0;
-            QString                            speed;
-            std::shared_ptr<std::atomic<bool>> cancelFlag;
-        };
-
         struct SActiveShare {
             QString        id;
             QString        url;
@@ -297,16 +283,13 @@ namespace loaf {
             CShareService* service = nullptr;
         };
 
-        std::int64_t                 beginOp(const QString& title, std::shared_ptr<std::atomic<bool>>& cancelOut);
-        void                         updateOp(std::int64_t id, double progress, const QString& speed);
-        void                         endOp(std::int64_t id);
-        void                         publishOperations();
         void                         refreshTrashEmpty();
         void                         refreshUndoSignals();
         void                         loadNetworkProfiles();
         void                         saveNetworkProfiles() const;
         void                         syncColorsWatchers();
 
+        COperationTracker*           mOperationTracker    = nullptr;
         CFolderWatcher*              mColorsDirWatcher    = nullptr;
         CFolderWatcher*              mColorsTargetWatcher = nullptr;
         CDeviceWatcher*              mDeviceWatcher       = nullptr;
@@ -323,13 +306,11 @@ namespace loaf {
         QString                      mIconTheme;
         QString                      mPlacesJson           = QStringLiteral("[]");
         QString                      mDrivesJson           = QStringLiteral("[]");
-        QString                      mOperationsJson       = QStringLiteral("[]");
         QString                      mFrequentDirsJson     = QStringLiteral("[]");
         QString                      mNetworkProfilesJson  = QStringLiteral("[]");
         QString                      mSmbProfilesJson      = QStringLiteral("[]");
         QString                      mSmbDiscoveredJson    = QStringLiteral("[]");
         bool                         mSmbDiscoveryScanning = false;
-        bool                         mBusy                 = false;
         bool                         mTrashEmpty           = true;
         bool                         mCloudflaredReady     = false;
         bool                         mLowEndHardware       = false;
@@ -339,11 +320,8 @@ namespace loaf {
         std::vector<SNetworkProfile> mNetworkProfiles;
         CUndoStack                   mUndoStack;
         bool                         mUndoBusy = false;
-        std::int64_t                 mNextOpId = 1;
-        std::vector<SActiveOp>       mActiveOps;
         std::vector<SActiveShare>    mActiveShares;
         std::uint64_t                mNextShareId = 1;
-        mutable std::mutex           mOpsMutex;
         CGuiDispatcher               mDispatcher;
     };
 
