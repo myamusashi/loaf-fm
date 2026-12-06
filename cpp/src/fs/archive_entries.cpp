@@ -1,6 +1,7 @@
 #include "archive_entries.hpp"
 
 #include "file_classifier.hpp"
+#include "file_filter.hpp"
 
 #include <format>
 #include <set>
@@ -66,7 +67,7 @@ namespace loaf {
             const auto nameStr   = std::string(p);
             out.push_back(SFileEntry{
                 nameStr,
-                CDirectoryScanner::lowerFilter(nameStr),
+                CFileFilter::lowerFilter(nameStr),
                 entryPath,
                 e.isDir,
                 false,

@@ -52,8 +52,6 @@ namespace loaf {
         bool                                              operator==(const SPaneLocation&) const = default;
     };
 
-    [[nodiscard]] bool fnmatchGlob(std::string_view pattern, std::string_view text);
-
     // Virtualized visual-row projection for grouped grid view. Owned by CFilePaneModel.
     class CGroupedRowsModel : public QAbstractListModel {
         Q_OBJECT

@@ -68,9 +68,6 @@ namespace loaf {
         static void                                           sortWithCtx(std::span<SFileEntry> entries, const SSortSpec& spec, const SDateGroupContext& ctx);
         static void                                           sortShared(std::span<EntryPtr> entries, const SSortSpec& spec, const SDateGroupContext& ctx);
 
-        [[nodiscard]] static std::string                      lowerFilter(std::string_view filter);
-        [[nodiscard]] static bool                             visible(const SFileEntry& entry, bool showHidden, std::string_view filterLower);
-
         static void                                           disambiguate(std::span<SFileEntry> entries);
         static void                                           disambiguateShared(std::span<EntryPtr> entries);
     };

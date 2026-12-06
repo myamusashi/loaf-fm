@@ -1,5 +1,6 @@
 #include "../src/core/util.hpp"
 #include "../src/fs/archive_entries.hpp"
+#include "../src/fs/file_filter.hpp"
 #include "../src/fs/file_pane_model.hpp"
 
 #include "qelapsedtimer.h"
@@ -41,31 +42,31 @@ namespace loaf {
     }
 
     void CFilePaneModelTest::globbing() {
-        QVERIFY(fnmatchGlob("*.jpg", "photo.jpg"));
-        QVERIFY(fnmatchGlob("img_??.png", "img_01.png"));
-        QVERIFY(!fnmatchGlob("*.jpg", "photo.jpeg"));
-        QVERIFY(fnmatchGlob("*", ""));
+        QVERIFY(CFileFilter::fnmatchGlob("*.jpg", "photo.jpg"));
+        QVERIFY(CFileFilter::fnmatchGlob("img_??.png", "img_01.png"));
+        QVERIFY(!CFileFilter::fnmatchGlob("*.jpg", "photo.jpeg"));
+        QVERIFY(CFileFilter::fnmatchGlob("*", ""));
     }
 
     void CFilePaneModelTest::globbingMatchesFnmatchCharacterClasses() {
-        QVERIFY(fnmatchGlob("*.[bb][ii][nn]", "100mb.bin"));
-        QVERIFY(!fnmatchGlob("*.[bb][ii][nn]", "notes.txt"));
-        QVERIFY(fnmatchGlob("*.[a-c]ab", "drum.cab"));
-        QVERIFY(!fnmatchGlob("*.[a-c]ab", "drum.jar"));
-        QVERIFY(fnmatchGlob("b[!aeiou]t", "bxt"));
-        QVERIFY(!fnmatchGlob("b[!aeiou]t", "bat"));
-        QVERIFY(fnmatchGlob("[]]x", "]x"));
-        QVERIFY(fnmatchGlob("a[bc", "a[bc"));
-        QVERIFY(!fnmatchGlob("a[bc", "abc"));
-        QVERIFY(fnmatchGlob("*.[pP][dD][fF]", "doc.PDF"));
-        QVERIFY(fnmatchGlob("?.[ab]", "1.b"));
+        QVERIFY(CFileFilter::fnmatchGlob("*.[bb][ii][nn]", "100mb.bin"));
+        QVERIFY(!CFileFilter::fnmatchGlob("*.[bb][ii][nn]", "notes.txt"));
+        QVERIFY(CFileFilter::fnmatchGlob("*.[a-c]ab", "drum.cab"));
+        QVERIFY(!CFileFilter::fnmatchGlob("*.[a-c]ab", "drum.jar"));
+        QVERIFY(CFileFilter::fnmatchGlob("b[!aeiou]t", "bxt"));
+        QVERIFY(!CFileFilter::fnmatchGlob("b[!aeiou]t", "bat"));
+        QVERIFY(CFileFilter::fnmatchGlob("[]]x", "]x"));
+        QVERIFY(CFileFilter::fnmatchGlob("a[bc", "a[bc"));
+        QVERIFY(!CFileFilter::fnmatchGlob("a[bc", "abc"));
+        QVERIFY(CFileFilter::fnmatchGlob("*.[pP][dD][fF]", "doc.PDF"));
+        QVERIFY(CFileFilter::fnmatchGlob("?.[ab]", "1.b"));
     }
 
     void CFilePaneModelTest::globbingAvoidsCatastrophicBacktracking() {
         const std::string text(64, 'a');
         QElapsedTimer     timer;
         timer.start();
-        QVERIFY(!fnmatchGlob("*a*a*a*a*a*a*a*a*a*a*b", text));
+        QVERIFY(!CFileFilter::fnmatchGlob("*a*a*a*a*a*a*a*a*a*a*b", text));
         QVERIFY(timer.elapsed() < 50);
     }
 
