@@ -3,6 +3,7 @@
 #include "admin_snapshot.hpp"
 #include "util.hpp"
 
+#include "qbytearray.h"
 #include "qjsonarray.h"
 #include "qjsondocument.h"
 #include "qjsonobject.h"
@@ -13,9 +14,9 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <mutex>
-#include <sstream>
 
 namespace loaf {
 
@@ -23,21 +24,28 @@ namespace loaf {
 
         Q_LOGGING_CATEGORY(lcSettings, "loaf.settings")
 
-        std::mutex                                        gSettingsMutex;
-        std::mutex                                        gSettingsDiskMutex;
-        std::optional<std::map<std::string, std::string>> gSettingsCache;
+        using TSettingsMap = std::map<std::string, std::string, std::less<>>;
 
-        std::filesystem::path                             settingsFile() {
+        std::mutex                  gSettingsMutex;
+        std::mutex                  gSettingsDiskMutex;
+        std::optional<TSettingsMap> gSettingsCache;
+
+        std::filesystem::path       settingsFile() {
             return configHome() / "loaf" / "config.json";
         }
 
         std::optional<std::string> readFileText(const std::filesystem::path& path) {
-            std::ifstream in(path, std::ios::binary);
+            std::ifstream in(path, std::ios::binary | std::ios::ate);
             if (!in)
                 return std::nullopt;
-            std::ostringstream ss;
-            ss << in.rdbuf();
-            return ss.str();
+            const auto sz = in.tellg();
+            if (sz < 0)
+                return std::nullopt;
+            std::string out(static_cast<std::size_t>(sz), '\0');
+            in.seekg(0, std::ios::beg);
+            if (!out.empty() && !in.read(out.data(), static_cast<std::streamsize>(out.size())))
+                return std::nullopt;
+            return out;
         }
 
         std::string jsonValueToString(const QJsonValue& value) {
@@ -54,12 +62,12 @@ namespace loaf {
             return "null";
         }
 
-        std::map<std::string, std::string> loadSettingsUnlocked() {
-            std::map<std::string, std::string> map;
-            const auto                         path = settingsFile();
+        TSettingsMap loadSettingsUnlocked() {
+            TSettingsMap map;
+            const auto   path = settingsFile();
             if (const auto content = readFileText(path); content.has_value()) {
                 QJsonParseError     parseErr{};
-                const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromStdString(*content), &parseErr);
+                const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromRawData(content->data(), static_cast<qsizetype>(content->size())), &parseErr);
                 if (parseErr.error == QJsonParseError::NoError && doc.isObject()) {
                     const QJsonObject obj = doc.object();
                     for (auto it = obj.constBegin(); it != obj.constEnd(); ++it)
@@ -84,7 +92,7 @@ namespace loaf {
         std::scoped_lock lock(gSettingsMutex);
         if (!gSettingsCache.has_value())
             gSettingsCache = loadSettingsUnlocked();
-        const auto it = gSettingsCache->find(std::string(key));
+        const auto it = gSettingsCache->find(key);
         if (it == gSettingsCache->end())
             return std::nullopt;
         return it->second;
@@ -108,17 +116,19 @@ namespace loaf {
     }
 
     void CSettingsStore::set(std::string_view key, std::string_view value) {
-        std::scoped_lock                   diskLock(gSettingsDiskMutex);
-        std::map<std::string, std::string> snapshot;
+        std::scoped_lock diskLock(gSettingsDiskMutex);
+        TSettingsMap     snapshot;
         {
             std::scoped_lock lock(gSettingsMutex);
             if (!gSettingsCache.has_value())
                 gSettingsCache = loadSettingsUnlocked();
-            const std::string keyStr(key);
-            const auto        it = gSettingsCache->find(keyStr);
+            const auto it = gSettingsCache->find(key);
             if (it != gSettingsCache->end() && it->second == value)
                 return;
-            gSettingsCache->insert_or_assign(keyStr, std::string(value));
+            if (it != gSettingsCache->end())
+                it->second.assign(value);
+            else
+                gSettingsCache->emplace(std::string(key), std::string(value));
             snapshot = *gSettingsCache;
         }
 

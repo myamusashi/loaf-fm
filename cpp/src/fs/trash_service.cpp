@@ -332,6 +332,50 @@ namespace loaf {
         return STrashedItem{abs, trashedPath, infoPath, deleted};
     }
 
+    namespace {
+
+        std::optional<STrashedItem> loadTrashedItem(const std::optional<std::filesystem::path>& top, const std::filesystem::path& infoPath, const std::filesystem::path& trashed) {
+            struct stat st{};
+            if (::lstat(trashed.c_str(), &st) != 0)
+                return std::nullopt;
+            std::ifstream in(infoPath, std::ios::binary | std::ios::ate);
+            if (!in)
+                return std::nullopt;
+            const auto sz = in.tellg();
+            if (sz <= 0)
+                return std::nullopt;
+            std::string content(static_cast<std::size_t>(sz), '\0');
+            in.seekg(0, std::ios::beg);
+            if (!in.read(content.data(), static_cast<std::streamsize>(content.size())))
+                return std::nullopt;
+            const auto parsed = CTrashService::parseInfo(content);
+            if (!parsed.has_value())
+                return std::nullopt;
+
+            const auto& [p, deleted] = *parsed;
+            for (const auto& comp : p) {
+                if (comp == "..")
+                    return std::nullopt;
+            }
+
+            std::filesystem::path original;
+            if (!top.has_value()) {
+                if (!p.is_absolute())
+                    return std::nullopt;
+                original = p;
+            } else {
+                if (!p.is_absolute())
+                    original = *top / p;
+                else if (pathStartsWith(p, *top))
+                    original = p;
+                else
+                    return std::nullopt;
+            }
+            return STrashedItem{std::move(original), trashed, infoPath, deleted};
+        }
+
+    } // namespace
+
     std::vector<STrashedItem> CTrashService::list() {
         return listIn(allTrashDirs());
     }
@@ -352,50 +396,44 @@ namespace loaf {
                 if (!sv.ends_with(".trashinfo"))
                     continue;
                 const std::string stem(sv.substr(0, sv.size() - 10));
-                const auto        trashed = root / "files" / stem;
-                struct stat       st{};
-                if (::lstat(trashed.c_str(), &st) != 0)
-                    continue;
-                std::ifstream in(entryPath);
-                if (!in)
-                    continue;
-                std::ostringstream ss;
-                ss << in.rdbuf();
-                const auto parsed = parseInfo(ss.str());
-                if (!parsed.has_value())
-                    continue;
-
-                const auto& [p, deleted] = *parsed;
-                bool hasParentDir        = false;
-                for (const auto& comp : p) {
-                    if (comp == "..") {
-                        hasParentDir = true;
-                        break;
-                    }
-                }
-                if (hasParentDir)
-                    continue;
-
-                std::filesystem::path original;
-                if (!top.has_value()) {
-                    if (!p.is_absolute())
-                        continue;
-                    original = p;
-                } else {
-                    if (!p.is_absolute())
-                        original = *top / p;
-                    else if (pathStartsWith(p, *top))
-                        original = p;
-                    else
-                        continue;
-                }
-                out.push_back(STrashedItem{std::move(original), trashed, entryPath, deleted});
+                if (auto item = loadTrashedItem(top, entryPath, root / "files" / stem); item.has_value())
+                    out.push_back(std::move(*item));
             }
         }
         return out;
     }
 
+    bool CTrashService::isEmpty() {
+        for (const auto& root : allTrashDirs()) {
+            if (!usableTrash(root))
+                continue;
+            const auto      top = rootTopdir(root);
+            std::error_code ec;
+            auto            it = std::filesystem::directory_iterator(root / "info", ec);
+            while (!ec && it != std::filesystem::directory_iterator{}) {
+                const auto entryPath = it->path();
+                it.increment(ec);
+                const std::string      fname = entryPath.filename().string();
+                const std::string_view sv(fname);
+                if (!sv.ends_with(".trashinfo"))
+                    continue;
+                const std::string stem(sv.substr(0, sv.size() - 10));
+                if (loadTrashedItem(top, entryPath, root / "files" / stem).has_value())
+                    return false;
+            }
+        }
+        return true;
+    }
+
     std::optional<STrashedItem> CTrashService::lookup(const std::filesystem::path& trashed) {
+        if (trashed.has_parent_path() && trashed.parent_path().filename() == "files") {
+            const auto root     = trashed.parent_path().parent_path();
+            const auto infoPath = root / "info" / (trashed.filename().string() + ".trashinfo");
+            if (usableTrash(root)) {
+                if (auto direct = loadTrashedItem(rootTopdir(root), infoPath, trashed); direct.has_value())
+                    return direct;
+            }
+        }
         for (auto& item : list()) {
             if (item.trashed == trashed)
                 return item;

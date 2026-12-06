@@ -56,7 +56,7 @@ namespace loaf {
     void CFileOperationsController::refreshTrashEmpty() {
         const auto token = mDispatcher.token();
         runInteractive([this, token]() {
-            const bool empty = CTrashService::list().empty();
+            const bool empty = CTrashService::isEmpty();
             CGuiDispatcher::post(token, [this, empty]() {
                 if (mTrashEmpty == empty)
                     return;

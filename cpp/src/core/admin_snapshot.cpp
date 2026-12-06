@@ -17,7 +17,13 @@
 namespace loaf {
     namespace {
 
-        constexpr std::array<std::string_view, 68> kAllowlist = {
+        template <std::size_t N>
+        consteval std::array<std::string_view, N> sortKeys(std::array<std::string_view, N> arr) {
+            std::ranges::sort(arr);
+            return arr;
+        }
+
+        inline constexpr auto kAllowlist = sortKeys(std::array<std::string_view, 68>{
             "themeMode",
             "systemDark",
             "accentName",
@@ -86,10 +92,44 @@ namespace loaf {
             "keybindings",
             "contextMenuMode",
             "language",
-        };
+        });
 
-        bool isAllowlistedKey(std::string_view key) {
-            return std::ranges::find(kAllowlist, key) != kAllowlist.end();
+        bool                  isAllowlistedKey(std::string_view key) {
+            return std::ranges::binary_search(kAllowlist, key);
+        }
+
+        QJsonArray filterLocalPlacesArray(const QJsonArray& arr) {
+            QJsonArray filtered;
+            for (const QJsonValue& item : arr) {
+                if (!item.isObject())
+                    continue;
+                const QJsonObject place = item.toObject();
+                if (!place.value(QStringLiteral("path")).isString())
+                    continue;
+
+                const QString path      = place.value(QStringLiteral("path")).toString();
+                const QString id        = place.value(QStringLiteral("id")).toString();
+                const bool    isBuiltin = (id == QLatin1StringView("pc") && (path.isEmpty() || path == QLatin1StringView("pc://"))) ||
+                    (id == QLatin1StringView("recent") && path == QLatin1StringView("recent:///")) ||
+                    (id == QLatin1StringView("starred") && path == QLatin1StringView("starred:///")) ||
+                    (id == QLatin1StringView("trash") && path == QLatin1StringView("trash:///"));
+
+                if (!isBuiltin && !(path.startsWith(QLatin1Char('/')) && !path.contains(QLatin1StringView("://"))))
+                    continue;
+
+                QJsonObject cleaned;
+                for (auto it = place.constBegin(); it != place.constEnd(); ++it) {
+                    const QString& k = it.key();
+                    if ((k == QLatin1StringView("id") || k == QLatin1StringView("kind") || k == QLatin1StringView("name") || k == QLatin1StringView("path") ||
+                         k == QLatin1StringView("icon") || k == QLatin1StringView("system_icon")) &&
+                        it.value().isString())
+                        cleaned.insert(k, it.value());
+                    else if (k == QLatin1StringView("missing") && it.value().isBool())
+                        cleaned.insert(k, it.value());
+                }
+                filtered.append(cleaned);
+            }
+            return filtered;
         }
 
     } // namespace
@@ -139,7 +179,7 @@ namespace loaf {
         if (raw.empty() || raw.size() > kAdminSnapshotMaxBytes)
             return std::nullopt;
 
-        const QJsonDocument doc = QJsonDocument::fromJson(QByteArray(raw.data(), static_cast<qsizetype>(raw.size())));
+        const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromRawData(raw.data(), static_cast<qsizetype>(raw.size())));
         if (!doc.isObject())
             return std::nullopt;
         const QJsonObject root = doc.object();
@@ -187,70 +227,27 @@ namespace loaf {
     }
 
     std::optional<std::string> CAdminSnapshot::filterLocalPlacesJson(std::string_view raw) {
-        const QJsonDocument doc = QJsonDocument::fromJson(QByteArray(raw.data(), static_cast<qsizetype>(raw.size())));
+        const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromRawData(raw.data(), static_cast<qsizetype>(raw.size())));
         if (!doc.isArray())
             return std::nullopt;
-
-        QJsonArray filtered;
-        for (const QJsonValue& item : doc.array()) {
-            if (!item.isObject())
-                continue;
-            const QJsonObject place = item.toObject();
-            if (!place.value(QStringLiteral("path")).isString())
-                continue;
-
-            const QString path      = place.value(QStringLiteral("path")).toString();
-            const QString id        = place.value(QStringLiteral("id")).toString();
-            const bool    isBuiltin = (id == QLatin1StringView("pc") && (path.isEmpty() || path == QLatin1StringView("pc://"))) ||
-                (id == QLatin1StringView("recent") && path == QLatin1StringView("recent:///")) ||
-                (id == QLatin1StringView("starred") && path == QLatin1StringView("starred:///")) || (id == QLatin1StringView("trash") && path == QLatin1StringView("trash:///"));
-
-            if (!isBuiltin && !(path.startsWith(QLatin1Char('/')) && !path.contains(QLatin1StringView("://"))))
-                continue;
-
-            QJsonObject cleaned;
-            for (auto it = place.constBegin(); it != place.constEnd(); ++it) {
-                const QString& k = it.key();
-                if ((k == QLatin1StringView("id") || k == QLatin1StringView("kind") || k == QLatin1StringView("name") || k == QLatin1StringView("path") ||
-                     k == QLatin1StringView("icon") || k == QLatin1StringView("system_icon")) &&
-                    it.value().isString())
-                    cleaned.insert(k, it.value());
-                else if (k == QLatin1StringView("missing") && it.value().isBool())
-                    cleaned.insert(k, it.value());
-            }
-            filtered.append(cleaned);
-        }
-
-        return QJsonDocument(filtered).toJson(QJsonDocument::Compact).toStdString();
+        return QJsonDocument(filterLocalPlacesArray(doc.array())).toJson(QJsonDocument::Compact).toStdString();
     }
 
     void CAdminSnapshot::filterSettings(std::map<std::string, std::string>& settings) {
-        for (auto it = settings.begin(); it != settings.end();) {
-            if (!isAllowlistedKey(it->first))
-                it = settings.erase(it);
-            else
-                ++it;
-        }
+        std::erase_if(settings, [](const auto& kv) { return !isAllowlistedKey(kv.first); });
 
         if (const auto tabIt = settings.find("sidebarCustomTabs"); tabIt != settings.end()) {
             const std::string raw = std::move(tabIt->second);
             settings.erase(tabIt);
 
-            const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromStdString(raw));
+            const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromRawData(raw.data(), static_cast<qsizetype>(raw.size())));
             if (doc.isArray()) {
                 QJsonArray localTabs;
                 for (const QJsonValue& tabVal : doc.array()) {
                     const QJsonObject src = tabVal.isObject() ? tabVal.toObject() : QJsonObject{};
                     QJsonArray        itemsArr;
-                    if (src.contains(QStringLiteral("items")) && src.value(QStringLiteral("items")).isArray()) {
-                        const QByteArray rawItems = QJsonDocument(src.value(QStringLiteral("items")).toArray()).toJson(QJsonDocument::Compact);
-                        if (const auto filteredItems = filterLocalPlacesJson(std::string_view(rawItems.constData(), static_cast<std::size_t>(rawItems.size())));
-                            filteredItems.has_value()) {
-                            const QJsonDocument itemsDoc = QJsonDocument::fromJson(QByteArray::fromStdString(*filteredItems));
-                            if (itemsDoc.isArray())
-                                itemsArr = itemsDoc.array();
-                        }
-                    }
+                    if (const QJsonValue itemsVal = src.value(QStringLiteral("items")); itemsVal.isArray())
+                        itemsArr = filterLocalPlacesArray(itemsVal.toArray());
 
                     QJsonObject cleaned;
                     for (auto it = src.constBegin(); it != src.constEnd(); ++it) {
