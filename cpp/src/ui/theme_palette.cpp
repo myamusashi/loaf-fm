@@ -10,6 +10,7 @@
 #include "qqmlengine.h"
 
 #include <array>
+#include <meta>
 #include <string_view>
 
 namespace loaf {
@@ -303,45 +304,19 @@ namespace loaf {
              "#d2c9bd"},
         }};
 
-        QVariantMap                          toVariantMap(const SPaletteDef& p) {
-            return {
-                {QStringLiteral("darkBg"), QString::fromLatin1(p.darkBg)},
-                {QStringLiteral("darkSurfaceLowest"), QString::fromLatin1(p.darkSurfaceLowest)},
-                {QStringLiteral("darkSurfaceLow"), QString::fromLatin1(p.darkSurfaceLow)},
-                {QStringLiteral("darkSurface"), QString::fromLatin1(p.darkSurface)},
-                {QStringLiteral("darkSurfaceHigh"), QString::fromLatin1(p.darkSurfaceHigh)},
-                {QStringLiteral("darkSurfaceHighest"), QString::fromLatin1(p.darkSurfaceHighest)},
-                {QStringLiteral("darkPrimary"), QString::fromLatin1(p.darkPrimary)},
-                {QStringLiteral("darkFg"), QString::fromLatin1(p.darkFg)},
-                {QStringLiteral("darkContainer"), QString::fromLatin1(p.darkContainer)},
-                {QStringLiteral("darkContainerFg"), QString::fromLatin1(p.darkContainerFg)},
-                {QStringLiteral("darkSecondaryContainer"), QString::fromLatin1(p.darkSecondaryContainer)},
-                {QStringLiteral("darkSecondaryContainerFg"), QString::fromLatin1(p.darkSecondaryContainerFg)},
-                {QStringLiteral("darkTertiaryContainer"), QString::fromLatin1(p.darkTertiaryContainer)},
-                {QStringLiteral("darkTextMain"), QString::fromLatin1(p.darkTextMain)},
-                {QStringLiteral("darkTextMuted"), QString::fromLatin1(p.darkTextMuted)},
-                {QStringLiteral("darkOutline"), QString::fromLatin1(p.darkOutline)},
-                {QStringLiteral("darkOutlineVariant"), QString::fromLatin1(p.darkOutlineVariant)},
-
-                {QStringLiteral("lightBg"), QString::fromLatin1(p.lightBg)},
-                {QStringLiteral("lightSurfaceLowest"), QString::fromLatin1(p.lightSurfaceLowest)},
-                {QStringLiteral("lightSurfaceLow"), QString::fromLatin1(p.lightSurfaceLow)},
-                {QStringLiteral("lightSurface"), QString::fromLatin1(p.lightSurface)},
-                {QStringLiteral("lightSurfaceHigh"), QString::fromLatin1(p.lightSurfaceHigh)},
-                {QStringLiteral("lightSurfaceHighest"), QString::fromLatin1(p.lightSurfaceHighest)},
-                {QStringLiteral("lightPrimary"), QString::fromLatin1(p.lightPrimary)},
-                {QStringLiteral("lightFg"), QString::fromLatin1(p.lightFg)},
-                {QStringLiteral("lightContainer"), QString::fromLatin1(p.lightContainer)},
-                {QStringLiteral("lightContainerFg"), QString::fromLatin1(p.lightContainerFg)},
-                {QStringLiteral("lightSecondaryContainer"), QString::fromLatin1(p.lightSecondaryContainer)},
-                {QStringLiteral("lightSecondaryContainerFg"), QString::fromLatin1(p.lightSecondaryContainerFg)},
-                {QStringLiteral("lightTertiaryContainer"), QString::fromLatin1(p.lightTertiaryContainer)},
-                {QStringLiteral("lightTextMain"), QString::fromLatin1(p.lightTextMain)},
-                {QStringLiteral("lightTextMuted"), QString::fromLatin1(p.lightTextMuted)},
-                {QStringLiteral("lightOutline"), QString::fromLatin1(p.lightOutline)},
-                {QStringLiteral("lightOutlineVariant"), QString::fromLatin1(p.lightOutlineVariant)},
-            };
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wshadow"
+        QVariantMap toVariantMap(const SPaletteDef& p) {
+            QVariantMap map;
+            template for (constexpr auto mem : std::define_static_array(std::meta::nonstatic_data_members_of(^^SPaletteDef, std::meta::access_context::current()))) {
+                if constexpr (std::meta::type_of(mem) == ^^const char*) {
+                    constexpr std::string_view key = std::meta::identifier_of(mem);
+                    map.insert(QString::fromLatin1(key.data(), static_cast<qsizetype>(key.size())), QString::fromLatin1(p.[:mem:]));
+                }
+            }
+            return map;
         }
+#pragma GCC diagnostic pop
 
         struct SWallpaperToken {
             QLatin1StringView darkOutKey;

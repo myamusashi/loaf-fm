@@ -8,12 +8,39 @@
 #include "qjsondocument.h"
 #include "qjsonobject.h"
 
+#include <array>
 #include <format>
+#include <meta>
 
 namespace loaf {
     namespace {
 
         constexpr std::string_view kArchiveScheme = "archive://";
+
+        consteval std::string_view lowerStaticIdentifier(std::string_view ident) {
+            std::string out;
+            out.reserve(ident.size());
+            for (const char ch : ident)
+                out.push_back((ch >= 'A' && ch <= 'Z') ? static_cast<char>(ch + ('a' - 'A')) : ch);
+            return std::string_view(std::define_static_string(out));
+        }
+
+        constexpr std::size_t kLocationKindCount = std::meta::enumerators_of(^^ELocationKind).size();
+
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wshadow"
+        consteval std::array<std::string_view, kLocationKindCount> buildLocationKindNames() {
+            std::array<std::string_view, kLocationKindCount> table{};
+            template for (constexpr auto enumerator : std::define_static_array(std::meta::enumerators_of(^^ELocationKind))) {
+                constexpr auto idx = static_cast<std::size_t>(std::meta::extract<ELocationKind>(enumerator));
+                static_assert(idx < kLocationKindCount);
+                table[idx] = lowerStaticIdentifier(std::meta::identifier_of(enumerator));
+            }
+            return table;
+        }
+#pragma GCC diagnostic pop
+
+        constexpr auto kLocationKindNames = buildLocationKindNames();
 
     } // namespace
 
@@ -57,14 +84,10 @@ namespace loaf {
     }
 
     QString SPaneLocation::kindName() const {
-        switch (kind) {
-            case ELocationKind::Dir: return QStringLiteral("dir");
-            case ELocationKind::Trash: return QStringLiteral("trash");
-            case ELocationKind::Recent: return QStringLiteral("recent");
-            case ELocationKind::Starred: return QStringLiteral("starred");
-            case ELocationKind::Search: return QStringLiteral("search");
-            case ELocationKind::Archive: return QStringLiteral("archive");
-            case ELocationKind::Mtp: return QStringLiteral("mtp");
+        const auto idx = static_cast<std::size_t>(kind);
+        if (idx < kLocationKindNames.size()) {
+            const std::string_view name = kLocationKindNames[idx];
+            return QString::fromLatin1(name.data(), static_cast<qsizetype>(name.size()));
         }
         return QStringLiteral("dir");
     }

@@ -223,6 +223,7 @@ namespace loaf {
         MtpErrorCreateLocalDir,
     };
 
+    [[nodiscard]] std::string_view         messageKeyView(EMessageKey key);
     [[nodiscard]] std::string              messageKeyToString(EMessageKey key);
     [[nodiscard]] std::vector<std::string> allMessageKeyStrings();
 
