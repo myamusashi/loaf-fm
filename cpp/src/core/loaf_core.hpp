@@ -20,7 +20,7 @@ namespace loaf {
     class CDeviceWatcher;
     class CFolderWatcher;
     class COperationTracker;
-    class CShareService;
+    class CShareController;
 
     // Ownership: QML-parented when instantiated in the root window, or C++-parented in tests.
     class CLoafCore : public QObject {
@@ -107,9 +107,7 @@ namespace loaf {
         [[nodiscard]] bool trashEmpty() const {
             return mTrashEmpty;
         }
-        [[nodiscard]] bool cloudflaredReady() const {
-            return mCloudflaredReady;
-        }
+        [[nodiscard]] bool cloudflaredReady() const;
         [[nodiscard]] bool lowEndHardware() const {
             return mLowEndHardware;
         }
@@ -276,13 +274,6 @@ namespace loaf {
         void onPortalSettingChanged(const QString& ns, const QString& key, const QDBusVariant& value);
 
       private:
-        struct SActiveShare {
-            QString        id;
-            QString        url;
-            QString        name;
-            CShareService* service = nullptr;
-        };
-
         void                         refreshTrashEmpty();
         void                         refreshUndoSignals();
         void                         loadNetworkProfiles();
@@ -290,6 +281,7 @@ namespace loaf {
         void                         syncColorsWatchers();
 
         COperationTracker*           mOperationTracker    = nullptr;
+        CShareController*            mShareController     = nullptr;
         CFolderWatcher*              mColorsDirWatcher    = nullptr;
         CFolderWatcher*              mColorsTargetWatcher = nullptr;
         CDeviceWatcher*              mDeviceWatcher       = nullptr;
@@ -312,7 +304,6 @@ namespace loaf {
         QString                      mSmbDiscoveredJson    = QStringLiteral("[]");
         bool                         mSmbDiscoveryScanning = false;
         bool                         mTrashEmpty           = true;
-        bool                         mCloudflaredReady     = false;
         bool                         mLowEndHardware       = false;
         bool                         mSmbDiscoveryEnabled  = true;
 
@@ -320,8 +311,6 @@ namespace loaf {
         std::vector<SNetworkProfile> mNetworkProfiles;
         CUndoStack                   mUndoStack;
         bool                         mUndoBusy = false;
-        std::vector<SActiveShare>    mActiveShares;
-        std::uint64_t                mNextShareId = 1;
         CGuiDispatcher               mDispatcher;
     };
 

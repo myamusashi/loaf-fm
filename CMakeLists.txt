@@ -200,6 +200,8 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/core/core_helpers.cpp
     cpp/src/core/operation_tracker.hpp
     cpp/src/core/operation_tracker.cpp
+    cpp/src/core/share_controller.hpp
+    cpp/src/core/share_controller.cpp
     cpp/src/core/loaf_core.hpp
     cpp/src/core/loaf_core.cpp
     cpp/src/fs/file_entry.hpp

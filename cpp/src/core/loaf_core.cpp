@@ -19,15 +19,14 @@
 #include "../fs/folder_watcher.hpp"
 #include "../fs/size_totals.hpp"
 #include "../fs/trash_service.hpp"
-#include "../graphics/qr_encoder.hpp"
 #include "../network/mtp_service.hpp"
-#include "../network/share_service.hpp"
 #include "../network/smb_discovery.hpp"
 #include "admin_snapshot.hpp"
 #include "core_helpers.hpp"
 #include "message.hpp"
 #include "operation_tracker.hpp"
 #include "settings_store.hpp"
+#include "share_controller.hpp"
 #include "startup.hpp"
 #include "util.hpp"
 #include "visit_tracker.hpp"
@@ -163,12 +162,17 @@ namespace loaf {
     } // namespace
 
     CLoafCore::CLoafCore(QObject* parent) :
-        QObject(parent), mOperationTracker(new COperationTracker(this)), mIsDark(false), mWallpaperColorsJson(QString::fromStdString(CThemeEngine::readWallpaperColors())),
-        mHostname(QString::fromStdString(CThemeEngine::readSystemHostname())), mDeviceType(QString::fromStdString(CThemeEngine::detectDeviceType())),
+        QObject(parent), mOperationTracker(new COperationTracker(this)), mShareController(new CShareController(this)), mIsDark(false),
+        mWallpaperColorsJson(QString::fromStdString(CThemeEngine::readWallpaperColors())), mHostname(QString::fromStdString(CThemeEngine::readSystemHostname())),
+        mDeviceType(QString::fromStdString(CThemeEngine::detectDeviceType())),
         mPcName(QString::fromStdString(CSettingsStore::get("pcName").value_or(CSettingsStore::getOr("pcCustomName", "")))), mIconTheme(QStringLiteral("hicolor")),
-        mCloudflaredReady(false), mLowEndHardware(detectLowEndHardware()), mDispatcher(this) {
+        mLowEndHardware(detectLowEndHardware()), mDispatcher(this) {
         connect(mOperationTracker, &COperationTracker::operationsJsonChanged, this, &CLoafCore::operations_jsonChanged);
         connect(mOperationTracker, &COperationTracker::busyChanged, this, &CLoafCore::busyChanged);
+        connect(mShareController, &CShareController::cloudflaredReadyChanged, this, &CLoafCore::cloudflared_readyChanged);
+        connect(mShareController, &CShareController::shareLinkReady, this, &CLoafCore::share_link_ready);
+        connect(mShareController, &CShareController::shareLinkError, this, &CLoafCore::share_link_error);
+        connect(mShareController, &CShareController::notify, this, &CLoafCore::notify);
 
         QDBusConnection bus = QDBusConnection::sessionBus();
         if (bus.isConnected()) {
@@ -193,10 +197,9 @@ namespace loaf {
         // Defer subprocess/PATH startup probes off the GUI thread.
         const auto token = mDispatcher.token();
         runInteractive([this, token]() {
-            const bool    dark       = CThemeEngine::detectSystemDarkMode();
-            const QString iconTheme  = QString::fromStdString(CIconResolver::systemTheme());
-            const bool    cloudReady = !QStandardPaths::findExecutable(QStringLiteral("cloudflared")).isEmpty();
-            CGuiDispatcher::post(token, [this, dark, iconTheme, cloudReady]() {
+            const bool    dark      = CThemeEngine::detectSystemDarkMode();
+            const QString iconTheme = QString::fromStdString(CIconResolver::systemTheme());
+            CGuiDispatcher::post(token, [this, dark, iconTheme]() {
                 if (mIsDark != dark) {
                     mIsDark = dark;
                     emit is_darkChanged();
@@ -204,10 +207,6 @@ namespace loaf {
                 if (mIconTheme != iconTheme) {
                     mIconTheme = iconTheme;
                     emit icon_themeChanged();
-                }
-                if (mCloudflaredReady != cloudReady) {
-                    mCloudflaredReady = cloudReady;
-                    emit cloudflared_readyChanged();
                 }
             });
         });
@@ -224,6 +223,10 @@ namespace loaf {
 
     bool CLoafCore::busy() const {
         return mOperationTracker->busy();
+    }
+
+    bool CLoafCore::cloudflaredReady() const {
+        return mShareController->cloudflaredReady();
     }
 
     QString CLoafCore::version() const {
@@ -1803,99 +1806,27 @@ namespace loaf {
     }
 
     void CLoafCore::start_share(const QString& pathsJson) {
-        const auto paths = parseLocalPaths(pathsJson.toStdString());
-        if (paths.empty()) {
-            emit share_link_error(QStringLiteral("No files selected to share"));
-            return;
-        }
-        auto*        svc = new CShareService(this);
-        SShareConfig cfg;
-        cfg.targetPath     = paths.front();
-        cfg.useCloudflared = mCloudflaredReady;
-        const auto res     = svc->startShare(cfg);
-        if (!res.has_value()) {
-            svc->deleteLater();
-            emit share_link_error(res.error().toQString());
-            return;
-        }
-        const QString id = QString::number(mNextShareId++);
-        mActiveShares.push_back(SActiveShare{id, *res, QString::fromStdString(paths.front().filename().string()), svc});
-        QObject::connect(svc, &CShareService::shareUrlChanged, this, [this, id](const QString& newUrl) {
-            for (auto& s : mActiveShares) {
-                if (s.id == id) {
-                    s.url = newUrl;
-                    emit share_link_ready(id, newUrl);
-                    break;
-                }
-            }
-        });
-        QObject::connect(svc, &CShareService::shareStopped, this, [this, id, svc]() {
-            std::erase_if(mActiveShares, [&](const SActiveShare& s) { return s.id == id; });
-            svc->deleteLater();
-        });
-        emit share_link_ready(id, *res);
+        mShareController->startShare(pathsJson);
     }
 
     void CLoafCore::cancel_share(const QString& shareId) {
-        for (auto it = mActiveShares.begin(); it != mActiveShares.end(); ++it) {
-            if (it->id == shareId) {
-                CShareService* svc = it->service;
-                mActiveShares.erase(it);
-                if (svc != nullptr) {
-                    svc->disconnect(this);
-                    svc->stopShare();
-                    svc->deleteLater();
-                }
-                return;
-            }
-        }
+        mShareController->cancelShare(shareId);
     }
 
     QString CLoafCore::list_shares_json() const {
-        QJsonArray arr;
-        for (const auto& s : mActiveShares) {
-            QJsonObject o;
-            o.insert(QStringLiteral("id"), s.id);
-            o.insert(QStringLiteral("name"), s.name);
-            o.insert(QStringLiteral("url"), s.url);
-            arr.append(o);
-        }
-        return QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact));
+        return mShareController->listSharesJson();
     }
 
     QString CLoafCore::share_links_json(const QString& shareId) const {
-        auto makeEntry = [](const QString& kind, const QString& label, const QString& url) {
-            const SQrMatrix qr = CQrEncoder::encode(url.toStdString());
-            QJsonObject     qrObj;
-            qrObj.insert(QStringLiteral("size"), qr.size);
-            qrObj.insert(QStringLiteral("bits"), QString::fromStdString(qr.bits));
-            QJsonObject o;
-            o.insert(QStringLiteral("kind"), kind);
-            o.insert(QStringLiteral("label"), label);
-            o.insert(QStringLiteral("url"), url);
-            o.insert(QStringLiteral("qr"), qrObj);
-            return o;
-        };
-        QJsonArray arr;
-        for (const auto& s : mActiveShares) {
-            if (s.id != shareId)
-                continue;
-            const QString tunnelUrl = s.service != nullptr ? s.service->tunnelUrl() : QString{};
-            const QString lanUrl    = s.service != nullptr ? s.service->lanUrl() : s.url;
-            if (!tunnelUrl.isEmpty())
-                arr.append(makeEntry(QStringLiteral("public"), QStringLiteral("Public Link"), tunnelUrl));
-            if (!lanUrl.isEmpty())
-                arr.append(makeEntry(QStringLiteral("lan"), QStringLiteral("Local Network"), lanUrl));
-        }
-        return QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact));
+        return mShareController->shareLinksJson(shareId);
     }
 
     bool CLoafCore::is_cloudflared_installed() const {
-        return !QStandardPaths::findExecutable(QStringLiteral("cloudflared")).isEmpty();
+        return mShareController->isCloudflaredInstalled();
     }
 
     void CLoafCore::install_cloudflared() {
-        emit notify(QStringLiteral("info"), QStringLiteral("Install cloudflared from your system package manager"));
+        mShareController->installCloudflared();
     }
 
     void CLoafCore::onPortalSettingChanged(const QString& ns, const QString& key, const QDBusVariant& value) {
