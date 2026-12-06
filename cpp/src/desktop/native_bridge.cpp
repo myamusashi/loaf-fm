@@ -2,10 +2,10 @@
 
 #include "../core/settings_store.hpp"
 #include "../core/util.hpp"
+#include "clipboard_service.hpp"
 #include "input_event_filter.hpp"
 #include "portal_service.hpp"
 
-#include "qclipboard.h"
 #include "qcoreapplication.h"
 #include "qcryptographichash.h"
 #include "qdbusabstractadaptor.h"
@@ -21,13 +21,11 @@
 #include "qjsonobject.h"
 #include "qlocale.h"
 #include "qloggingcategory.h"
-#include "qmimedata.h"
 #include "qpointer.h"
 #include "qqmlapplicationengine.h"
 #include "qqmlengine.h"
 #include "qquickwindow.h"
 #include "qtranslator.h"
-#include "qurl.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -147,13 +145,9 @@ namespace loaf {
 
     } // namespace
 
-    CNativeBridge::CNativeBridge(QObject* parent) : QObject(parent), mIsAdmin(::geteuid() == 0), mAlphaBuffer(gAlphaBuffer), mDispatcher(this) {
-        if (auto* clipboard = QGuiApplication::clipboard()) {
-            connect(clipboard, &QClipboard::dataChanged, this, [this]() {
-                mClipboardCached = false;
-                emit clipboardChanged();
-            });
-        }
+    CNativeBridge::CNativeBridge(QObject* parent) :
+        QObject(parent), mIsAdmin(::geteuid() == 0), mAlphaBuffer(gAlphaBuffer), mClipboard(new CClipboardService(this)), mDispatcher(this) {
+        connect(mClipboard, &CClipboardService::changed, this, &CNativeBridge::clipboardChanged);
     }
 
     CNativeBridge::~CNativeBridge() {
@@ -349,125 +343,23 @@ namespace loaf {
     }
 
     void CNativeBridge::setClipboardFiles(const QStringList& paths, bool cut) {
-        auto* clipboard = QGuiApplication::clipboard();
-        if (!clipboard)
-            return;
-
-        auto*       mime = new QMimeData();
-        QList<QUrl> urls;
-        QByteArray  gnomePayload = cut ? QByteArray("cut\n") : QByteArray("copy\n");
-        QByteArray  loafPayload  = cut ? QByteArray("cut\n") : QByteArray("copy\n");
-        QStringList plainLines;
-
-        for (const QString& p : paths) {
-            plainLines.append(p);
-            if (!p.startsWith(QLatin1StringView("mtp://"))) {
-                const QUrl       u   = QUrl::fromLocalFile(p);
-                const QByteArray enc = u.toEncoded();
-                urls.append(u);
-                gnomePayload.append(enc).append('\n');
-                loafPayload.append(enc).append('\n');
-            } else {
-                loafPayload.append(p.toUtf8()).append('\n');
-            }
-        }
-
-        mime->setData(QStringLiteral("application/x-loaf-files"), loafPayload);
-        if (!urls.isEmpty()) {
-            mime->setUrls(urls);
-            mime->setData(QStringLiteral("x-special/gnome-copied-files"), gnomePayload);
-            mime->setData(QStringLiteral("application/x-kde-cutselection"), cut ? QByteArray("1") : QByteArray("0"));
-        }
-        mime->setText(plainLines.join(QLatin1Char('\n')));
-        clipboard->setMimeData(mime);
-        mClipboardCached = false;
-    }
-
-    void CNativeBridge::refreshClipboardCache() {
-        mClipboardCache.clear();
-        mClipboardCache.insert(QStringLiteral("paths"), QStringList{});
-        mClipboardCache.insert(QStringLiteral("cut"), false);
-        mClipboardCached = true;
-
-        const auto* clipboard = QGuiApplication::clipboard();
-        if (!clipboard)
-            return;
-        const QMimeData* mime = clipboard->mimeData();
-        if (!mime)
-            return;
-
-        if (mime->hasFormat(QStringLiteral("application/x-loaf-files"))) {
-            const QStringList lines = QString::fromUtf8(mime->data(QStringLiteral("application/x-loaf-files"))).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
-            if (!lines.isEmpty()) {
-                const bool  cut = lines.first() == QLatin1StringView("cut");
-                QStringList paths;
-                for (qsizetype i = 1; i < lines.size(); ++i) {
-                    const QString& line = lines.at(i);
-                    if (line.startsWith(QLatin1StringView("file://"))) {
-                        if (const auto decoded = portal::fileUriToPath(line.toStdString()))
-                            paths.append(QString::fromStdString(decoded->string()));
-                    } else {
-                        paths.append(line);
-                    }
-                }
-                mClipboardCache.insert(QStringLiteral("paths"), paths);
-                mClipboardCache.insert(QStringLiteral("cut"), cut);
-                return;
-            }
-        }
-
-        if (mime->hasFormat(QStringLiteral("x-special/gnome-copied-files"))) {
-            const QStringList lines = QString::fromUtf8(mime->data(QStringLiteral("x-special/gnome-copied-files"))).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
-            if (!lines.isEmpty()) {
-                const bool  cut = lines.first() == QLatin1StringView("cut");
-                QStringList paths;
-                for (qsizetype i = 1; i < lines.size(); ++i) {
-                    const QUrl u(lines.at(i));
-                    if (u.isLocalFile())
-                        paths.append(u.toLocalFile());
-                }
-                mClipboardCache.insert(QStringLiteral("paths"), paths);
-                mClipboardCache.insert(QStringLiteral("cut"), cut);
-                return;
-            }
-        }
-
-        if (mime->hasUrls()) {
-            QStringList paths;
-            for (const QUrl& u : mime->urls()) {
-                if (u.isLocalFile())
-                    paths.append(u.toLocalFile());
-            }
-            const bool cut = mime->data(QStringLiteral("application/x-kde-cutselection")) == QByteArray("1");
-            mClipboardCache.insert(QStringLiteral("paths"), paths);
-            mClipboardCache.insert(QStringLiteral("cut"), cut);
-        }
+        mClipboard->setFiles(paths, cut);
     }
 
     QVariantMap CNativeBridge::clipboardFiles() {
-        if (!mClipboardCached)
-            refreshClipboardCache();
-        return mClipboardCache;
+        return mClipboard->files();
     }
 
     bool CNativeBridge::clipboardHasFiles() {
-        if (!mClipboardCached)
-            refreshClipboardCache();
-        return !mClipboardCache.value(QStringLiteral("paths")).toStringList().isEmpty();
+        return mClipboard->hasFiles();
     }
 
     void CNativeBridge::setClipboardText(const QString& text) {
-        if (auto* clipboard = QGuiApplication::clipboard())
-            clipboard->setText(text);
+        mClipboard->setText(text);
     }
 
     void CNativeBridge::clearClipboardIfOurs() {
-        auto* clipboard = QGuiApplication::clipboard();
-        if (!clipboard)
-            return;
-        const QMimeData* mime = clipboard->mimeData();
-        if (mime && mime->hasFormat(QStringLiteral("application/x-loaf-files")))
-            clipboard->clear();
+        mClipboard->clearIfOurs();
     }
 
     QString CNativeBridge::mimeType(const QString& path) const {

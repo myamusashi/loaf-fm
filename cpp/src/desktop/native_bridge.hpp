@@ -22,6 +22,7 @@ class QTranslator;
 
 namespace loaf {
 
+    class CClipboardService;
     class CInputEventFilter;
     class CPortalService;
 
@@ -123,8 +124,6 @@ namespace loaf {
         explicit CNativeBridge(QObject* parent = nullptr);
         ~CNativeBridge() override;
 
-        void                            refreshClipboardCache();
-
         QString                         mStartupMode;
         bool                            mPortalOnly      = false;
         bool                            mIsAdmin         = false;
@@ -133,10 +132,9 @@ namespace loaf {
         bool                            mAnimate         = true;
         bool                            mStartupConsumed = false;
         std::deque<SPendingOpen>        mPendingQueue;
-        QVariantMap                     mClipboardCache;
-        bool                            mClipboardCached = false;
         QMimeDatabase                   mMimeDb;
         QPointer<QQmlApplicationEngine> mEngine;
+        CClipboardService*              mClipboard   = nullptr;
         CPortalService*                 mPortal      = nullptr;
         CInputEventFilter*              mInputFilter = nullptr;
         CGuiDispatcher                  mDispatcher;
