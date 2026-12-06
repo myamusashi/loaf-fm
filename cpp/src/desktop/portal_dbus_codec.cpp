@@ -176,8 +176,8 @@ namespace loaf {
         qDBusRegisterMetaType<QList<SPortalChoice>>();
     }
 
-    QString CPortalDbusCodec::buildRequestJson(const QString& kind, const QString& handle, const QString& appId, const QString& parentWindow, const QString& title,
-                                               const QVariantMap& options) {
+    QJsonObject CPortalDbusCodec::buildRequestObject(const QString& kind, const QString& handle, const QString& appId, const QString& parentWindow, const QString& title,
+                                                     const QVariantMap& options) {
         QJsonObject spec;
         spec.insert(QStringLiteral("kind"), kind);
         spec.insert(QStringLiteral("handle"), handle);
@@ -225,7 +225,12 @@ namespace loaf {
             if (!files.isEmpty())
                 spec.insert(QStringLiteral("files"), names);
         }
-        return QString::fromUtf8(QJsonDocument(spec).toJson(QJsonDocument::Compact));
+        return spec;
+    }
+
+    QString CPortalDbusCodec::buildRequestJson(const QString& kind, const QString& handle, const QString& appId, const QString& parentWindow, const QString& title,
+                                               const QVariantMap& options) {
+        return QString::fromUtf8(QJsonDocument(buildRequestObject(kind, handle, appId, parentWindow, title, options)).toJson(QJsonDocument::Compact));
     }
 
     QVariantMap CPortalDbusCodec::resultsFromJson(const QString& json) {

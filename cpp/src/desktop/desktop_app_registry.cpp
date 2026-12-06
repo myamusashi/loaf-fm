@@ -7,40 +7,59 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <flat_map>
 #include <format>
 #include <fstream>
+#include <memory>
 #include <mutex>
 #include <set>
-#include <sstream>
-#include <unordered_map>
+#include <string_view>
 #include <unordered_set>
 #include <utility>
 
 namespace loaf {
     namespace {
 
-        bool eqIgnoreCase(std::string_view a, std::string_view b) {
+        [[nodiscard]] constexpr bool isAsciiSpace(unsigned char c) noexcept {
+            return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f';
+        }
+
+        [[nodiscard]] constexpr unsigned char toAsciiLowerByte(unsigned char c) noexcept {
+            return (c >= 'A' && c <= 'Z') ? static_cast<unsigned char>(c + ('a' - 'A')) : c;
+        }
+
+        [[nodiscard]] constexpr std::string_view trimView(std::string_view sv) noexcept {
+            while (!sv.empty() && isAsciiSpace(static_cast<unsigned char>(sv.front())))
+                sv.remove_prefix(1);
+            while (!sv.empty() && isAsciiSpace(static_cast<unsigned char>(sv.back())))
+                sv.remove_suffix(1);
+            return sv;
+        }
+
+        [[nodiscard]] bool asciiLessIgnoreCase(std::string_view a, std::string_view b) noexcept {
+            const std::size_t n = std::min(a.size(), b.size());
+            for (std::size_t i = 0; i < n; ++i) {
+                const unsigned char ca = toAsciiLowerByte(static_cast<unsigned char>(a[i]));
+                const unsigned char cb = toAsciiLowerByte(static_cast<unsigned char>(b[i]));
+                if (ca != cb)
+                    return ca < cb;
+            }
+            return a.size() < b.size();
+        }
+
+        bool eqIgnoreCase(std::string_view a, std::string_view b) noexcept {
             if (a.size() != b.size())
                 return false;
             for (std::size_t i = 0; i < a.size(); ++i) {
-                if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i])))
+                if (toAsciiLowerByte(static_cast<unsigned char>(a[i])) != toAsciiLowerByte(static_cast<unsigned char>(b[i])))
                     return false;
             }
             return true;
         }
 
-        std::optional<std::string> readTextFile(const std::filesystem::path& path) {
-            std::ifstream in(path);
-            if (!in.is_open())
-                return std::nullopt;
-            std::ostringstream ss;
-            ss << in.rdbuf();
-            return ss.str();
-        }
-
-        std::vector<std::string> splitLines(std::string_view text) {
-            std::vector<std::string> lines;
-            std::size_t              start = 0;
+        template <typename Fn>
+        void forEachLine(std::string_view text, Fn&& fn) {
+            std::size_t start = 0;
             while (start < text.size()) {
                 std::size_t end = text.find('\n', start);
                 if (end == std::string_view::npos)
@@ -48,9 +67,41 @@ namespace loaf {
                 std::string_view line = text.substr(start, end - start);
                 if (!line.empty() && line.back() == '\r')
                     line.remove_suffix(1);
-                lines.emplace_back(line);
+                fn(line);
                 start = end < text.size() ? end + 1 : end;
             }
+        }
+
+        template <typename Fn>
+        void forEachSplit(std::string_view text, char delim, Fn&& fn) {
+            std::size_t start = 0;
+            while (start < text.size()) {
+                const std::size_t pos = text.find(delim, start);
+                const std::size_t end = (pos == std::string_view::npos) ? text.size() : pos;
+                fn(text.substr(start, end - start));
+                if (pos == std::string_view::npos)
+                    break;
+                start = pos + 1;
+            }
+        }
+
+        std::optional<std::string> readTextFile(const std::filesystem::path& path) {
+            std::ifstream in(path, std::ios::binary | std::ios::ate);
+            if (!in.is_open())
+                return std::nullopt;
+            const auto sz = in.tellg();
+            if (sz < 0)
+                return std::nullopt;
+            std::string out(static_cast<std::size_t>(sz), '\0');
+            in.seekg(0, std::ios::beg);
+            if (!out.empty() && !in.read(out.data(), static_cast<std::streamsize>(out.size())))
+                return std::nullopt;
+            return out;
+        }
+
+        std::vector<std::string> splitLines(std::string_view text) {
+            std::vector<std::string> lines;
+            forEachLine(text, [&](std::string_view line) { lines.emplace_back(line); });
             return lines;
         }
 
@@ -76,8 +127,8 @@ namespace loaf {
             return chain;
         }
 
-        std::mutex                              gAppsMutex;
-        std::optional<std::vector<SDesktopApp>> gAppsCache;
+        std::mutex                                      gAppsMutex;
+        std::shared_ptr<const std::vector<SDesktopApp>> gAppsCache;
 
         void scanAppDir(const std::filesystem::path& dir, const std::string& prefix, std::unordered_set<std::string>& seen, std::vector<SDesktopApp>& out,
                         std::set<std::pair<dev_t, ino_t>>& visitedDirs, int depth) {
@@ -116,30 +167,25 @@ namespace loaf {
         std::vector<std::filesystem::path> mimeappsFiles() {
             std::vector<std::string> desktops;
             if (const char* env = std::getenv("XDG_CURRENT_DESKTOP"); env != nullptr) {
-                std::istringstream ss(env);
-                std::string        item;
-                while (std::getline(ss, item, ':')) {
+                forEachSplit(env, ':', [&](std::string_view item) {
                     if (!item.empty())
                         desktops.push_back(toLowerCopy(item));
-                }
+                });
             }
             std::vector<std::filesystem::path> dirs;
             dirs.push_back(configHome());
-            const char*       cfgDirs    = std::getenv("XDG_CONFIG_DIRS");
-            const std::string cfgDirsStr = (cfgDirs != nullptr && cfgDirs[0] != '\0') ? cfgDirs : "/etc/xdg";
-            {
-                std::istringstream ss(cfgDirsStr);
-                std::string        item;
-                while (std::getline(ss, item, ':')) {
-                    if (!item.empty())
-                        dirs.emplace_back(item);
-                }
-            }
+            const char*            cfgDirs    = std::getenv("XDG_CONFIG_DIRS");
+            const std::string_view cfgDirsStr = (cfgDirs != nullptr && cfgDirs[0] != '\0') ? std::string_view(cfgDirs) : std::string_view("/etc/xdg");
+            forEachSplit(cfgDirsStr, ':', [&](std::string_view item) {
+                if (!item.empty())
+                    dirs.emplace_back(item);
+            });
             dirs.push_back(dataHome() / "applications");
             for (const auto& d : dataDirs())
                 dirs.push_back(d / "applications");
 
             std::vector<std::filesystem::path> out;
+            out.reserve(dirs.size() * (desktops.size() + 1));
             for (const auto& d : dirs) {
                 for (const auto& de : desktops)
                     out.push_back(d / (de + "-mimeapps.list"));
@@ -151,27 +197,25 @@ namespace loaf {
         std::vector<std::string> groupValues(std::string_view content, std::string_view group, std::string_view mime) {
             bool                     inGroup = false;
             std::vector<std::string> out;
-            for (const std::string& rawLine : splitLines(content)) {
-                const std::string line = trimCopy(rawLine);
+            forEachLine(content, [&](std::string_view rawLine) {
+                const std::string_view line = trimView(rawLine);
                 if (line.starts_with('[')) {
-                    inGroup = line == group;
-                    continue;
+                    inGroup = (line == group);
+                    return;
                 }
                 if (!inGroup)
-                    continue;
+                    return;
                 const std::size_t eq = line.find('=');
-                if (eq == std::string::npos)
-                    continue;
-                if (!eqIgnoreCase(trimCopy(std::string_view(line).substr(0, eq)), mime))
-                    continue;
-                std::istringstream ss(line.substr(eq + 1));
-                std::string        item;
-                while (std::getline(ss, item, ';')) {
-                    std::string t = trimCopy(item);
+                if (eq == std::string_view::npos)
+                    return;
+                if (!eqIgnoreCase(trimView(line.substr(0, eq)), mime))
+                    return;
+                forEachSplit(line.substr(eq + 1), ';', [&](std::string_view item) {
+                    const std::string_view t = trimView(item);
                     if (!t.empty())
-                        out.push_back(std::move(t));
-                }
-            }
+                        out.emplace_back(t);
+                });
+            });
             return out;
         }
 
@@ -199,36 +243,36 @@ namespace loaf {
         if (!content)
             return std::nullopt;
 
-        bool                                         inGroup = false;
-        std::unordered_map<std::string, std::string> kv;
-        for (const std::string& rawLine : splitLines(*content)) {
-            const std::string line = trimCopy(rawLine);
+        bool                                              inGroup = false;
+        std::flat_map<std::string_view, std::string_view> kv;
+        forEachLine(*content, [&](std::string_view rawLine) {
+            const std::string_view line = trimView(rawLine);
             if (line.empty() || line.starts_with('#'))
-                continue;
+                return;
             if (line.starts_with('[')) {
-                inGroup = line == "[Desktop Entry]";
-                continue;
+                inGroup = (line == "[Desktop Entry]");
+                return;
             }
             if (!inGroup)
-                continue;
+                return;
             const std::size_t eq = line.find('=');
-            if (eq != std::string::npos)
-                kv.try_emplace(trimCopy(std::string_view(line).substr(0, eq)), trimCopy(std::string_view(line).substr(eq + 1)));
-        }
+            if (eq != std::string_view::npos)
+                kv.try_emplace(trimView(line.substr(0, eq)), trimView(line.substr(eq + 1)));
+        });
 
-        const auto get = [&](const std::string& k) -> std::string {
+        const auto getView = [&](std::string_view k) -> std::string_view {
             const auto it = kv.find(k);
-            return it != kv.end() ? it->second : std::string{};
+            return it != kv.end() ? it->second : std::string_view{};
         };
-        const auto isTrue = [&](const std::string& k) { return eqIgnoreCase(get(k), "true"); };
+        const auto isTrue = [&](std::string_view k) { return eqIgnoreCase(getView(k), "true"); };
 
-        if (get("Type") != "Application" || isTrue("Hidden"))
+        if (getView("Type") != "Application" || isTrue("Hidden"))
             return std::nullopt;
-        const std::string exec = get("Exec");
-        if (exec.empty())
+        const std::string_view execView = getView("Exec");
+        if (execView.empty())
             return std::nullopt;
 
-        const std::string tryExec = get("TryExec");
+        const std::string_view tryExec = getView("TryExec");
         if (!tryExec.empty()) {
             std::error_code ec;
             const bool      ok = tryExec.starts_with('/') ? (std::filesystem::exists(tryExec, ec) && !ec) : which(tryExec).has_value();
@@ -236,34 +280,31 @@ namespace loaf {
                 return std::nullopt;
         }
 
-        std::string name;
+        std::string_view nameView;
         for (const std::string& code : localeChain()) {
-            if (const auto it = kv.find(std::format("Name[{}]", code)); it != kv.end()) {
-                name = it->second;
+            const std::string localizedKey = std::format("Name[{}]", code);
+            if (const auto it = kv.find(localizedKey); it != kv.end()) {
+                nameView = it->second;
                 break;
             }
         }
-        if (name.empty())
-            name = get("Name");
-        if (name.empty())
+        if (nameView.empty())
+            nameView = getView("Name");
+        if (nameView.empty())
             return std::nullopt;
 
         std::vector<std::string> mimes;
-        {
-            std::istringstream ss(get("MimeType"));
-            std::string        item;
-            while (std::getline(ss, item, ';')) {
-                std::string t = trimCopy(item);
-                if (!t.empty())
-                    mimes.push_back(std::move(t));
-            }
-        }
+        forEachSplit(getView("MimeType"), ';', [&](std::string_view item) {
+            const std::string_view t = trimView(item);
+            if (!t.empty())
+                mimes.emplace_back(t);
+        });
 
         return SDesktopApp{
             .id        = std::string(id),
-            .name      = std::move(name),
-            .exec      = exec,
-            .icon      = get("Icon"),
+            .name      = std::string(nameView),
+            .exec      = std::string(execView),
+            .icon      = std::string(getView("Icon")),
             .mimes     = std::move(mimes),
             .terminal  = isTrue("Terminal"),
             .noDisplay = isTrue("NoDisplay"),
@@ -271,18 +312,22 @@ namespace loaf {
         };
     }
 
-    std::vector<SDesktopApp> CDesktopAppRegistry::allApps() {
+    std::shared_ptr<const std::vector<SDesktopApp>> CDesktopAppRegistry::allAppsShared() {
         std::scoped_lock lock(gAppsMutex);
         if (gAppsCache)
-            return *gAppsCache;
+            return gAppsCache;
         std::unordered_set<std::string>   seen;
-        std::vector<SDesktopApp>          apps;
+        auto                              apps = std::make_shared<std::vector<SDesktopApp>>();
         std::set<std::pair<dev_t, ino_t>> visitedDirs;
         for (const auto& dir : appDirs())
-            scanAppDir(dir, "", seen, apps, visitedDirs, 0);
-        std::ranges::sort(apps, [](const SDesktopApp& a, const SDesktopApp& b) { return toLowerCopy(a.name) < toLowerCopy(b.name); });
+            scanAppDir(dir, "", seen, *apps, visitedDirs, 0);
+        std::ranges::sort(*apps, [](const SDesktopApp& a, const SDesktopApp& b) { return asciiLessIgnoreCase(a.name, b.name); });
         gAppsCache = apps;
-        return apps;
+        return gAppsCache;
+    }
+
+    std::vector<SDesktopApp> CDesktopAppRegistry::allApps() {
+        return *allAppsShared();
     }
 
     void CDesktopAppRegistry::invalidateApps() {
@@ -293,7 +338,8 @@ namespace loaf {
     std::optional<SDesktopApp> CDesktopAppRegistry::findApp(std::string_view id) {
         if (id.ends_with(".desktop"))
             id.remove_suffix(8);
-        for (const auto& app : allApps()) {
+        const auto apps = allAppsShared();
+        for (const auto& app : *apps) {
             if (app.id == id)
                 return app;
         }
@@ -325,7 +371,8 @@ namespace loaf {
     }
 
     std::optional<SDesktopApp> CDesktopAppRegistry::defaultFor(std::string_view mime) {
-        return defaultForIn(allApps(), mime);
+        const auto apps = allAppsShared();
+        return defaultForIn(*apps, mime);
     }
 
     std::optional<SDesktopApp> CDesktopAppRegistry::defaultForIn(const std::vector<SDesktopApp>& apps, std::string_view mime) {
@@ -380,13 +427,13 @@ namespace loaf {
     }
 
     std::vector<SDesktopApp> CDesktopAppRegistry::appsForMime(std::string_view mime) {
-        const auto               apps = allApps();
+        const auto               apps = allAppsShared();
         std::vector<SDesktopApp> list;
-        for (const auto& app : apps) {
+        for (const auto& app : *apps) {
             if (std::ranges::any_of(app.mimes, [&](const std::string& m) { return mimeCovers(m, mime); }))
                 list.push_back(app);
         }
-        if (const auto def = defaultForIn(apps, mime)) {
+        if (const auto def = defaultForIn(*apps, mime)) {
             const auto it = std::ranges::find_if(list, [&](const SDesktopApp& a) { return a.id == def->id; });
             if (it != list.end() && it != list.begin())
                 std::rotate(list.begin(), it, it + 1);

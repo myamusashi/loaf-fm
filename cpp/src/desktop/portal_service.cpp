@@ -76,15 +76,14 @@ namespace loaf {
             return;
         }
 
-        const QString     requestJson = CPortalDbusCodec::buildRequestJson(kind, handlePath, appId, parentWindow, title, options);
-        const std::string normalized  = portal::normalizeRequestJson(requestJson.toStdString());
-        const QJsonObject envelope    = QJsonDocument::fromJson(QByteArray::fromStdString(normalized)).object();
-        if (!envelope.value(QStringLiteral("ok")).toBool(false)) {
-            qCWarning(lcPortal) << "rejecting portal" << kind << "request:" << envelope.value(QStringLiteral("error")).toString();
+        const QJsonObject rawObj     = CPortalDbusCodec::buildRequestObject(kind, handlePath, appId, parentWindow, title, options);
+        const auto        normalized = portal::normalizeRequest(rawObj);
+        if (!normalized.has_value()) {
+            qCWarning(lcPortal) << "rejecting portal" << kind << "request:" << normalized.error().toQString();
             sendReply(message, 2, QVariantMap());
             return;
         }
-        const QString spec = QString::fromUtf8(QJsonDocument(envelope.value(QStringLiteral("spec")).toObject()).toJson(QJsonDocument::Compact));
+        const QString spec = QString::fromUtf8(QJsonDocument(*normalized).toJson(QJsonDocument::Compact));
 
         mPending.insert(handlePath, SPendingRequest{message, nullptr});
         beginRequest(handlePath, spec);

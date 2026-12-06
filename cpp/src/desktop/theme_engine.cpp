@@ -15,7 +15,6 @@
 #include <cmath>
 #include <format>
 #include <fstream>
-#include <sstream>
 #include <utility>
 #include <vector>
 
@@ -45,12 +44,17 @@ namespace loaf {
         }
 
         std::optional<std::string> readTextFile(const std::filesystem::path& path) {
-            std::ifstream in(path, std::ios::binary);
+            std::ifstream in(path, std::ios::binary | std::ios::ate);
             if (!in)
                 return std::nullopt;
-            std::ostringstream ss;
-            ss << in.rdbuf();
-            return ss.str();
+            const auto sz = in.tellg();
+            if (sz < 0)
+                return std::nullopt;
+            std::string out(static_cast<std::size_t>(sz), '\0');
+            in.seekg(0, std::ios::beg);
+            if (!out.empty() && !in.read(out.data(), static_cast<std::streamsize>(out.size())))
+                return std::nullopt;
+            return out;
         }
 
         std::optional<std::string> runToolStdout(std::string_view program, const QStringList& args) {
@@ -118,11 +122,16 @@ namespace loaf {
             return {r, g, b};
         }
 
-        float channelLum(std::uint8_t c) {
-            const float v = static_cast<float>(c) / 255.0F;
-            if (v <= 0.04045F)
-                return v / 12.92F;
-            return std::pow((v + 0.055F) / 1.055F, 2.4F);
+        float channelLum(std::uint8_t c) noexcept {
+            static const std::array<float, 256> kLut = []() {
+                std::array<float, 256> lut{};
+                for (std::size_t i = 0; i < 256; ++i) {
+                    const float v = static_cast<float>(i) / 255.0F;
+                    lut[i]        = (v <= 0.04045F) ? (v / 12.92F) : std::pow((v + 0.055F) / 1.055F, 2.4F);
+                }
+                return lut;
+            }();
+            return kLut[c];
         }
 
         std::string toCamelCase(std::string_view snake) {
@@ -210,11 +219,14 @@ namespace loaf {
                 const auto content = readTextFile(candidate);
                 if (!content.has_value())
                     continue;
-                std::istringstream iss(*content);
-                std::string        line;
-                while (std::getline(iss, line)) {
-                    const std::string_view trimmed = trimView(line);
-                    const std::size_t      eq      = trimmed.find('=');
+                std::string_view sv(*content);
+                std::size_t      pos = 0;
+                while (pos < sv.size()) {
+                    const std::size_t      nl      = sv.find('\n', pos);
+                    const std::size_t      end     = (nl == std::string_view::npos) ? sv.size() : nl;
+                    const std::string_view trimmed = trimView(sv.substr(pos, end - pos));
+                    pos                            = (nl == std::string_view::npos) ? sv.size() : nl + 1;
+                    const std::size_t eq           = trimmed.find('=');
                     if (eq == std::string_view::npos)
                         continue;
                     if (trimView(trimmed.substr(0, eq)) != "gtk-application-prefer-dark-theme")
@@ -335,7 +347,7 @@ namespace loaf {
     }
 
     std::string CThemeEngine::normalizeWallpaperColors(std::string_view content) {
-        const QJsonDocument doc = QJsonDocument::fromJson(QByteArray(content.data(), static_cast<qsizetype>(content.size())));
+        const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromRawData(content.data(), static_cast<qsizetype>(content.size())));
         if (!doc.isObject() || doc.object().isEmpty())
             return "{}";
         const QJsonObject val = doc.object();
@@ -344,95 +356,94 @@ namespace loaf {
         const QJsonObject darkObj   = val.contains(QStringLiteral("dark")) ? val.value(QStringLiteral("dark")).toObject() : colorsObj.value(QStringLiteral("dark")).toObject();
         const QJsonObject lightObj  = val.contains(QStringLiteral("light")) ? val.value(QStringLiteral("light")).toObject() : colorsObj.value(QStringLiteral("light")).toObject();
 
-        auto              pick = [](std::initializer_list<std::optional<std::string>> opts, std::string fallback) -> std::string {
-            for (const auto& opt : opts) {
-                if (opt.has_value())
-                    return *opt;
+        auto              pickFirst = [](std::initializer_list<const QJsonObject*> objs, std::string_view k, auto&& fallbackFn) -> std::string {
+            for (const QJsonObject* o : objs) {
+                if (o != nullptr && !o->isEmpty()) {
+                    if (auto found = jsonColor(*o, k); found.has_value())
+                        return std::move(*found);
+                }
             }
-            return fallback;
+            return fallbackFn();
         };
 
-        const std::string rawPrimary = pick(
-            {
-                jsonColor(val, "primary"),
-                jsonColor(darkObj, "primary"),
-                jsonColor(lightObj, "primary"),
-                jsonColor(colorsObj, "primary"),
-            },
-            "#cfc6ab");
+        auto pickPair = [](const QJsonObject& a, std::string_view ka, const QJsonObject& b, std::string_view kb, auto&& fallbackFn) -> std::string {
+            if (!a.isEmpty()) {
+                if (auto found = jsonColor(a, ka); found.has_value())
+                    return std::move(*found);
+            }
+            if (!b.isEmpty()) {
+                if (auto found = jsonColor(b, kb); found.has_value())
+                    return std::move(*found);
+            }
+            return fallbackFn();
+        };
 
-        const std::string rawBg = pick(
-            {
-                jsonColor(val, "background"),
-                jsonColor(darkObj, "background"),
-                jsonColor(colorsObj, "background"),
-            },
-            "#141311");
+        const std::string rawPrimary = pickFirst({&val, &darkObj, &lightObj, &colorsObj}, "primary", []() { return std::string("#cfc6ab"); });
+        const std::string rawBg      = pickFirst({&val, &darkObj, &colorsObj}, "background", []() { return std::string("#141311"); });
 
-        const SRgb  primaryRgb = parseHex(rawPrimary).value_or(SRgb{207, 198, 171});
-        const SHsl  pHsl       = rgbToHsl(primaryRgb);
-        const SRgb  bgRgb      = parseHex(rawBg).value_or(SRgb{20, 19, 17});
-        const SHsl  bgHsl      = rgbToHsl(bgRgb);
-        const float tintH      = (bgHsl.s > 0.05F) ? bgHsl.h : pHsl.h;
-        const float tintS      = std::clamp(bgHsl.s, 0.04F, 0.25F);
-        const bool  srcLight   = darkObj.isEmpty() && relativeLuminance(bgRgb) > 0.40F;
+        const SRgb        primaryRgb = parseHex(rawPrimary).value_or(SRgb{207, 198, 171});
+        const SHsl        pHsl       = rgbToHsl(primaryRgb);
+        const SRgb        bgRgb      = parseHex(rawBg).value_or(SRgb{20, 19, 17});
+        const SHsl        bgHsl      = rgbToHsl(bgRgb);
+        const float       tintH      = (bgHsl.s > 0.05F) ? bgHsl.h : pHsl.h;
+        const float       tintS      = std::clamp(bgHsl.s, 0.04F, 0.25F);
+        const bool        srcLight   = darkObj.isEmpty() && relativeLuminance(bgRgb) > 0.40F;
 
-        auto        darkToken = [&](std::string_view k, std::string fallback) -> std::string {
+        auto              darkToken = [&](std::string_view k, auto&& fallbackFn) -> std::string {
             if (srcLight)
-                return pick({jsonColor(darkObj, k)}, std::move(fallback));
-            return pick({jsonColor(darkObj, k), jsonColor(val, k), jsonColor(colorsObj, k)}, std::move(fallback));
+                return pickFirst({&darkObj}, k, fallbackFn);
+            return pickFirst({&darkObj, &val, &colorsObj}, k, fallbackFn);
         };
-        auto lightToken = [&](std::string_view k, std::string fallback) -> std::string {
+        auto lightToken = [&](std::string_view k, auto&& fallbackFn) -> std::string {
             if (srcLight)
-                return pick({jsonColor(lightObj, k), jsonColor(val, k), jsonColor(colorsObj, k)}, std::move(fallback));
-            return pick({jsonColor(lightObj, k)}, std::move(fallback));
+                return pickFirst({&lightObj, &val, &colorsObj}, k, fallbackFn);
+            return pickFirst({&lightObj}, k, fallbackFn);
         };
+        auto              hslHex = [](float h, float s, float l) { return [h, s, l]() { return toHex(hslToRgb({h, s, l})); }; };
 
         const std::string darkBg =
-            srcLight ? pick({jsonColor(darkObj, "background"), jsonColor(val, "inverse_surface")}, toHex(hslToRgb({tintH, tintS * 0.8F, 0.07F}))) : darkToken("background", rawBg);
-        const std::string darkSurfLowest = darkToken("surface_container_lowest", toHex(hslToRgb({tintH, srcLight ? tintS * 0.8F : tintS, 0.04F})));
-        const std::string darkSurfLow    = darkToken("surface_container_low", toHex(hslToRgb({tintH, srcLight ? tintS * 0.8F : tintS, 0.09F})));
-        const std::string darkSurf = srcLight ? pick({jsonColor(darkObj, "surface_container"), jsonColor(val, "inverse_surface")}, toHex(hslToRgb({tintH, tintS * 0.8F, 0.13F}))) :
-                                                darkToken("surface_container", toHex(hslToRgb({tintH, tintS, 0.13F})));
-        const std::string darkSurfHigh    = darkToken("surface_container_high", toHex(hslToRgb({tintH, srcLight ? tintS * 0.8F : tintS, 0.17F})));
-        const std::string darkSurfHighest = darkToken("surface_container_highest", toHex(hslToRgb({tintH, srcLight ? tintS * 0.8F : tintS, 0.22F})));
-        const std::string darkPrimary     = srcLight ?
-                pick({jsonColor(darkObj, "primary"), jsonColor(val, "inverse_primary")}, toHex(hslToRgb({pHsl.h, std::max(pHsl.s, 0.4F), 0.76F}))) :
-                darkToken("primary", rawPrimary);
-        const std::string darkOnPrimary   = darkToken("on_primary", toHex(hslToRgb({pHsl.h, pHsl.s * 0.7F, 0.14F})));
-        const std::string darkContainer   = darkToken("primary_container", toHex(hslToRgb({pHsl.h, pHsl.s * 0.6F, 0.28F})));
-        const std::string darkOnContainer = darkToken("on_primary_container", toHex(hslToRgb({pHsl.h, pHsl.s * 0.5F, 0.92F})));
-        const std::string darkSecCont     = darkToken("secondary_container", toHex(hslToRgb({std::fmod(pHsl.h + 25.0F, 360.0F), std::max(pHsl.s * 0.5F, 0.12F), 0.24F})));
-        const std::string darkOnSecCont   = darkToken("on_secondary_container", toHex(hslToRgb({std::fmod(pHsl.h + 25.0F, 360.0F), std::max(pHsl.s * 0.4F, 0.10F), 0.90F})));
-        const std::string darkTertCont    = darkToken("tertiary_container", toHex(hslToRgb({std::fmod(pHsl.h + 50.0F, 360.0F), std::max(pHsl.s * 0.4F, 0.10F), 0.22F})));
-        const std::string rawDarkText     = srcLight ? pick({jsonColor(darkObj, "on_surface"), jsonColor(val, "inverse_on_surface")}, "#e6e2dd") :
-                                                       darkToken("on_surface", pick({jsonColor(val, "foreground"), jsonColor(colorsObj, "foreground")}, "#e6e2dd"));
-        const std::string rawDarkMuted    = darkToken("on_surface_variant", toHex(hslToRgb({tintH, 0.12F, 0.72F})));
+            srcLight ? pickPair(darkObj, "background", val, "inverse_surface", hslHex(tintH, tintS * 0.8F, 0.07F)) : darkToken("background", [&]() { return rawBg; });
+        const std::string darkSurfLowest  = darkToken("surface_container_lowest", hslHex(tintH, srcLight ? tintS * 0.8F : tintS, 0.04F));
+        const std::string darkSurfLow     = darkToken("surface_container_low", hslHex(tintH, srcLight ? tintS * 0.8F : tintS, 0.09F));
+        const std::string darkSurf        = srcLight ? pickPair(darkObj, "surface_container", val, "inverse_surface", hslHex(tintH, tintS * 0.8F, 0.13F)) :
+                                                       darkToken("surface_container", hslHex(tintH, tintS, 0.13F));
+        const std::string darkSurfHigh    = darkToken("surface_container_high", hslHex(tintH, srcLight ? tintS * 0.8F : tintS, 0.17F));
+        const std::string darkSurfHighest = darkToken("surface_container_highest", hslHex(tintH, srcLight ? tintS * 0.8F : tintS, 0.22F));
+        const std::string darkPrimary =
+            srcLight ? pickPair(darkObj, "primary", val, "inverse_primary", hslHex(pHsl.h, std::max(pHsl.s, 0.4F), 0.76F)) : darkToken("primary", [&]() { return rawPrimary; });
+        const std::string darkOnPrimary   = darkToken("on_primary", hslHex(pHsl.h, pHsl.s * 0.7F, 0.14F));
+        const std::string darkContainer   = darkToken("primary_container", hslHex(pHsl.h, pHsl.s * 0.6F, 0.28F));
+        const std::string darkOnContainer = darkToken("on_primary_container", hslHex(pHsl.h, pHsl.s * 0.5F, 0.92F));
+        const std::string darkSecCont     = darkToken("secondary_container", hslHex(std::fmod(pHsl.h + 25.0F, 360.0F), std::max(pHsl.s * 0.5F, 0.12F), 0.24F));
+        const std::string darkOnSecCont   = darkToken("on_secondary_container", hslHex(std::fmod(pHsl.h + 25.0F, 360.0F), std::max(pHsl.s * 0.4F, 0.10F), 0.90F));
+        const std::string darkTertCont    = darkToken("tertiary_container", hslHex(std::fmod(pHsl.h + 50.0F, 360.0F), std::max(pHsl.s * 0.4F, 0.10F), 0.22F));
+        const std::string rawDarkText     = srcLight ? pickPair(darkObj, "on_surface", val, "inverse_on_surface", []() { return std::string("#e6e2dd"); }) :
+                                                       darkToken("on_surface", [&]() { return pickFirst({&val, &colorsObj}, "foreground", []() { return std::string("#e6e2dd"); }); });
+        const std::string rawDarkMuted    = darkToken("on_surface_variant", hslHex(tintH, 0.12F, 0.72F));
         const std::string darkText        = ensureContrast(rawDarkText, darkSurf, 9.0F, true);
         const std::string darkMuted       = ensureContrast(rawDarkMuted, darkSurf, 4.5F, true);
-        const std::string darkOutline     = darkToken("outline", toHex(hslToRgb({tintH, 0.10F, 0.56F})));
-        const std::string darkOutlineVar  = darkToken("outline_variant", toHex(hslToRgb({tintH, 0.15F, 0.28F})));
+        const std::string darkOutline     = darkToken("outline", hslHex(tintH, 0.10F, 0.56F));
+        const std::string darkOutlineVar  = darkToken("outline_variant", hslHex(tintH, 0.15F, 0.28F));
 
-        const std::string lightBg          = lightToken("background", toHex(hslToRgb({tintH, tintS * 0.6F, 0.98F})));
-        const std::string lightSurfLowest  = lightToken("surface_container_lowest", "#ffffff");
-        const std::string lightSurfLow     = lightToken("surface_container_low", toHex(hslToRgb({tintH, tintS * 0.6F, 0.96F})));
-        const std::string lightSurf        = lightToken("surface_container", toHex(hslToRgb({tintH, tintS * 0.6F, 0.93F})));
-        const std::string lightSurfHigh    = lightToken("surface_container_high", toHex(hslToRgb({tintH, tintS * 0.6F, 0.89F})));
-        const std::string lightSurfHighest = lightToken("surface_container_highest", toHex(hslToRgb({tintH, tintS * 0.6F, 0.85F})));
-        const std::string lightPrimary =
-            srcLight ? rawPrimary : pick({jsonColor(lightObj, "primary"), jsonColor(val, "inverse_primary")}, toHex(hslToRgb({pHsl.h, std::max(pHsl.s, 0.65F), 0.38F})));
-        const std::string lightOnPrimary   = lightToken("on_primary", "#ffffff");
-        const std::string lightContainer   = lightToken("primary_container", toHex(hslToRgb({pHsl.h, std::max(pHsl.s * 0.55F, 0.15F), 0.88F})));
-        const std::string lightOnContainer = lightToken("on_primary_container", toHex(hslToRgb({pHsl.h, std::max(pHsl.s * 0.75F, 0.30F), 0.14F})));
-        const std::string lightSecCont     = lightToken("secondary_container", toHex(hslToRgb({std::fmod(pHsl.h + 25.0F, 360.0F), std::max(pHsl.s * 0.45F, 0.12F), 0.87F})));
-        const std::string lightOnSecCont   = lightToken("on_secondary_container", toHex(hslToRgb({std::fmod(pHsl.h + 25.0F, 360.0F), std::max(pHsl.s * 0.70F, 0.25F), 0.15F})));
-        const std::string lightTertCont    = lightToken("tertiary_container", toHex(hslToRgb({std::fmod(pHsl.h + 50.0F, 360.0F), std::max(pHsl.s * 0.35F, 0.10F), 0.88F})));
-        const std::string rawLightText     = lightToken("on_surface", srcLight ? "#1d1b19" : toHex(hslToRgb({tintH, 0.12F, 0.12F})));
-        const std::string rawLightMuted    = lightToken("on_surface_variant", toHex(hslToRgb({tintH, 0.15F, 0.36F})));
+        const std::string lightBg          = lightToken("background", hslHex(tintH, tintS * 0.6F, 0.98F));
+        const std::string lightSurfLowest  = lightToken("surface_container_lowest", []() { return std::string("#ffffff"); });
+        const std::string lightSurfLow     = lightToken("surface_container_low", hslHex(tintH, tintS * 0.6F, 0.96F));
+        const std::string lightSurf        = lightToken("surface_container", hslHex(tintH, tintS * 0.6F, 0.93F));
+        const std::string lightSurfHigh    = lightToken("surface_container_high", hslHex(tintH, tintS * 0.6F, 0.89F));
+        const std::string lightSurfHighest = lightToken("surface_container_highest", hslHex(tintH, tintS * 0.6F, 0.85F));
+        const std::string lightPrimary     = srcLight ? rawPrimary : pickPair(lightObj, "primary", val, "inverse_primary", hslHex(pHsl.h, std::max(pHsl.s, 0.65F), 0.38F));
+        const std::string lightOnPrimary   = lightToken("on_primary", []() { return std::string("#ffffff"); });
+        const std::string lightContainer   = lightToken("primary_container", hslHex(pHsl.h, std::max(pHsl.s * 0.55F, 0.15F), 0.88F));
+        const std::string lightOnContainer = lightToken("on_primary_container", hslHex(pHsl.h, std::max(pHsl.s * 0.75F, 0.30F), 0.14F));
+        const std::string lightSecCont     = lightToken("secondary_container", hslHex(std::fmod(pHsl.h + 25.0F, 360.0F), std::max(pHsl.s * 0.45F, 0.12F), 0.87F));
+        const std::string lightOnSecCont   = lightToken("on_secondary_container", hslHex(std::fmod(pHsl.h + 25.0F, 360.0F), std::max(pHsl.s * 0.70F, 0.25F), 0.15F));
+        const std::string lightTertCont    = lightToken("tertiary_container", hslHex(std::fmod(pHsl.h + 50.0F, 360.0F), std::max(pHsl.s * 0.35F, 0.10F), 0.88F));
+        const std::string rawLightText     = lightToken("on_surface", [&]() { return srcLight ? std::string("#1d1b19") : toHex(hslToRgb({tintH, 0.12F, 0.12F})); });
+        const std::string rawLightMuted    = lightToken("on_surface_variant", hslHex(tintH, 0.15F, 0.36F));
         const std::string lightText        = ensureContrast(rawLightText, lightSurf, 9.0F, false);
         const std::string lightMuted       = ensureContrast(rawLightMuted, lightSurf, 4.5F, false);
-        const std::string lightOutline     = lightToken("outline", toHex(hslToRgb({tintH, 0.12F, 0.48F})));
-        const std::string lightOutlineVar  = lightToken("outline_variant", toHex(hslToRgb({tintH, 0.15F, 0.78F})));
+        const std::string lightOutline     = lightToken("outline", hslHex(tintH, 0.12F, 0.48F));
+        const std::string lightOutlineVar  = lightToken("outline_variant", hslHex(tintH, 0.15F, 0.78F));
 
         auto makeMap = [](const std::string& bg, const std::string& lowest, const std::string& low, const std::string& surf, const std::string& high, const std::string& highest,
                           const std::string& prim, const std::string& onPrim, const std::string& cont, const std::string& onCont, const std::string& sec, const std::string& onSec,
