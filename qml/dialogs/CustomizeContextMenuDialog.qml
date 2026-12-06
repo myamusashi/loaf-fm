@@ -189,28 +189,7 @@ LoafDialog {
     dialogWidth: 440
 
     function refreshActions(): void {
-        var savedOrder = [];
-        try {
-            var raw = customizeContextMenuDialog.coreBackend.get_setting("contextMenuOrder");
-            if (raw && raw.length > 0)
-                savedOrder = JSON.parse(raw);
-        } catch (e) {}
-
-        var list = baseActions.slice();
-        if (savedOrder.length > 0) {
-            list.sort(function (a, b) {
-                var ia = savedOrder.indexOf(a.id);
-                var ib = savedOrder.indexOf(b.id);
-                if (ia === -1 && ib === -1)
-                    return 0;
-                if (ia === -1)
-                    return 1;
-                if (ib === -1)
-                    return -1;
-                return ia - ib;
-            });
-        }
-        orderedActions = list;
+        orderedActions = menuController.orderActions(baseActions);
     }
 
     function moveAction(fromIdx: int, toIdx: int): void {
@@ -223,10 +202,14 @@ LoafDialog {
         var orderIds = list.map(function (x) {
             return x.id;
         });
-        customizeContextMenuDialog.coreBackend.set_setting("contextMenuOrder", JSON.stringify(orderIds));
+        menuController.saveActionOrder(orderIds);
     }
 
     onOpened: refreshActions()
+
+    ContextMenuController {
+        id: menuController
+    }
 
     ListView {
         id: customizeContextMenuList
@@ -324,7 +307,7 @@ LoafDialog {
             onClicked: {
                 customizeContextMenuDialog.appTheme.disabledMenuItems = {};
                 customizeContextMenuDialog.appTheme.contextMenuMode = "full";
-                customizeContextMenuDialog.coreBackend.set_setting("contextMenuOrder", "[]");
+                menuController.resetActionOrder();
                 customizeContextMenuDialog.refreshActions();
             }
         }
