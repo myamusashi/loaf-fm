@@ -5,7 +5,6 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
-#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -54,14 +53,6 @@ namespace loaf {
         std::optional<std::uint16_t> port;
     };
 
-    struct SDiscoveredServer {
-        std::string              server;
-        std::string              name;
-        std::string              address;
-        std::vector<std::string> shares;
-        std::string              source;
-    };
-
     struct SMountResult {
         bool        ok           = false;
         bool        authRequired = false;
@@ -87,25 +78,14 @@ namespace loaf {
         [[nodiscard]] static std::tuple<std::uint64_t, std::uint64_t, std::uint64_t, double> computeUsage(std::uint64_t totalBytes, std::uint64_t freeBytes);
         [[nodiscard]] static std::optional<std::string>                                      friendlyGvfsMountName(std::string_view mountDir);
 
-        // SMB LAN discovery parsers (smb.rs)
-        static void                                          parseAvahiLine(std::string_view line, std::map<std::string, SDiscoveredServer>& found);
-        static void                                          parseNmblookup(std::string_view output, std::map<std::string, SDiscoveredServer>& found);
-        static void                                          parseGioNetwork(std::string_view output, std::map<std::string, SDiscoveredServer>& found);
-        [[nodiscard]] static std::vector<std::string>        parseSmbclientShares(std::string_view output);
-        [[nodiscard]] static std::optional<std::string_view> xmlTagText(std::string_view xml, std::string_view tag);
-        [[nodiscard]] static std::optional<std::string>      hostFromUrl(std::string_view url);
-        static void                                          parseWsDiscoveryResponse(std::string_view xml, std::map<std::string, SDiscoveredServer>& found);
-
-        // Live SMB/WebDAV discovery, mount/unmount & libsecret keyring integration
+        // Live SMB/WebDAV mount/unmount & libsecret keyring integration
         [[nodiscard]] static std::optional<std::filesystem::path> findMountPoint(const SNetworkProfile& profile);
         [[nodiscard]] static std::optional<std::string>           lookupKeyringPassword(const SNetworkProfile& profile);
         [[nodiscard]] static bool                                 storeKeyringPassword(const SNetworkProfile& profile, std::string_view password);
         static void                                               clearKeyringPassword(const SNetworkProfile& profile);
-        [[nodiscard]] static std::vector<SDiscoveredServer>       discoverSmbServers();
         [[nodiscard]] static SMountResult                         mountProfile(const SNetworkProfile& profile, std::optional<std::string_view> password, bool remember);
         [[nodiscard]] static TResult<void>                        unmountProfile(const SNetworkProfile& profile);
 
-        static void                                               startDiscoverSmbServers(std::move_only_function<void(std::vector<SDiscoveredServer>)> onFinished);
         static void startMountProfile(SNetworkProfile profile, std::optional<std::string> password, bool remember, std::move_only_function<void(SMountResult)> onFinished);
         static void startUnmountProfile(SNetworkProfile profile, std::move_only_function<void(TResult<void>)> onFinished);
     };

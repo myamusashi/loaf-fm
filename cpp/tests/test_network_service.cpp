@@ -1,6 +1,7 @@
 #include "../src/core/util.hpp"
 #include "../src/network/network_service.hpp"
 #include "../src/network/share_service.hpp"
+#include "../src/network/smb_discovery.hpp"
 
 #include "qelapsedtimer.h"
 #include "qhostaddress.h"
@@ -125,9 +126,9 @@ void CNetworkServiceTest::labelsFallBackToServerAndShare() {
 
 void CNetworkServiceTest::readsAvahiRecords() {
     std::map<std::string, SDiscoveredServer> found;
-    CNetworkService::parseAvahiLine("=;eth0;IPv4;NAS;_smb._tcp;local;nas.local;192.168.1.5;445;", found);
-    CNetworkService::parseAvahiLine("=;eth0;IPv4;NAS;_smb._tcp;local;nas.local;fe80::1;445;", found);
-    CNetworkService::parseAvahiLine("=;eth0;IPv4;Printer;_ipp._tcp;local;printer.local;192.168.1.9;631;", found);
+    CSmbDiscovery::parseAvahiLine("=;eth0;IPv4;NAS;_smb._tcp;local;nas.local;192.168.1.5;445;", found);
+    CSmbDiscovery::parseAvahiLine("=;eth0;IPv4;NAS;_smb._tcp;local;nas.local;fe80::1;445;", found);
+    CSmbDiscovery::parseAvahiLine("=;eth0;IPv4;Printer;_ipp._tcp;local;printer.local;192.168.1.9;631;", found);
     QCOMPARE(found.size(), std::size_t{1});
     const auto& first = found.begin()->second;
     QCOMPARE(first.server, std::string("nas.local"));
@@ -137,7 +138,7 @@ void CNetworkServiceTest::readsAvahiRecords() {
 
 void CNetworkServiceTest::readsNmblookupHostsAndMergesByAddress() {
     std::map<std::string, SDiscoveredServer> found;
-    CNetworkService::parseNmblookup("querying * on 192.168.1.255\n192.168.1.5 NAS<00>\n192.168.1.5 NAS<20>\n192.168.1.7 DESKTOP<00>\n", found);
+    CSmbDiscovery::parseNmblookup("querying * on 192.168.1.255\n192.168.1.5 NAS<00>\n192.168.1.5 NAS<20>\n192.168.1.7 DESKTOP<00>\n", found);
     QCOMPARE(found.size(), std::size_t{2});
     bool hasNas     = false;
     bool hasDesktop = false;
@@ -153,8 +154,8 @@ void CNetworkServiceTest::readsNmblookupHostsAndMergesByAddress() {
 
 void CNetworkServiceTest::mergesMdnsNamesWithNetbiosAddresses() {
     std::map<std::string, SDiscoveredServer> found;
-    CNetworkService::parseNmblookup("192.168.1.5 NAS<00>\n", found);
-    CNetworkService::parseAvahiLine("=;eth0;IPv4;NAS;_smb._tcp;local;nas.local;192.168.1.5;445;", found);
+    CSmbDiscovery::parseNmblookup("192.168.1.5 NAS<00>\n", found);
+    CSmbDiscovery::parseAvahiLine("=;eth0;IPv4;NAS;_smb._tcp;local;nas.local;192.168.1.5;445;", found);
     QCOMPARE(found.size(), std::size_t{1});
     QCOMPARE(found.begin()->second.server, std::string("nas.local"));
     QCOMPARE(found.begin()->second.name, std::string("NAS"));
@@ -162,7 +163,7 @@ void CNetworkServiceTest::mergesMdnsNamesWithNetbiosAddresses() {
 
 void CNetworkServiceTest::readsGioNetworkServers() {
     std::map<std::string, SDiscoveredServer> found;
-    CNetworkService::parseGioNetwork("smb://nas.local/\ndns-sd://printer/\nsmb://\n", found);
+    CSmbDiscovery::parseGioNetwork("smb://nas.local/\ndns-sd://printer/\nsmb://\n", found);
     QCOMPARE(found.size(), std::size_t{1});
     QCOMPARE(found.begin()->second.server, std::string("nas.local"));
 }
@@ -173,7 +174,7 @@ void CNetworkServiceTest::readsSmbclientShareList() {
                             "IPC|IPC$|IPC Service\n"
                             "Disk|print$|Printer drivers\n"
                             "Disk|MEDIA|Duplicate\n";
-    QCOMPARE(CNetworkService::parseSmbclientShares(out), (std::vector<std::string>{"backup", "media"}));
+    QCOMPARE(CSmbDiscovery::parseSmbclientShares(out), (std::vector<std::string>{"backup", "media"}));
 }
 
 void CNetworkServiceTest::readsWsDiscoveryResponses() {
@@ -189,7 +190,7 @@ void CNetworkServiceTest::readsWsDiscoveryResponses() {
                                                    " </soap:Body>\n"
                                                    "</soap:Envelope>";
     std::map<std::string, SDiscoveredServer> found;
-    CNetworkService::parseWsDiscoveryResponse(xml, found);
+    CSmbDiscovery::parseWsDiscoveryResponse(xml, found);
     QCOMPARE(found.size(), std::size_t{1});
     const auto& first = found.begin()->second;
     QCOMPARE(first.server, std::string("STUDIO"));
@@ -199,15 +200,15 @@ void CNetworkServiceTest::readsWsDiscoveryResponses() {
 }
 
 void CNetworkServiceTest::extractsHostsFromUrls() {
-    QCOMPARE(CNetworkService::hostFromUrl("http://192.168.1.5:5357/abc/"), std::optional<std::string>("192.168.1.5"));
-    QCOMPARE(CNetworkService::hostFromUrl("http://[fe80::1]:5357/x"), std::optional<std::string>("fe80::1"));
-    QCOMPARE(CNetworkService::hostFromUrl("http://nas.local/"), std::optional<std::string>("nas.local"));
-    QVERIFY(!CNetworkService::hostFromUrl("").has_value());
+    QCOMPARE(CSmbDiscovery::hostFromUrl("http://192.168.1.5:5357/abc/"), std::optional<std::string>("192.168.1.5"));
+    QCOMPARE(CSmbDiscovery::hostFromUrl("http://[fe80::1]:5357/x"), std::optional<std::string>("fe80::1"));
+    QCOMPARE(CSmbDiscovery::hostFromUrl("http://nas.local/"), std::optional<std::string>("nas.local"));
+    QVERIFY(!CSmbDiscovery::hostFromUrl("").has_value());
 }
 
 void CNetworkServiceTest::ignoresUnrelatedTagsWithSamePrefix() {
     const std::string xml = "<d:XAddrsFoo>nope</d:XAddrsFoo><d:XAddrs>http://10.0.0.2:1/x</d:XAddrs>";
-    QCOMPARE(CNetworkService::xmlTagText(xml, "d:XAddrs"), std::optional<std::string_view>("http://10.0.0.2:1/x"));
+    QCOMPARE(CSmbDiscovery::xmlTagText(xml, "d:XAddrs"), std::optional<std::string_view>("http://10.0.0.2:1/x"));
 }
 
 void CNetworkServiceTest::remotePathUsesMostSpecificMount() {
