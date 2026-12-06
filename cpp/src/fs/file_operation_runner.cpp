@@ -47,6 +47,7 @@ namespace loaf {
         TResult<void> copyData(int srcFd, int dstFd, const std::filesystem::path& srcPath, ITransferMonitor& monitor) {
             bool                   useRange = true;
             std::vector<std::byte> buf;
+            std::size_t            bytesSinceYield = 0;
 
             for (;;) {
                 if (monitor.cancelled())
@@ -56,6 +57,7 @@ namespace loaf {
                     const ssize_t n = ::copy_file_range(srcFd, nullptr, dstFd, nullptr, kCopyChunk, 0);
                     if (n > 0) {
                         monitor.advance(static_cast<std::uint64_t>(n), srcPath);
+                        monitor.yield();
                         continue;
                     }
                     if (n == 0)
@@ -89,6 +91,11 @@ namespace loaf {
                         written += static_cast<std::size_t>(w);
                     }
                     monitor.advance(static_cast<std::uint64_t>(n), srcPath);
+                    bytesSinceYield += static_cast<std::size_t>(n);
+                    if (bytesSinceYield >= kCopyChunk) {
+                        bytesSinceYield = 0;
+                        monitor.yield();
+                    }
                 }
             }
         }
@@ -160,10 +167,13 @@ namespace loaf {
                 auto            it = std::filesystem::directory_iterator(src, ec);
                 if (ec)
                     return std::unexpected(SError{EErrorCode::IoError, ec.message()});
+                std::size_t childIndex = 0;
                 while (!ec && it != std::filesystem::directory_iterator{}) {
                     bool childCreated = false;
                     if (auto r = copyTreeInner(it->path(), dst / it->path().filename(), monitor, childCreated); !r.has_value())
                         return r;
+                    if ((++childIndex % 64U) == 0U)
+                        monitor.yield();
                     it.increment(ec);
                 }
                 if (ec)

@@ -13,6 +13,7 @@ namespace loaf {
         virtual ~ITransferMonitor()                                                                   = default;
         [[nodiscard]] virtual bool cancelled() const                                                  = 0;
         virtual void               advance(std::uint64_t bytes, const std::filesystem::path& current) = 0;
+        virtual void               yield() {}
     };
 
     class CSilentMonitor final : public ITransferMonitor {

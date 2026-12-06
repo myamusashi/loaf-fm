@@ -35,9 +35,11 @@ namespace loaf {
 
         constexpr int kMaxMeasureDepth = 64;
 
-        void          measureOne(const std::filesystem::path& path, std::function_ref<bool()> cancelled, SMeasureResult& out, int depth = 0) {
-            if (cancelled())
+        void          measureOne(const std::filesystem::path& path, std::function_ref<bool()> cancelled, SMeasureResult& out, std::size_t& visitedSinceYield, int depth = 0) {
+            if (cancelled() || workerStopRequested())
                 return;
+            if ((++visitedSinceYield % 256U) == 0U)
+                yieldToInteractive();
             struct stat lmeta{};
             if (::lstat(path.c_str(), &lmeta) != 0) {
                 out.hadErrors = true;
@@ -65,9 +67,9 @@ namespace loaf {
                     return;
                 }
                 while (!ec && it != std::filesystem::directory_iterator{}) {
-                    if (cancelled())
+                    if (cancelled() || workerStopRequested())
                         return;
-                    measureOne(it->path(), cancelled, out, depth + 1);
+                    measureOne(it->path(), cancelled, out, visitedSinceYield, depth + 1);
                     it.increment(ec);
                 }
                 if (ec)
@@ -105,10 +107,11 @@ namespace loaf {
 
     SMeasureResult measureDetailed(std::span<const std::filesystem::path> roots, std::function_ref<bool()> cancelled) {
         SMeasureResult out;
+        std::size_t    visitedSinceYield = 0;
         for (const auto& root : roots) {
-            if (cancelled())
+            if (cancelled() || workerStopRequested())
                 break;
-            measureOne(root, cancelled, out);
+            measureOne(root, cancelled, out, visitedSinceYield);
         }
         return out;
     }

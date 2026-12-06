@@ -657,7 +657,7 @@ namespace loaf {
                 mCancelled(cancelled), mShutdown(shutdown) {}
 
             [[nodiscard]] bool stopped() const {
-                return mCancelled.load(std::memory_order_relaxed) || mShutdown.load(std::memory_order_relaxed);
+                return mCancelled.load(std::memory_order_relaxed) || mShutdown.load(std::memory_order_relaxed) || workerStopRequested();
             }
 
             QImage                            mImage;
@@ -851,7 +851,7 @@ namespace loaf {
                 auto                       tryNative = [&](const IThumbnailRenderer& renderer) -> std::optional<EGenResult> {
                     if (!renderer.supportsMime(mimeName))
                         return std::nullopt;
-                    SThumbnailRenderResult rendered = renderer.render(info.absoluteFilePath(), size, kNativeRendererTimeout, mCancelled);
+                    SThumbnailRenderResult rendered = renderer.render(info.absoluteFilePath(), size, kNativeRendererTimeout, mCancelled, workerStopToken());
                     if (rendered.status == EThumbnailRenderStatus::Ok && !rendered.image.isNull()) {
                         img = std::move(rendered.image);
                         return EGenResult::Ok;

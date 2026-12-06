@@ -19,6 +19,7 @@ namespace loaf {
         void runsAllTasksOnSingleWorkerThread();
         void prioritizesInteractiveLaneOverBulk();
         void chunkedBulkJobYieldsToInteractiveTask();
+        void drainInteractiveRunsMidBulkOnSameThread();
         void stopTokenCancelsRunningTaskAndDropsPendingOnShutdown();
     };
 
@@ -119,6 +120,42 @@ namespace loaf {
 
         worker.waitUntilIdle();
         const std::vector<std::string> expected{"bulk-0", "interactive", "bulk-1", "bulk-2"};
+        QCOMPARE(order, expected);
+    }
+
+    void CWorkerThreadTest::drainInteractiveRunsMidBulkOnSameThread() {
+        CWorkerThread            worker;
+        std::latch               midBulk(1);
+        std::latch               interactivePosted(1);
+        std::mutex               mtx;
+        std::vector<std::string> order;
+        std::thread::id          interactiveTid;
+
+        worker.postBulk([&](std::stop_token) {
+            {
+                std::scoped_lock lock(mtx);
+                order.emplace_back("bulk-before");
+            }
+            midBulk.count_down();
+            interactivePosted.wait();
+            worker.drainInteractiveIfPending();
+            {
+                std::scoped_lock lock(mtx);
+                order.emplace_back("bulk-after");
+            }
+        });
+
+        midBulk.wait();
+        worker.postInteractive([&]() {
+            interactiveTid = std::this_thread::get_id();
+            std::scoped_lock lock(mtx);
+            order.emplace_back("interactive");
+        });
+        interactivePosted.count_down();
+
+        worker.waitUntilIdle();
+        QCOMPARE(interactiveTid, worker.workerThreadId());
+        const std::vector<std::string> expected{"bulk-before", "interactive", "bulk-after"};
         QCOMPARE(order, expected);
     }
 

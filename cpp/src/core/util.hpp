@@ -13,6 +13,7 @@
 #include <functional>
 #include <optional>
 #include <span>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -76,11 +77,17 @@ namespace loaf {
     [[nodiscard]] std::string                        formatSize(std::uint64_t bytes);
 
     // Separate pools prevent multi-GiB transfers/archives/lsblk from starving interactive scans.
-    [[nodiscard]] QThreadPool* interactiveThreadPool();
-    [[nodiscard]] QThreadPool* bulkThreadPool();
-    void                       runInteractive(std::move_only_function<void()> task);
-    void                       runBulk(std::move_only_function<void()> task);
-    void                       shutdownThreadPools(int timeoutMs = 5000);
+    [[nodiscard]] QThreadPool*    interactiveThreadPool();
+    [[nodiscard]] QThreadPool*    bulkThreadPool();
+    void                          runInteractive(std::move_only_function<void()> task);
+    void                          runInteractive(std::move_only_function<void(std::stop_token)> task);
+    void                          runBulk(std::move_only_function<void()> task);
+    void                          runBulk(std::move_only_function<void(std::stop_token)> task);
+    [[nodiscard]] bool            hasInteractivePending() noexcept;
+    void                          yieldToInteractive();
+    [[nodiscard]] std::stop_token workerStopToken() noexcept;
+    [[nodiscard]] bool            workerStopRequested() noexcept;
+    void                          shutdownThreadPools(int timeoutMs = 5000);
 
     // Return freed heap arenas back to the OS on glibc (no-op elsewhere).
     void releaseUnusedHeap();

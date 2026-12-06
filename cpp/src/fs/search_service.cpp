@@ -1,5 +1,6 @@
 #include "search_service.hpp"
 
+#include "../core/util.hpp"
 #include "trash_service.hpp"
 
 #include "qstring.h"
@@ -95,8 +96,9 @@ namespace loaf {
         std::set<std::pair<dev_t, ino_t>>     visitedDirs;
         const std::unordered_set<std::string> emptyHidden;
 
+        std::size_t                           visitedSinceYield = 0;
         while (!queue.empty()) {
-            if (cancelled() || total >= query.maxResults)
+            if (cancelled() || workerStopRequested() || total >= query.maxResults)
                 break;
             auto [dir, depth] = std::move(queue.front());
             queue.pop_front();
@@ -106,8 +108,10 @@ namespace loaf {
             if (ec)
                 continue;
             while (!ec && it != std::filesystem::directory_iterator{}) {
-                if (total >= query.maxResults || cancelled())
+                if (total >= query.maxResults || cancelled() || workerStopRequested())
                     break;
+                if ((++visitedSinceYield % 256U) == 0U)
+                    yieldToInteractive();
                 const auto        entryPath = it->path();
                 const std::string name      = entryPath.filename().string();
                 it.increment(ec);

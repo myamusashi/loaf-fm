@@ -31,6 +31,7 @@ namespace loaf {
 
         struct SInterruptContext {
             const std::atomic<bool>*              cancelFlag = nullptr;
+            std::stop_token                       stopToken;
             std::chrono::steady_clock::time_point deadline;
             bool                                  timedOut = false;
         };
@@ -39,7 +40,7 @@ namespace loaf {
             auto* context = static_cast<SInterruptContext*>(opaque);
             if (context == nullptr)
                 return 0;
-            if (context->cancelFlag != nullptr && context->cancelFlag->load(std::memory_order_relaxed))
+            if ((context->cancelFlag != nullptr && context->cancelFlag->load(std::memory_order_relaxed)) || context->stopToken.stop_requested())
                 return 1;
             if (std::chrono::steady_clock::now() >= context->deadline) {
                 context->timedOut = true;
@@ -196,8 +197,9 @@ namespace loaf {
         return mimeType.startsWith(QLatin1StringView("video/")) || mimeType.startsWith(QLatin1StringView("audio/"));
     }
 
-    SThumbnailRenderResult CFfmpegThumbnailRenderer::render(const QString& filePath, int targetSize, std::chrono::milliseconds timeout, const std::atomic<bool>& cancelled) const {
-        if (cancelled.load(std::memory_order_relaxed))
+    SThumbnailRenderResult CFfmpegThumbnailRenderer::render(const QString& filePath, int targetSize, std::chrono::milliseconds timeout, const std::atomic<bool>& cancelled,
+                                                            std::stop_token stopToken) const {
+        if (cancelled.load(std::memory_order_relaxed) || stopToken.stop_requested())
             return {EThumbnailRenderStatus::Cancelled, {}};
         if (targetSize <= 0)
             return {EThumbnailRenderStatus::Failed, {}};
@@ -205,6 +207,7 @@ namespace loaf {
         const auto        startTime = std::chrono::steady_clock::now();
         SInterruptContext interruptContext{
             .cancelFlag = &cancelled,
+            .stopToken  = stopToken,
             .deadline   = startTime + std::max(std::chrono::milliseconds(500), timeout),
             .timedOut   = false,
         };
@@ -223,7 +226,7 @@ namespace loaf {
         if (avformat_open_input(&rawFormat, encodedPath.constData(), nullptr, nullptr) < 0) {
             if (interruptContext.timedOut)
                 return {EThumbnailRenderStatus::TransientError, {}};
-            if (cancelled.load(std::memory_order_relaxed))
+            if (cancelled.load(std::memory_order_relaxed) || stopToken.stop_requested())
                 return {EThumbnailRenderStatus::Cancelled, {}};
             return {EThumbnailRenderStatus::Failed, {}};
         }
@@ -278,7 +281,7 @@ namespace loaf {
 
             int packetsRead = 0;
             while (packetsRead < kMaxPacketsPerProbe && av_read_frame(formatContext.get(), packet.get()) >= 0) {
-                const bool stopNow       = cancelled.load(std::memory_order_relaxed) || interruptContext.timedOut;
+                const bool stopNow       = cancelled.load(std::memory_order_relaxed) || stopToken.stop_requested() || interruptContext.timedOut;
                 const bool isVideoPacket = !stopNow && packet->stream_index == videoIndex;
                 int        sendResult    = AVERROR(EAGAIN);
                 if (isVideoPacket) {
@@ -310,7 +313,7 @@ namespace loaf {
         QImage bestImage;
         if (formatContext->duration > 0) {
             for (const double fraction : {0.15, 0.45, 0.70}) {
-                if (cancelled.load(std::memory_order_relaxed))
+                if (cancelled.load(std::memory_order_relaxed) || stopToken.stop_requested())
                     return {EThumbnailRenderStatus::Cancelled, {}};
                 if (interruptContext.timedOut)
                     return {EThumbnailRenderStatus::TransientError, {}};
@@ -331,7 +334,7 @@ namespace loaf {
 
         if (interruptContext.timedOut)
             return {EThumbnailRenderStatus::TransientError, {}};
-        if (cancelled.load(std::memory_order_relaxed))
+        if (cancelled.load(std::memory_order_relaxed) || stopToken.stop_requested())
             return {EThumbnailRenderStatus::Cancelled, {}};
         if (bestImage.isNull())
             return {EThumbnailRenderStatus::Failed, {}};
