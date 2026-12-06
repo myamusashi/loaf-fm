@@ -1,6 +1,7 @@
 #include "../src/core/settings_store.hpp"
 #include "../src/ui/app_preferences.hpp"
 #include "../src/ui/sidebar_preferences.hpp"
+#include "../src/ui/view_prefs_controller.hpp"
 
 #include "qtemporarydir.h"
 #include "qtest.h"
@@ -15,6 +16,7 @@ namespace loaf {
         void sidebarPreferencesCrudAndPersistence();
         void appPreferencesRoundTripPersistence();
         void appPreferencesClampingValidationAndMigrations();
+        void viewPrefsInheritanceAndModes();
 
       private:
         QTemporaryDir mConfigDir;
@@ -134,6 +136,36 @@ namespace loaf {
         QCOMPARE(reloaded.showNewTabButton(), false);
         QCOMPARE(reloaded.showNewWindowButton(), true);
         QCOMPARE(reloaded.disabledMenuItems().value(QStringLiteral("delete")).toBool(), true);
+    }
+
+    void CAppPreferencesTest::viewPrefsInheritanceAndModes() {
+        CViewPrefsController controller;
+        const QVariantMap    base{
+               {QStringLiteral("view"), QStringLiteral("grid")},     {QStringLiteral("zoom"), 2},
+               {QStringLiteral("sort"), QStringLiteral("name")},     {QStringLiteral("sortAsc"), true},
+               {QStringLiteral("group"), QStringLiteral("none")},    {QStringLiteral("groupAsc"), true},
+               {QStringLiteral("folders"), QStringLiteral("first")}, {QStringLiteral("hidden"), false},
+        };
+        controller.load(base);
+
+        // Pin /home/user to list view.
+        controller.setPreference(QStringLiteral("dir"), QStringLiteral("/home/user"), base, QStringLiteral("view"), QStringLiteral("list"));
+        QCOMPARE(controller.mode(), QStringLiteral("dir"));
+        // Descendant inherits /home/user's list view.
+        QCOMPARE(controller.scopeFor(QStringLiteral("/home/user/docs/sub"), QStringLiteral("dir")).value(QStringLiteral("view")).toString(), QStringLiteral("list"));
+        // Pinning descendant to universal falls back to universal grid view.
+        controller.setMode(QStringLiteral("dir"), QStringLiteral("/home/user/docs"), base, QStringLiteral("universal"));
+        QCOMPARE(controller.scopeFor(QStringLiteral("/home/user/docs/sub"), QStringLiteral("dir")).value(QStringLiteral("view")).toString(), QStringLiteral("grid"));
+        // Switching descendant back to parent resumes inheriting /home/user.
+        controller.setMode(QStringLiteral("dir"), QStringLiteral("/home/user/docs"), base, QStringLiteral("parent"));
+        QCOMPARE(controller.scopeFor(QStringLiteral("/home/user/docs/sub"), QStringLiteral("dir")).value(QStringLiteral("view")).toString(), QStringLiteral("list"));
+
+        // Non-dir location always uses universal.
+        QCOMPARE(controller.scopeFor(QStringLiteral("trash:///"), QStringLiteral("trash")).value(QStringLiteral("view")).toString(), QStringLiteral("grid"));
+
+        // Legacy bookshelf view normalizes to grid.
+        controller.setPreference(QStringLiteral("dir"), QStringLiteral("/tmp/books"), base, QStringLiteral("view"), QStringLiteral("bookshelf"));
+        QCOMPARE(controller.scopeFor(QStringLiteral("/tmp/books"), QStringLiteral("dir")).value(QStringLiteral("view")).toString(), QStringLiteral("grid"));
     }
 
 } // namespace loaf

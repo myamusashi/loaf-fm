@@ -354,6 +354,8 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/ui/sidebar_preferences.cpp
     cpp/src/ui/theme_palette.hpp
     cpp/src/ui/theme_palette.cpp
+    cpp/src/ui/view_prefs_controller.hpp
+    cpp/src/ui/view_prefs_controller.cpp
 )
 
 target_include_directories(loaf_core_lib
