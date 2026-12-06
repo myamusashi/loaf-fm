@@ -1,4 +1,5 @@
 #include "../src/core/util.hpp"
+#include "../src/desktop/external_thumbnailer_runner.hpp"
 #include "../src/desktop/ffmpeg_thumbnail_renderer.hpp"
 #include "../src/desktop/mupdf_thumbnail_renderer.hpp"
 #include "../src/desktop/thumbnail_memory_cache.hpp"
@@ -47,6 +48,7 @@ namespace loaf {
         void thumbnailProviderMemoryCacheStripsForeignMetadataAndCancelsDirectory();
         void memoryCacheEvictsLeastRecentlyUsedWithinByteCap();
         void pngCodecStreamsScalesCachesAndStripsMetadata();
+        void externalThumbnailerExpandsExecTokens();
     };
 
     void CThumbnailRenderersTest::mupdfRendersValidPdfAndRespectsCancellation() {
@@ -310,6 +312,16 @@ namespace loaf {
         const QImage stripped = CThumbnailPngCodec::stripTextChunks(src);
         QVERIFY(stripped.textKeys().isEmpty());
         QCOMPARE(stripped.size(), src.size());
+    }
+
+    void CThumbnailRenderersTest::externalThumbnailerExpandsExecTokens() {
+        const QStringList args = CExternalThumbnailerRunner::expandExec(QStringLiteral("/usr/bin/thumb-tool --size=%s --pct=%% \"%i\" %u %o"), QStringLiteral("/tmp/my file.txt"),
+                                                                        QStringLiteral("file:///tmp/my%20file.txt"), QStringLiteral("/tmp/out.png"), 256);
+        const QStringList expected{
+            QStringLiteral("/usr/bin/thumb-tool"),       QStringLiteral("--size=256"),   QStringLiteral("--pct=%"), QStringLiteral("/tmp/my file.txt"),
+            QStringLiteral("file:///tmp/my%20file.txt"), QStringLiteral("/tmp/out.png"),
+        };
+        QCOMPARE(args, expected);
     }
 
 } // namespace loaf
