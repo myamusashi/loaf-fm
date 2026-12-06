@@ -32,6 +32,7 @@ namespace loaf {
         [[nodiscard]] static TResult<STrashedItem>                                        trash(const std::filesystem::path& path);
         [[nodiscard]] static std::vector<STrashedItem>                                    list();
         [[nodiscard]] static std::vector<STrashedItem>                                    listIn(std::span<const std::filesystem::path> roots);
+        [[nodiscard]] static bool                                                         isEmpty();
         [[nodiscard]] static std::optional<STrashedItem>                                  lookup(const std::filesystem::path& trashed);
         [[nodiscard]] static TResult<std::filesystem::path>                               restore(const STrashedItem& item);
         [[nodiscard]] static TResult<void>                                                erase(const STrashedItem& item);

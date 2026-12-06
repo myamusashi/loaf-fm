@@ -2,6 +2,7 @@
 
 #include "util.hpp"
 
+#include "qbytearray.h"
 #include "qjsondocument.h"
 #include "qjsonobject.h"
 
@@ -9,36 +10,43 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <optional>
-#include <sstream>
 #include <utility>
 
 namespace loaf {
     namespace {
 
-        std::mutex                                          gVisitsMutex;
-        std::mutex                                          gVisitsDiskMutex;
-        std::optional<std::map<std::string, std::uint32_t>> gVisitsCache;
+        using TVisitsMap = std::map<std::string, std::uint32_t, std::less<>>;
 
-        std::filesystem::path                               visitsFile() {
+        std::mutex                gVisitsMutex;
+        std::mutex                gVisitsDiskMutex;
+        std::optional<TVisitsMap> gVisitsCache;
+
+        std::filesystem::path     visitsFile() {
             return configHome() / "loaf" / "visits.json";
         }
 
         std::optional<std::string> readFileText(const std::filesystem::path& path) {
-            std::ifstream in(path, std::ios::binary);
+            std::ifstream in(path, std::ios::binary | std::ios::ate);
             if (!in)
                 return std::nullopt;
-            std::ostringstream ss;
-            ss << in.rdbuf();
-            return ss.str();
+            const auto sz = in.tellg();
+            if (sz < 0)
+                return std::nullopt;
+            std::string out(static_cast<std::size_t>(sz), '\0');
+            in.seekg(0, std::ios::beg);
+            if (!out.empty() && !in.read(out.data(), static_cast<std::streamsize>(out.size())))
+                return std::nullopt;
+            return out;
         }
 
-        std::map<std::string, std::uint32_t> loadVisitsUnlocked() {
-            std::map<std::string, std::uint32_t> map;
+        TVisitsMap loadVisitsUnlocked() {
+            TVisitsMap map;
             if (const auto content = readFileText(visitsFile()); content.has_value()) {
-                const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromStdString(*content));
+                const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromRawData(content->data(), static_cast<qsizetype>(content->size())));
                 if (doc.isObject()) {
                     const QJsonObject obj = doc.object();
                     for (auto it = obj.constBegin(); it != obj.constEnd(); ++it) {
@@ -57,16 +65,19 @@ namespace loaf {
         if (path == home || path == "/" || !path.starts_with('/'))
             return;
 
-        std::scoped_lock                     diskLock(gVisitsDiskMutex);
-        std::map<std::string, std::uint32_t> snapshot;
+        std::scoped_lock diskLock(gVisitsDiskMutex);
+        TVisitsMap       snapshot;
         {
             std::scoped_lock lock(gVisitsMutex);
             if (!gVisitsCache.has_value())
                 gVisitsCache = loadVisitsUnlocked();
-            (*gVisitsCache)[std::string(path)] += 1;
+            if (const auto it = gVisitsCache->find(path); it != gVisitsCache->end())
+                it->second += 1;
+            else
+                gVisitsCache->emplace(std::string(path), 1U);
             if (gVisitsCache->size() > 200) {
                 std::vector<std::pair<std::string, std::uint32_t>> entries(gVisitsCache->begin(), gVisitsCache->end());
-                std::ranges::sort(entries, [](const auto& a, const auto& b) { return a.second > b.second; });
+                std::ranges::nth_element(entries, entries.begin() + 150, [](const auto& a, const auto& b) { return a.second > b.second; });
                 entries.resize(150);
                 gVisitsCache->clear();
                 for (auto& [k, c] : entries)

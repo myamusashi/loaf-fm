@@ -4,15 +4,13 @@
 #include "../core/util.hpp"
 #include "file_filter.hpp"
 
-#include "qstring.h"
-
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <chrono>
 #include <deque>
 #include <fstream>
-#include <set>
-#include <sstream>
+#include <string_view>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
 #include <unordered_set>
@@ -25,37 +23,56 @@ namespace loaf {
             ".git", "node_modules", "target", ".cache", ".direnv", "__pycache__", ".npm", ".cargo", ".rustup",
         };
 
+        struct SDevInoHash {
+            std::size_t operator()(const std::pair<dev_t, ino_t>& p) const noexcept {
+                const std::size_t h1 = std::hash<dev_t>{}(p.first);
+                const std::size_t h2 = std::hash<ino_t>{}(p.second);
+                return h1 ^ (h2 + 0x9e3779b97f4a7c15ULL + (h1 << 6U) + (h1 >> 2U));
+            }
+        };
+
+        std::string_view nextToken(std::string_view& sv) noexcept {
+            while (!sv.empty() && sv.front() == ' ')
+                sv.remove_prefix(1);
+            const std::size_t sp  = sv.find(' ');
+            const auto        tok = (sp == std::string_view::npos) ? sv : sv.substr(0, sp);
+            sv                    = (sp == std::string_view::npos) ? std::string_view{} : sv.substr(sp + 1);
+            return tok;
+        }
+
         std::unordered_set<dev_t> excludedDevices() {
             std::unordered_set<dev_t> out;
             std::ifstream             in("/proc/self/mountinfo");
             std::string               line;
             while (std::getline(in, line)) {
-                const std::size_t sep = line.find(" - ");
-                if (sep == std::string::npos)
+                const std::string_view lv(line);
+                const std::size_t      sep = lv.find(" - ");
+                if (sep == std::string_view::npos)
                     continue;
-                std::istringstream pre(line.substr(0, sep));
-                std::string        mountId;
-                std::string        parentId;
-                std::string        majorMinor;
-                if (!(pre >> mountId >> parentId >> majorMinor))
+                std::string_view pre = lv.substr(0, sep);
+                if (nextToken(pre).empty() || nextToken(pre).empty())
                     continue;
-                const std::size_t colon = majorMinor.find(':');
-                if (colon == std::string::npos)
+                const std::string_view majorMinor = nextToken(pre);
+                const std::size_t      colon      = majorMinor.find(':');
+                if (colon == std::string_view::npos)
                     continue;
-                std::istringstream post(line.substr(sep + 3));
-                std::string        fs;
-                if (!(post >> fs))
+
+                std::string_view       post = lv.substr(sep + 3);
+                const std::string_view fs   = nextToken(post);
+                if (fs.empty())
                     continue;
 
                 const bool isRemote  = isRemoteFilesystem(fs);
                 const bool isVirtual = isVirtualFilesystem(fs) && fs != "tmpfs";
                 if (!isRemote && !isVirtual)
                     continue;
-                try {
-                    const unsigned int maj = static_cast<unsigned int>(std::stoul(majorMinor.substr(0, colon)));
-                    const unsigned int min = static_cast<unsigned int>(std::stoul(majorMinor.substr(colon + 1)));
+
+                unsigned int maj = 0;
+                unsigned int min = 0;
+                const auto   r1  = std::from_chars(majorMinor.data(), majorMinor.data() + colon, maj);
+                const auto   r2  = std::from_chars(majorMinor.data() + colon + 1, majorMinor.data() + majorMinor.size(), min);
+                if (r1.ec == std::errc{} && r2.ec == std::errc{})
                     out.insert(makedev(maj, min));
-                } catch (...) {}
             }
             return out;
         }
@@ -71,7 +88,7 @@ namespace loaf {
             const std::size_t got = static_cast<std::size_t>(in.gcount());
             buf.resize(got);
             const std::size_t checkLen = std::min<std::size_t>(got, 8192);
-            if (buf.substr(0, checkLen).find('\0') != std::string::npos)
+            if (std::string_view(buf).substr(0, checkLen).find('\0') != std::string_view::npos)
                 return false;
             const std::string low = CFileFilter::lowerFilter(buf);
             return low.find(needleLower) != std::string::npos;
@@ -90,10 +107,10 @@ namespace loaf {
         auto                                                      lastEmit = std::chrono::steady_clock::now();
         std::deque<std::pair<std::filesystem::path, std::size_t>> queue;
         queue.emplace_back(query.root, 0);
-        std::set<std::pair<dev_t, ino_t>>     visitedDirs;
-        const std::unordered_set<std::string> emptyHidden;
+        std::unordered_set<std::pair<dev_t, ino_t>, SDevInoHash> visitedDirs;
+        const std::unordered_set<std::string>                    emptyHidden;
 
-        std::size_t                           visitedSinceYield = 0;
+        std::size_t                                              visitedSinceYield = 0;
         while (!queue.empty()) {
             if (cancelled() || workerStopRequested() || total >= query.maxResults)
                 break;
@@ -104,6 +121,7 @@ namespace loaf {
             auto            it = std::filesystem::directory_iterator(dir, ec);
             if (ec)
                 continue;
+            const std::string dirStr = dir.string();
             while (!ec && it != std::filesystem::directory_iterator{}) {
                 if (total >= query.maxResults || cancelled() || workerStopRequested())
                     break;
@@ -132,17 +150,19 @@ namespace loaf {
                     !nameHit && query.contents && S_ISREG(lmeta.st_mode) && lmeta.st_size >= 0 && fileContains(entryPath, needle, static_cast<std::uint64_t>(lmeta.st_size));
                 if (nameHit || contentHit) {
                     if (auto item = CDirectoryScanner::entryFor(entryPath, name, emptyHidden); item.has_value()) {
-                        item->detail = dir.string();
+                        item->detail = dirStr;
                         batch.push_back(std::move(*item));
                         ++total;
                     }
                 }
 
-                const auto now = std::chrono::steady_clock::now();
-                if (!batch.empty() && (now - lastEmit) >= std::chrono::milliseconds(150)) {
-                    onBatch(std::move(batch));
-                    batch.clear();
-                    lastEmit = now;
+                if (!batch.empty()) {
+                    const auto now = std::chrono::steady_clock::now();
+                    if ((now - lastEmit) >= std::chrono::milliseconds(150)) {
+                        onBatch(std::move(batch));
+                        batch.clear();
+                        lastEmit = now;
+                    }
                 }
             }
         }
