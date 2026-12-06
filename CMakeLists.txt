@@ -204,6 +204,8 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/core/share_controller.cpp
     cpp/src/core/drive_controller.hpp
     cpp/src/core/drive_controller.cpp
+    cpp/src/core/appearance_controller.hpp
+    cpp/src/core/appearance_controller.cpp
     cpp/src/core/loaf_core.hpp
     cpp/src/core/loaf_core.cpp
     cpp/src/fs/file_entry.hpp

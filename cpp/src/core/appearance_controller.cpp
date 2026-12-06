@@ -1,0 +1,228 @@
+#include "appearance_controller.hpp"
+
+#include "../desktop/custom_icon_store.hpp"
+#include "../desktop/icon_resolver.hpp"
+#include "../desktop/native_bridge.hpp"
+#include "../desktop/theme_engine.hpp"
+#include "../fs/folder_watcher.hpp"
+#include "admin_snapshot.hpp"
+#include "settings_store.hpp"
+#include "startup.hpp"
+#include "util.hpp"
+
+#include "qdbusconnection.h"
+#include "qfile.h"
+#include "qjsonarray.h"
+#include "qjsondocument.h"
+#include "qjsonobject.h"
+
+#include <cstdint>
+#include <fstream>
+#include <optional>
+#include <sstream>
+#include <string_view>
+#include <system_error>
+#include <thread>
+
+namespace loaf {
+    namespace {
+
+        bool detectLowEndHardware() {
+            const unsigned int cores = std::thread::hardware_concurrency();
+            if (cores > 0 && cores <= 2)
+                return true;
+            std::ifstream in("/proc/meminfo");
+            std::string   line;
+            while (std::getline(in, line)) {
+                if (line.starts_with("MemTotal:")) {
+                    std::istringstream ls(line.substr(9));
+                    std::uint64_t      kb = 0;
+                    if (ls >> kb && kb > 0 && kb < 4ULL * 1024ULL * 1024ULL)
+                        return true;
+                    break;
+                }
+            }
+            return false;
+        }
+
+    } // namespace
+
+    CAppearanceController::CAppearanceController(QObject* parent) :
+        QObject(parent), mColorsDirWatcher(new CFolderWatcher(this)), mColorsTargetWatcher(new CFolderWatcher(this)), mIsDark(false),
+        mWallpaperColorsJson(QString::fromStdString(CThemeEngine::readWallpaperColors())), mHostname(QString::fromStdString(CThemeEngine::readSystemHostname())),
+        mDeviceType(QString::fromStdString(CThemeEngine::detectDeviceType())),
+        mPcName(QString::fromStdString(CSettingsStore::get("pcName").value_or(CSettingsStore::getOr("pcCustomName", "")))), mIconTheme(QStringLiteral("hicolor")),
+        mLowEndHardware(detectLowEndHardware()), mDispatcher(this) {
+        QDBusConnection bus = QDBusConnection::sessionBus();
+        if (bus.isConnected()) {
+            bus.connect(QStringLiteral("org.freedesktop.portal.Desktop"), QStringLiteral("/org/freedesktop/portal/desktop"), QStringLiteral("org.freedesktop.portal.Settings"),
+                        QStringLiteral("SettingChanged"), this, SLOT(onPortalSettingChanged(QString, QString, QDBusVariant)));
+        }
+
+        connect(mColorsDirWatcher, &CFolderWatcher::directoryChanged, this, &CAppearanceController::reloadWallpaperColors);
+        connect(mColorsTargetWatcher, &CFolderWatcher::directoryChanged, this, &CAppearanceController::reloadWallpaperColors);
+        syncColorsWatchers();
+
+        // Defer subprocess/PATH startup probes off the GUI thread.
+        const auto token = mDispatcher.token();
+        runInteractive([this, token]() {
+            const bool    dark      = CThemeEngine::detectSystemDarkMode();
+            const QString iconTheme = QString::fromStdString(CIconResolver::systemTheme());
+            CGuiDispatcher::post(token, [this, dark, iconTheme]() {
+                if (mIsDark != dark) {
+                    mIsDark = dark;
+                    emit isDarkChanged();
+                }
+                if (mIconTheme != iconTheme) {
+                    mIconTheme = iconTheme;
+                    emit iconThemeChanged();
+                }
+            });
+        });
+    }
+
+    CAppearanceController::~CAppearanceController() {
+        mDispatcher.invalidate();
+    }
+
+    void CAppearanceController::reloadWallpaperColors() {
+        syncColorsWatchers();
+        const QString next = QString::fromStdString(CThemeEngine::readWallpaperColors());
+        if (next != mWallpaperColorsJson) {
+            mWallpaperColorsJson = next;
+            emit wallpaperColorsJsonChanged();
+        }
+    }
+
+    void CAppearanceController::syncColorsWatchers() {
+        const auto      colorsPath = CThemeEngine::colorsFilePath();
+        const auto      colorsDir  = colorsPath.parent_path();
+        const auto      colorsFile = colorsPath.filename().string();
+        std::error_code ec;
+        std::filesystem::create_directories(colorsDir, ec);
+        if (!ec && std::filesystem::is_directory(colorsDir, ec)) {
+            if (colorsDir != mWatchedColorsDir || colorsFile != mWatchedColorsFile) {
+                mWatchedColorsDir  = colorsDir;
+                mWatchedColorsFile = colorsFile;
+                mColorsDirWatcher->watch(colorsDir, colorsFile);
+            }
+        }
+
+        std::filesystem::path targetDir;
+        std::string           targetFile;
+        if (std::filesystem::exists(colorsPath, ec) && !ec) {
+            const auto resolved = std::filesystem::canonical(colorsPath, ec);
+            if (!ec && resolved.parent_path() != colorsDir) {
+                targetDir  = resolved.parent_path();
+                targetFile = resolved.filename().string();
+            }
+        }
+        if (targetDir != mWatchedColorsTargetDir || targetFile != mWatchedColorsTargetFile) {
+            mWatchedColorsTargetDir  = targetDir;
+            mWatchedColorsTargetFile = targetFile;
+            if (targetDir.empty())
+                mColorsTargetWatcher->unwatch();
+            else
+                mColorsTargetWatcher->watch(targetDir, targetFile);
+        }
+    }
+
+    QString CAppearanceController::wallpaperPaletteSourcesJson() const {
+        return QString::fromStdString(CThemeEngine::wallpaperColorSourcesJson());
+    }
+
+    QString CAppearanceController::effectiveLanguage() const {
+        const auto envLang = envLanguage();
+        const auto stored  = CSettingsStore::get("language");
+        return QString::fromStdString(
+            resolveLanguage(envLang ? std::optional<std::string_view>(*envLang) : std::nullopt, stored ? std::optional<std::string_view>(*stored) : std::nullopt));
+    }
+
+    void CAppearanceController::setLanguage(const QString& lang) {
+        CSettingsStore::set("language", lang.toStdString());
+        CNativeBridge::setApplicationLanguage(lang);
+    }
+
+    QString CAppearanceController::availableLanguages() const {
+        QFile f(QStringLiteral(":/loaf/settings/languages.json"));
+        if (!f.open(QIODevice::ReadOnly))
+            return QStringLiteral("[]");
+        return QString::fromUtf8(f.readAll());
+    }
+
+    bool CAppearanceController::languageOverriddenByEnv() const {
+        return envLanguage().has_value();
+    }
+
+    QString CAppearanceController::importedAdminFontFamily() const {
+        if (const auto& snap = CAdminSnapshot::imported(); snap.has_value() && snap->fontFamily.has_value())
+            return QString::fromStdString(*snap->fontFamily);
+        return {};
+    }
+
+    double CAppearanceController::importedAdminFontFactor() const {
+        if (const auto& snap = CAdminSnapshot::imported(); snap.has_value() && snap->fontFactor.has_value())
+            return *snap->fontFactor;
+        return 0.0;
+    }
+
+    void CAppearanceController::setPcCustomName(const QString& name) {
+        const QString trimmed = name.trimmed();
+        CSettingsStore::set("pcName", trimmed.toStdString());
+        if (mPcName != trimmed) {
+            mPcName = trimmed;
+            emit pcNameChanged();
+        }
+    }
+
+    QString CAppearanceController::resolveIcon(const QString& source, const QString& name) const {
+        const std::string themeName = source == QLatin1StringView("system") ? mIconTheme.toStdString() : source.toStdString();
+        return QString::fromStdString(CIconResolver::resolve(themeName, name.toStdString(), 32));
+    }
+
+    QString CAppearanceController::iconThemesJson() const {
+        QJsonArray arr;
+        for (const auto& [id, label] : CIconResolver::installedThemes()) {
+            QJsonObject o;
+            o.insert(QStringLiteral("id"), QString::fromStdString(id));
+            o.insert(QStringLiteral("name"), QString::fromStdString(label));
+            arr.append(o);
+        }
+        return QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact));
+    }
+
+    QString CAppearanceController::themeIconNamesJson(const QString& theme) const {
+        const std::string t = theme == QLatin1StringView("system") ? mIconTheme.toStdString() : theme.toStdString();
+        QJsonArray        arr;
+        for (const auto& name : CIconResolver::themeIconNames(t))
+            arr.append(QString::fromStdString(name));
+        return QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact));
+    }
+
+    QString CAppearanceController::setCustomIconSpec(const QString& path, const QString& specJson) {
+        const auto res = CCustomIconStore::setSpec(path.toStdString(), specJson.toStdString());
+        return res.has_value() ? QString{} : res.error().toQString();
+    }
+
+    void CAppearanceController::clearCustomIcon(const QString& path) {
+        CCustomIconStore::clear(path.toStdString());
+    }
+
+    void CAppearanceController::onPortalSettingChanged(const QString& ns, const QString& key, const QDBusVariant& value) {
+        if (ns != QLatin1StringView("org.freedesktop.appearance") || key != QLatin1StringView("color-scheme"))
+            return;
+        QVariant inner = value.variant();
+        if (inner.canConvert<QDBusVariant>())
+            inner = inner.value<QDBusVariant>().variant();
+        bool       ok   = false;
+        const uint code = inner.toUInt(&ok);
+        if (!ok || (code != 1U && code != 2U))
+            return;
+        const bool nextDark = (code == 1U);
+        if (nextDark != mIsDark) {
+            mIsDark = nextDark;
+            emit isDarkChanged();
+        }
+    }
+
+} // namespace loaf

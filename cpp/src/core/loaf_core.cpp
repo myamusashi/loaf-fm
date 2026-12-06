@@ -11,38 +11,32 @@
 #include "../desktop/native_bridge.hpp"
 #include "../desktop/quick_look_provider.hpp"
 #include "../desktop/terminal_resolver.hpp"
-#include "../desktop/theme_engine.hpp"
 #include "../desktop/thumbnail_provider.hpp"
 #include "../desktop/xdg_collections_store.hpp"
 #include "../desktop/xdg_user_dirs.hpp"
 #include "../fs/archive_service.hpp"
 #include "../fs/file_operation_runner.hpp"
-#include "../fs/folder_watcher.hpp"
 #include "../fs/size_totals.hpp"
 #include "../fs/trash_service.hpp"
 #include "../network/mtp_service.hpp"
 #include "../network/smb_discovery.hpp"
 #include "admin_snapshot.hpp"
+#include "appearance_controller.hpp"
 #include "core_helpers.hpp"
 #include "drive_controller.hpp"
 #include "message.hpp"
 #include "operation_tracker.hpp"
 #include "settings_store.hpp"
 #include "share_controller.hpp"
-#include "startup.hpp"
 #include "util.hpp"
 #include "visit_tracker.hpp"
 
 #include "qcoreapplication.h"
-#include "qdbusconnection.h"
 #include "qdesktopservices.h"
-#include "qfile.h"
 #include "qjsonarray.h"
 #include "qjsondocument.h"
 #include "qjsonobject.h"
-#include "qmetaobject.h"
 #include "qmimedatabase.h"
-#include "qpointer.h"
 #include "qprocess.h"
 #include "qstandardpaths.h"
 #include "qurl.h"
@@ -53,35 +47,14 @@
 #include <cstring>
 #include <fcntl.h>
 #include <filesystem>
-#include <fstream>
 #include <set>
-#include <sstream>
 #include <sys/stat.h>
 #include <system_error>
-#include <thread>
 #include <unistd.h>
 
 namespace loaf {
 
     namespace {
-
-        bool detectLowEndHardware() {
-            const unsigned int cores = std::thread::hardware_concurrency();
-            if (cores > 0 && cores <= 2)
-                return true;
-            std::ifstream in("/proc/meminfo");
-            std::string   line;
-            while (std::getline(in, line)) {
-                if (line.starts_with("MemTotal:")) {
-                    std::istringstream ls(line.substr(9));
-                    std::uint64_t      kb = 0;
-                    if (ls >> kb && kb > 0 && kb < 4ULL * 1024ULL * 1024ULL)
-                        return true;
-                    break;
-                }
-            }
-            return false;
-        }
 
         QJsonObject appToJson(const SDesktopApp& app, std::string_view iconTheme) {
             QJsonObject o;
@@ -139,11 +112,8 @@ namespace loaf {
     } // namespace
 
     CLoafCore::CLoafCore(QObject* parent) :
-        QObject(parent), mOperationTracker(new COperationTracker(this)), mShareController(new CShareController(this)), mDriveController(new CDriveController(this)), mIsDark(false),
-        mWallpaperColorsJson(QString::fromStdString(CThemeEngine::readWallpaperColors())), mHostname(QString::fromStdString(CThemeEngine::readSystemHostname())),
-        mDeviceType(QString::fromStdString(CThemeEngine::detectDeviceType())),
-        mPcName(QString::fromStdString(CSettingsStore::get("pcName").value_or(CSettingsStore::getOr("pcCustomName", "")))), mIconTheme(QStringLiteral("hicolor")),
-        mLowEndHardware(detectLowEndHardware()), mDispatcher(this) {
+        QObject(parent), mOperationTracker(new COperationTracker(this)), mShareController(new CShareController(this)), mDriveController(new CDriveController(this)),
+        mAppearance(new CAppearanceController(this)), mDispatcher(this) {
         connect(mOperationTracker, &COperationTracker::operationsJsonChanged, this, &CLoafCore::operations_jsonChanged);
         connect(mOperationTracker, &COperationTracker::busyChanged, this, &CLoafCore::busyChanged);
         connect(mShareController, &CShareController::cloudflaredReadyChanged, this, &CLoafCore::cloudflared_readyChanged);
@@ -154,45 +124,51 @@ namespace loaf {
         connect(mDriveController, &CDriveController::notify, this, &CLoafCore::notify);
         connect(mDriveController, &CDriveController::operationFinished, this, &CLoafCore::operation_finished);
         connect(mDriveController, &CDriveController::passwordRequired, this, &CLoafCore::password_required);
-
-        QDBusConnection bus = QDBusConnection::sessionBus();
-        if (bus.isConnected()) {
-            bus.connect(QStringLiteral("org.freedesktop.portal.Desktop"), QStringLiteral("/org/freedesktop/portal/desktop"), QStringLiteral("org.freedesktop.portal.Settings"),
-                        QStringLiteral("SettingChanged"), this, SLOT(onPortalSettingChanged(QString, QString, QDBusVariant)));
-        }
-
-        mColorsDirWatcher    = new CFolderWatcher(this);
-        mColorsTargetWatcher = new CFolderWatcher(this);
-        connect(mColorsDirWatcher, &CFolderWatcher::directoryChanged, this, &CLoafCore::reloadWallpaperColors);
-        connect(mColorsTargetWatcher, &CFolderWatcher::directoryChanged, this, &CLoafCore::reloadWallpaperColors);
-        syncColorsWatchers();
+        connect(mAppearance, &CAppearanceController::isDarkChanged, this, &CLoafCore::is_darkChanged);
+        connect(mAppearance, &CAppearanceController::wallpaperColorsJsonChanged, this, &CLoafCore::wallpaper_colors_jsonChanged);
+        connect(mAppearance, &CAppearanceController::iconThemeChanged, this, &CLoafCore::icon_themeChanged);
+        connect(mAppearance, &CAppearanceController::pcNameChanged, this, [this]() {
+            emit pc_nameChanged();
+            load_places();
+        });
 
         loadNetworkProfiles();
         load_places();
         refresh_frequent_dirs();
         refreshTrashEmpty();
-
-        // Defer subprocess/PATH startup probes off the GUI thread.
-        const auto token = mDispatcher.token();
-        runInteractive([this, token]() {
-            const bool    dark      = CThemeEngine::detectSystemDarkMode();
-            const QString iconTheme = QString::fromStdString(CIconResolver::systemTheme());
-            CGuiDispatcher::post(token, [this, dark, iconTheme]() {
-                if (mIsDark != dark) {
-                    mIsDark = dark;
-                    emit is_darkChanged();
-                }
-                if (mIconTheme != iconTheme) {
-                    mIconTheme = iconTheme;
-                    emit icon_themeChanged();
-                }
-            });
-        });
     }
 
     CLoafCore::~CLoafCore() {
         mDispatcher.invalidate();
         mOperationTracker->cancelAll();
+    }
+
+    bool CLoafCore::isDark() const {
+        return mAppearance->isDark();
+    }
+
+    QString CLoafCore::wallpaperColorsJson() const {
+        return mAppearance->wallpaperColorsJson();
+    }
+
+    QString CLoafCore::hostname() const {
+        return mAppearance->hostname();
+    }
+
+    QString CLoafCore::deviceType() const {
+        return mAppearance->deviceType();
+    }
+
+    QString CLoafCore::pcName() const {
+        return mAppearance->pcName();
+    }
+
+    QString CLoafCore::iconTheme() const {
+        return mAppearance->iconTheme();
+    }
+
+    bool CLoafCore::lowEndHardware() const {
+        return mAppearance->lowEndHardware();
     }
 
     QString CLoafCore::drivesJson() const {
@@ -233,127 +209,59 @@ namespace loaf {
     }
 
     void CLoafCore::reloadWallpaperColors() {
-        syncColorsWatchers();
-        const QString next = QString::fromStdString(CThemeEngine::readWallpaperColors());
-        if (next != mWallpaperColorsJson) {
-            mWallpaperColorsJson = next;
-            emit wallpaper_colors_jsonChanged();
-        }
-    }
-
-    void CLoafCore::syncColorsWatchers() {
-        const auto      colorsPath = CThemeEngine::colorsFilePath();
-        const auto      colorsDir  = colorsPath.parent_path();
-        const auto      colorsFile = colorsPath.filename().string();
-        std::error_code ec;
-        std::filesystem::create_directories(colorsDir, ec);
-        if (!ec && std::filesystem::is_directory(colorsDir, ec)) {
-            if (colorsDir != mWatchedColorsDir || colorsFile != mWatchedColorsFile) {
-                mWatchedColorsDir  = colorsDir;
-                mWatchedColorsFile = colorsFile;
-                mColorsDirWatcher->watch(colorsDir, colorsFile);
-            }
-        }
-
-        std::filesystem::path targetDir;
-        std::string           targetFile;
-        if (std::filesystem::exists(colorsPath, ec) && !ec) {
-            const auto resolved = std::filesystem::canonical(colorsPath, ec);
-            if (!ec && resolved.parent_path() != colorsDir) {
-                targetDir  = resolved.parent_path();
-                targetFile = resolved.filename().string();
-            }
-        }
-        if (targetDir != mWatchedColorsTargetDir || targetFile != mWatchedColorsTargetFile) {
-            mWatchedColorsTargetDir  = targetDir;
-            mWatchedColorsTargetFile = targetFile;
-            if (targetDir.empty())
-                mColorsTargetWatcher->unwatch();
-            else
-                mColorsTargetWatcher->watch(targetDir, targetFile);
-        }
+        mAppearance->reloadWallpaperColors();
     }
 
     QString CLoafCore::wallpaperPaletteSourcesJson() const {
-        return QString::fromStdString(CThemeEngine::wallpaperColorSourcesJson());
+        return mAppearance->wallpaperPaletteSourcesJson();
     }
 
     QString CLoafCore::effective_language() const {
-        const auto envLang = envLanguage();
-        const auto stored  = CSettingsStore::get("language");
-        return QString::fromStdString(
-            resolveLanguage(envLang ? std::optional<std::string_view>(*envLang) : std::nullopt, stored ? std::optional<std::string_view>(*stored) : std::nullopt));
+        return mAppearance->effectiveLanguage();
     }
 
     void CLoafCore::set_language(const QString& lang) {
-        CSettingsStore::set("language", lang.toStdString());
-        CNativeBridge::setApplicationLanguage(lang);
+        mAppearance->setLanguage(lang);
     }
 
     QString CLoafCore::available_languages() const {
-        QFile f(QStringLiteral(":/loaf/settings/languages.json"));
-        if (!f.open(QIODevice::ReadOnly))
-            return QStringLiteral("[]");
-        return QString::fromUtf8(f.readAll());
+        return mAppearance->availableLanguages();
     }
 
     bool CLoafCore::language_overridden_by_env() const {
-        return envLanguage().has_value();
+        return mAppearance->languageOverriddenByEnv();
     }
 
     QString CLoafCore::imported_admin_font_family() const {
-        if (const auto& snap = CAdminSnapshot::imported(); snap.has_value() && snap->fontFamily.has_value())
-            return QString::fromStdString(*snap->fontFamily);
-        return {};
+        return mAppearance->importedAdminFontFamily();
     }
 
     double CLoafCore::imported_admin_font_factor() const {
-        if (const auto& snap = CAdminSnapshot::imported(); snap.has_value() && snap->fontFactor.has_value())
-            return *snap->fontFactor;
-        return 0.0;
+        return mAppearance->importedAdminFontFactor();
     }
 
     void CLoafCore::set_pc_custom_name(const QString& name) {
-        const QString trimmed = name.trimmed();
-        CSettingsStore::set("pcName", trimmed.toStdString());
-        if (mPcName != trimmed) {
-            mPcName = trimmed;
-            emit pc_nameChanged();
-            load_places();
-        }
+        mAppearance->setPcCustomName(name);
     }
 
     QString CLoafCore::resolve_icon(const QString& source, const QString& name) const {
-        const std::string themeName = source == QLatin1StringView("system") ? mIconTheme.toStdString() : source.toStdString();
-        return QString::fromStdString(CIconResolver::resolve(themeName, name.toStdString(), 32));
+        return mAppearance->resolveIcon(source, name);
     }
 
     QString CLoafCore::icon_themes_json() const {
-        QJsonArray arr;
-        for (const auto& [id, label] : CIconResolver::installedThemes()) {
-            QJsonObject o;
-            o.insert(QStringLiteral("id"), QString::fromStdString(id));
-            o.insert(QStringLiteral("name"), QString::fromStdString(label));
-            arr.append(o);
-        }
-        return QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact));
+        return mAppearance->iconThemesJson();
     }
 
     QString CLoafCore::theme_icon_names_json(const QString& theme) const {
-        const std::string t = theme == QLatin1StringView("system") ? mIconTheme.toStdString() : theme.toStdString();
-        QJsonArray        arr;
-        for (const auto& name : CIconResolver::themeIconNames(t))
-            arr.append(QString::fromStdString(name));
-        return QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact));
+        return mAppearance->themeIconNamesJson(theme);
     }
 
     QString CLoafCore::set_custom_icon_spec(const QString& path, const QString& specJson) {
-        const auto res = CCustomIconStore::setSpec(path.toStdString(), specJson.toStdString());
-        return res.has_value() ? QString{} : res.error().toQString();
+        return mAppearance->setCustomIconSpec(path, specJson);
     }
 
     void CLoafCore::clear_custom_icon(const QString& path) {
-        CCustomIconStore::clear(path.toStdString());
+        mAppearance->clearCustomIcon(path);
     }
 
     namespace {
@@ -499,9 +407,9 @@ namespace loaf {
 
     void CLoafCore::load_places() {
         const auto    hiddenIds  = loadHiddenPlacesSet();
-        const QString pcName     = mPcName;
-        const QString hostname   = mHostname;
-        const QString deviceType = mDeviceType;
+        const QString pcName     = mAppearance->pcName();
+        const QString hostname   = mAppearance->hostname();
+        const QString deviceType = mAppearance->deviceType();
         const auto    profiles   = mNetworkProfiles;
         const auto    token      = mDispatcher.token();
 
@@ -556,7 +464,7 @@ namespace loaf {
 
     QString CLoafCore::all_places_json() const {
         const auto hiddenIds = loadHiddenPlacesSet();
-        auto       items     = buildStandardAndBookmarkPlaces(mPcName, mHostname, mDeviceType, hiddenIds, true);
+        auto       items     = buildStandardAndBookmarkPlaces(mAppearance->pcName(), mAppearance->hostname(), mAppearance->deviceType(), hiddenIds, true);
         QJsonArray arr;
         for (const auto& o : items)
             arr.append(o);
@@ -594,7 +502,7 @@ namespace loaf {
 
     void CLoafCore::move_place(const QString& id, int targetIdx) {
         const auto               hiddenIds = loadHiddenPlacesSet();
-        auto                     items     = buildStandardAndBookmarkPlaces(mPcName, mHostname, mDeviceType, hiddenIds, true);
+        auto                     items     = buildStandardAndBookmarkPlaces(mAppearance->pcName(), mAppearance->hostname(), mAppearance->deviceType(), hiddenIds, true);
         std::vector<std::string> ids;
         ids.reserve(items.size());
         for (const auto& o : items)
@@ -1282,7 +1190,7 @@ namespace loaf {
 
     QString CLoafCore::open_with_apps(const QString& path) const {
         const std::string mime  = QMimeDatabase().mimeTypeForFile(path).name().toStdString();
-        const std::string theme = mIconTheme.toStdString();
+        const std::string theme = mAppearance->iconTheme().toStdString();
         QJsonArray        arr;
         for (const auto& app : CDesktopAppRegistry::appsForMime(mime))
             arr.append(appToJson(app, theme));
@@ -1291,7 +1199,7 @@ namespace loaf {
 
     QString CLoafCore::open_with_data(const QString& path) const {
         const std::string mime  = QMimeDatabase().mimeTypeForFile(path).name().toStdString();
-        const std::string theme = mIconTheme.toStdString();
+        const std::string theme = mAppearance->iconTheme().toStdString();
         QJsonArray        rec;
         for (const auto& app : CDesktopAppRegistry::appsForMime(mime))
             rec.append(appToJson(app, theme));
@@ -1305,7 +1213,7 @@ namespace loaf {
     }
 
     QString CLoafCore::all_open_with_apps() const {
-        const std::string theme = mIconTheme.toStdString();
+        const std::string theme = mAppearance->iconTheme().toStdString();
         QJsonArray        arr;
         for (const auto& app : CDesktopAppRegistry::allApps()) {
             if (!app.noDisplay)
@@ -1315,7 +1223,7 @@ namespace loaf {
     }
 
     QString CLoafCore::apps_for_mime(const QString& mime) const {
-        const std::string theme = mIconTheme.toStdString();
+        const std::string theme = mAppearance->iconTheme().toStdString();
         QJsonArray        arr;
         for (const auto& app : CDesktopAppRegistry::appsForMime(mime.toStdString()))
             arr.append(appToJson(app, theme));
@@ -1435,7 +1343,7 @@ namespace loaf {
     }
 
     QString CLoafCore::available_terminal_options_json() const {
-        return QString::fromStdString(CTerminalResolver::availableTerminalOptionsJson(mIconTheme.toStdString()));
+        return QString::fromStdString(CTerminalResolver::availableTerminalOptionsJson(mAppearance->iconTheme().toStdString()));
     }
 
     void CLoafCore::open_new_window(const QString& path) {
@@ -1452,7 +1360,8 @@ namespace loaf {
             emit notify(QStringLiteral("error"), QStringLiteral("pkexec is not installed"));
             return;
         }
-        const auto        snapRes  = CAdminSnapshot::build(mWallpaperColorsJson.isEmpty() ? std::nullopt : std::optional<std::string>(mWallpaperColorsJson.toStdString()), mIsDark,
+        const QString     colors   = mAppearance->wallpaperColorsJson();
+        const auto        snapRes  = CAdminSnapshot::build(colors.isEmpty() ? std::nullopt : std::optional<std::string>(colors.toStdString()), mAppearance->isDark(),
                                                    fontFamily.isEmpty() ? std::nullopt : std::optional<std::string>(fontFamily.toStdString()),
                                                    fontFactor > 0.0 ? std::optional<double>(fontFactor) : std::nullopt,
                                                    mPlacesJson.isEmpty() ? std::nullopt : std::optional<std::string>(mPlacesJson.toStdString()));
@@ -1711,23 +1620,6 @@ namespace loaf {
 
     void CLoafCore::install_cloudflared() {
         mShareController->installCloudflared();
-    }
-
-    void CLoafCore::onPortalSettingChanged(const QString& ns, const QString& key, const QDBusVariant& value) {
-        if (ns != QLatin1StringView("org.freedesktop.appearance") || key != QLatin1StringView("color-scheme"))
-            return;
-        QVariant inner = value.variant();
-        if (inner.canConvert<QDBusVariant>())
-            inner = inner.value<QDBusVariant>().variant();
-        bool       ok   = false;
-        const uint code = inner.toUInt(&ok);
-        if (!ok || (code != 1U && code != 2U))
-            return;
-        const bool nextDark = (code == 1U);
-        if (nextDark != mIsDark) {
-            mIsDark = nextDark;
-            emit is_darkChanged();
-        }
     }
 
     void CLoafCore::refreshTrashEmpty() {

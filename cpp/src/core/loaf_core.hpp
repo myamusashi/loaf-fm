@@ -4,7 +4,6 @@
 #include "gui_dispatcher.hpp"
 #include "undo_stack.hpp"
 
-#include "qdbusextratypes.h"
 #include "qobject.h"
 #include "qqmlintegration.h"
 #include "qstring.h"
@@ -16,8 +15,8 @@
 
 namespace loaf {
 
+    class CAppearanceController;
     class CDriveController;
-    class CFolderWatcher;
     class COperationTracker;
     class CShareController;
 
@@ -56,24 +55,12 @@ namespace loaf {
         [[nodiscard]] QString version() const;
         [[nodiscard]] QString channel() const;
         [[nodiscard]] QString buildCommit() const;
-        [[nodiscard]] bool    isDark() const {
-            return mIsDark;
-        }
-        [[nodiscard]] QString wallpaperColorsJson() const {
-            return mWallpaperColorsJson;
-        }
-        [[nodiscard]] QString hostname() const {
-            return mHostname;
-        }
-        [[nodiscard]] QString deviceType() const {
-            return mDeviceType;
-        }
-        [[nodiscard]] QString pcName() const {
-            return mPcName;
-        }
-        [[nodiscard]] QString iconTheme() const {
-            return mIconTheme;
-        }
+        [[nodiscard]] bool    isDark() const;
+        [[nodiscard]] QString wallpaperColorsJson() const;
+        [[nodiscard]] QString hostname() const;
+        [[nodiscard]] QString deviceType() const;
+        [[nodiscard]] QString pcName() const;
+        [[nodiscard]] QString iconTheme() const;
         [[nodiscard]] QString placesJson() const {
             return mPlacesJson;
         }
@@ -105,9 +92,7 @@ namespace loaf {
             return mTrashEmpty;
         }
         [[nodiscard]] bool cloudflaredReady() const;
-        [[nodiscard]] bool lowEndHardware() const {
-            return mLowEndHardware;
-        }
+        [[nodiscard]] bool lowEndHardware() const;
 
         // C++ camelCase API (kept for existing tests)
         Q_INVOKABLE QString getSetting(const QString& key) const;
@@ -267,32 +252,17 @@ namespace loaf {
         void permissions_changed(const QString& path, const QString& error);
         void template_created(const QString& destDir, const QString& createdPath, const QString& error);
 
-      private slots:
-        void onPortalSettingChanged(const QString& ns, const QString& key, const QDBusVariant& value);
-
       private:
         void                         refreshTrashEmpty();
         void                         refreshUndoSignals();
         void                         loadNetworkProfiles();
         void                         saveNetworkProfiles() const;
-        void                         syncColorsWatchers();
 
-        COperationTracker*           mOperationTracker    = nullptr;
-        CShareController*            mShareController     = nullptr;
-        CDriveController*            mDriveController     = nullptr;
-        CFolderWatcher*              mColorsDirWatcher    = nullptr;
-        CFolderWatcher*              mColorsTargetWatcher = nullptr;
-        std::filesystem::path        mWatchedColorsDir;
-        std::string                  mWatchedColorsFile;
-        std::filesystem::path        mWatchedColorsTargetDir;
-        std::string                  mWatchedColorsTargetFile;
+        COperationTracker*           mOperationTracker = nullptr;
+        CShareController*            mShareController  = nullptr;
+        CDriveController*            mDriveController  = nullptr;
+        CAppearanceController*       mAppearance       = nullptr;
 
-        bool                         mIsDark = true;
-        QString                      mWallpaperColorsJson;
-        QString                      mHostname;
-        QString                      mDeviceType;
-        QString                      mPcName;
-        QString                      mIconTheme;
         QString                      mPlacesJson           = QStringLiteral("[]");
         QString                      mFrequentDirsJson     = QStringLiteral("[]");
         QString                      mNetworkProfilesJson  = QStringLiteral("[]");
@@ -300,7 +270,6 @@ namespace loaf {
         QString                      mSmbDiscoveredJson    = QStringLiteral("[]");
         bool                         mSmbDiscoveryScanning = false;
         bool                         mTrashEmpty           = true;
-        bool                         mLowEndHardware       = false;
         bool                         mSmbDiscoveryEnabled  = true;
 
         std::vector<SNetworkProfile> mNetworkProfiles;
