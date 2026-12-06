@@ -1,3 +1,4 @@
+#include "core/admin_snapshot.hpp"
 #include "core/settings_store.hpp"
 #include "core/startup.hpp"
 #include "core/util.hpp"
@@ -54,7 +55,7 @@ int main(int argc, char* argv[]) {
     else
         QLoggingCategory::setFilterRules(QStringLiteral("qt.qpa.wayland.textinput.warning=false"));
 
-    const bool admin = loaf::CSettingsStore::isEffectiveRoot();
+    const bool admin = loaf::CAdminSnapshot::isEffectiveRoot();
     loaf::CNativeBridge::setApplicationIdentity(QStringLiteral(LOAF_VERSION), QString::fromStdString(cli.windowClass));
 
     const auto        envLang = loaf::envLanguage();

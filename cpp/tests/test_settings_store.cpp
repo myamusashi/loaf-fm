@@ -1,3 +1,4 @@
+#include "../src/core/admin_snapshot.hpp"
 #include "../src/core/settings_store.hpp"
 
 #include "qjsonarray.h"
@@ -26,12 +27,12 @@ namespace loaf {
     };
 
     void CSettingsStoreTest::parseRejectsCorruptWrongVersionAndOversized() {
-        QVERIFY(!CSettingsStore::parseAdminSnapshot("").has_value());
-        QVERIFY(!CSettingsStore::parseAdminSnapshot("{not json").has_value());
-        QVERIFY(!CSettingsStore::parseAdminSnapshot(R"({"version":99,"settings":{}})").has_value());
+        QVERIFY(!CAdminSnapshot::parse("").has_value());
+        QVERIFY(!CAdminSnapshot::parse("{not json").has_value());
+        QVERIFY(!CAdminSnapshot::parse(R"({"version":99,"settings":{}})").has_value());
 
         const std::string huge(kAdminSnapshotMaxBytes + 1, 'x');
-        QVERIFY(!CSettingsStore::parseAdminSnapshot(huge).has_value());
+        QVERIFY(!CAdminSnapshot::parse(huge).has_value());
     }
 
     void CSettingsStoreTest::parseFiltersDisallowedKeysAndRemotePlaces() {
@@ -54,7 +55,7 @@ namespace loaf {
             "places_json": "[{\"name\":\"Home\",\"path\":\"/home/user\"},{\"name\":\"SMB\",\"path\":\"smb://user:pass@host/share\"}]"
         })";
 
-        const auto  snap = CSettingsStore::parseAdminSnapshot(raw);
+        const auto  snap = CAdminSnapshot::parse(raw);
         QVERIFY(snap.has_value());
         QCOMPARE(snap->settings.at("fontChoice"), std::string("custom"));
         QCOMPARE(snap->settings.at("customFontFamily"), std::string("JetBrains Mono"));
@@ -73,14 +74,14 @@ namespace loaf {
     }
 
     void CSettingsStoreTest::nonRootNeverExposesImportedSnapshot() {
-        if (!CSettingsStore::isEffectiveRoot())
-            QVERIFY(!CSettingsStore::importedAdminSnapshot().has_value());
+        if (!CAdminSnapshot::isEffectiveRoot())
+            QVERIFY(!CAdminSnapshot::imported().has_value());
     }
 
     void CSettingsStoreTest::virtualPlacesSurviveWithoutRemoteOrExtraData() {
         const char* raw =
             R"([{"id":"pc","kind":"pc","path":""},{"id":"recent","kind":"recent","path":"recent:///"},{"id":"starred","kind":"starred","path":"starred:///"},{"id":"trash","kind":"trash","path":"trash:///"},{"id":"home","kind":"place","path":"/home/test","password":"secret"},{"id":"remote","path":"smb://user:secret@host/share"}])";
-        const auto filtered = CSettingsStore::filterLocalPlacesJson(raw);
+        const auto filtered = CAdminSnapshot::filterLocalPlacesJson(raw);
         QVERIFY(filtered.has_value());
         const QJsonArray arr = QJsonDocument::fromJson(QByteArray::fromStdString(*filtered)).array();
         QCOMPARE(arr.size(), 5);
@@ -96,7 +97,7 @@ namespace loaf {
         QVERIFY(filtered->find("password") == std::string::npos);
 
         // Live CLoafCore sets "pc" place path to "pc://"; admin snapshot filtering must preserve it too.
-        const auto pcUriFiltered = CSettingsStore::filterLocalPlacesJson(R"([{"id":"pc","kind":"pc","path":"pc://"}])");
+        const auto pcUriFiltered = CAdminSnapshot::filterLocalPlacesJson(R"([{"id":"pc","kind":"pc","path":"pc://"}])");
         QVERIFY(pcUriFiltered.has_value());
         const QJsonArray pcArr = QJsonDocument::fromJson(QByteArray::fromStdString(*pcUriFiltered)).array();
         QCOMPARE(pcArr.size(), 1);
@@ -104,12 +105,12 @@ namespace loaf {
     }
 
     void CSettingsStoreTest::importedFontFactorIsBounded() {
-        const auto valid = CSettingsStore::parseAdminSnapshot(R"({"version":1,"font_family":"Sans Serif","font_factor":1.25})");
+        const auto valid = CAdminSnapshot::parse(R"({"version":1,"font_family":"Sans Serif","font_factor":1.25})");
         QVERIFY(valid.has_value());
         QCOMPARE(valid->fontFamily, std::optional<std::string>("Sans Serif"));
         QCOMPARE(valid->fontFactor, std::optional<double>(1.25));
 
-        const auto invalid = CSettingsStore::parseAdminSnapshot(R"({"version":1,"font_factor":30})");
+        const auto invalid = CAdminSnapshot::parse(R"({"version":1,"font_factor":30})");
         QVERIFY(invalid.has_value());
         QVERIFY(!invalid->fontFactor.has_value());
     }
@@ -120,7 +121,7 @@ namespace loaf {
              R"([{"id":"work","name":"Work","password":"secret","items":[{"id":"local","name":"Local","path":"/home/test"},{"id":"remote","path":"smb://user:secret@host/share"}]}])"},
             {"placesConfig", "private override"},
         };
-        CSettingsStore::filterAdminSettings(settings);
+        CAdminSnapshot::filterSettings(settings);
         QVERIFY(!settings.contains("placesConfig"));
         const auto& tabs = settings.at("sidebarCustomTabs");
         QVERIFY(tabs.find("/home/test") != std::string::npos);

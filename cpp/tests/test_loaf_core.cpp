@@ -1,5 +1,5 @@
+#include "../src/core/admin_snapshot.hpp"
 #include "../src/core/core_helpers.hpp"
-#include "../src/core/settings_store.hpp"
 #include "../src/core/undo_stack.hpp"
 #include "../src/core/util.hpp"
 
