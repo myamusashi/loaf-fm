@@ -384,6 +384,7 @@ namespace loaf {
         std::uint64_t                                                 mRowCacheEpoch = 1;
         std::shared_ptr<std::atomic<std::uint64_t>>                   mScanGeneration;
         std::shared_ptr<std::atomic<std::uint64_t>>                   mMetaGeneration;
+        std::shared_ptr<std::atomic<std::uint64_t>>                   mSelectionSizeGeneration;
         CGroupedRowsModel*                                            mGroupedRowsModel           = nullptr;
         int                                                           mGroupedCols                = 0;
         double                                                        mGroupedCellHeight          = 0.0;

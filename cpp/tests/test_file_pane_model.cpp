@@ -32,6 +32,7 @@ namespace loaf {
         void paneHistoryNavigationAndStateSerialization();
         void paneSelectionTracksRevisionsBandAndShallowSize();
         void pickerFilterMatchesGlobsMimesAndDirectoriesOnly();
+        void coalescedUpdatesUnchangedGroupedAndNonBlockingSelectionSize();
     };
 
     void CFilePaneModelTest::locationsRoundTrip() {
@@ -481,6 +482,60 @@ namespace loaf {
         filter.setRules(QString{}, true);
         QVERIFY(filter.matches(dirEntry));
         QVERIFY(!filter.matches(pngEntry));
+    }
+
+    void CFilePaneModelTest::coalescedUpdatesUnchangedGroupedAndNonBlockingSelectionSize() {
+        auto makeEntry = [](std::string name, std::string path, std::uint64_t size) {
+            SFileEntry e;
+            e.name        = std::move(name);
+            e.displayName = e.name;
+            e.path        = std::move(path);
+            e.size        = size;
+            return std::make_shared<const SFileEntry>(std::move(e));
+        };
+
+        CFilePaneModel model;
+        model.applyRowsForTesting({
+            makeEntry("a.txt", "/tmp/c/a.txt", 100),
+            makeEntry("b.txt", "/tmp/c/b.txt", 200),
+            makeEntry("c.txt", "/tmp/c/c.txt", 300),
+            makeEntry("d.txt", "/tmp/c/d.txt", 400),
+        });
+
+        QSignalSpy dataSpy(&model, &QAbstractItemModel::dataChanged);
+        model.applyRowsForTesting({
+            makeEntry("a.txt", "/tmp/c/a.txt", 100),
+            makeEntry("b.txt", "/tmp/c/b.txt", 250),
+            makeEntry("c.txt", "/tmp/c/c.txt", 350),
+            makeEntry("d.txt", "/tmp/c/d.txt", 450),
+        });
+        QCOMPARE(dataSpy.count(), 1);
+        QCOMPARE(dataSpy.at(0).at(0).toModelIndex().row(), 1);
+        QCOMPARE(dataSpy.at(0).at(1).toModelIndex().row(), 3);
+
+        // Grouped rows model skips reset when rebuilt with identical layout.
+        CGroupedRowsModel           grouped;
+        const std::vector<EntryPtr> gRows = {makeEntry("alpha.txt", "/tmp/g/alpha.txt", 10), makeEntry("beta.txt", "/tmp/g/beta.txt", 20)};
+        const SSortSpec             spec{"name", true, "name", true, "first"};
+        const SDateGroupContext     ctx = SDateGroupContext::create(0);
+        grouped.rebuild(gRows, spec, ctx, 4, 100.0, 32.0);
+        QSignalSpy resetSpy(&grouped, &QAbstractItemModel::modelReset);
+        grouped.rebuild(gRows, spec, ctx, 4, 100.0, 32.0);
+        QCOMPARE(resetSpy.count(), 0);
+
+        // Visible rows resolve synchronously without disk lstat; non-visible paths resolve asynchronously.
+        model.setSelectedSizePaths({QStringLiteral("/tmp/c/a.txt"), QStringLiteral("/tmp/c/b.txt")});
+        QCOMPARE(model.selectionSizeState(), QStringLiteral("ready"));
+        QCOMPARE(model.selectionSizeText(), QString::fromStdString(formatSize(350)));
+
+        QTemporaryDir tmpDir;
+        QVERIFY(tmpDir.isValid());
+        const std::filesystem::path extra = std::filesystem::path(tmpDir.path().toStdString()) / "extra.bin";
+        QVERIFY(writeAtomic(extra, std::string_view("0123456789")).has_value());
+        QSignalSpy sizeSpy(&model, &CFilePaneModel::selection_size_textChanged);
+        model.setSelectedSizePaths({QString::fromStdString(extra.string())});
+        QTRY_COMPARE_WITH_TIMEOUT(model.selectionSizeText(), QString::fromStdString(formatSize(10)), 5000);
+        QVERIFY(sizeSpy.count() >= 1);
     }
 
 } // namespace loaf
