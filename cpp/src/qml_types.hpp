@@ -7,6 +7,7 @@
 #include "graphics/selection_overlay_item.hpp"
 #include "ui/app_preferences.hpp"
 #include "ui/batch_rename_model.hpp"
+#include "ui/context_menu_controller.hpp"
 #include "ui/keymap_registry.hpp"
 #include "ui/loaf_format.hpp"
 #include "ui/pc_dashboard_controller.hpp"
@@ -104,6 +105,12 @@ namespace loaf {
         Q_GADGET
         QML_FOREIGN(CViewPrefsController)
         QML_NAMED_ELEMENT(ViewPrefsController)
+    };
+
+    struct SContextMenuControllerForeign {
+        Q_GADGET
+        QML_FOREIGN(CContextMenuController)
+        QML_NAMED_ELEMENT(ContextMenuController)
     };
 
     struct SLoafCoreForeign {
