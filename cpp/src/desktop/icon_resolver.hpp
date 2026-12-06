@@ -10,13 +10,19 @@
 
 namespace loaf {
 
+    enum class EIconDirType : std::uint8_t {
+        Fixed,
+        Scalable,
+        Threshold,
+    };
+
     struct SIconSubDir {
         std::string   path;
         std::uint32_t size      = 48;
         std::uint32_t minSize   = 48;
         std::uint32_t maxSize   = 48;
         std::uint32_t threshold = 2;
-        std::string   kind      = "Threshold";
+        EIconDirType  kind      = EIconDirType::Threshold;
         std::uint32_t scale     = 1;
     };
 
