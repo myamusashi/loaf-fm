@@ -1038,8 +1038,9 @@ namespace loaf {
             mDateCtx = SDateGroupContext::create(0);
         std::vector<EntryPtr> next;
         next.reserve(mAllRows.size());
+        const SCompiledFilter compiled = CFileFilter::compile(mFilterLower);
         for (const auto& entry : mAllRows) {
-            if (!CFileFilter::visible(*entry, mShowHidden, mFilterLower))
+            if (!compiled.matches(*entry, mShowHidden))
                 continue;
             if (!mPickerFilter->matches(*entry))
                 continue;

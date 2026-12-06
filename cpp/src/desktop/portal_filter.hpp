@@ -30,7 +30,7 @@ namespace loaf::portal {
 
         [[nodiscard]] static std::optional<SFilter> fromJson(const QJsonValue& value);
         [[nodiscard]] static std::optional<SFilter> parse(std::string_view json);
-        [[nodiscard]] bool                          matches(std::string_view fileName, const std::function<bool(std::string_view, const SFilter&)>& mimeMatches) const;
+        [[nodiscard]] bool                          matches(std::string_view fileName, std::function_ref<bool(std::string_view, const SFilter&)> mimeMatches) const;
         [[nodiscard]] bool                          isCatchAll() const;
         [[nodiscard]] std::vector<std::string>      extensions() const;
         bool                                        operator==(const SFilter&) const = default;

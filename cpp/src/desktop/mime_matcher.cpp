@@ -1,23 +1,26 @@
 #include "mime_matcher.hpp"
 
+#include "qmimetype.h"
+
 namespace loaf {
 
     CMimeFilterMatcher::CMimeFilterMatcher(const QStringList& mimeTypes) {
+        mAcceptedNames.reserve(mimeTypes.size());
         for (const QString& name : mimeTypes) {
             const QMimeType mt = mMimeDb.mimeTypeForName(name.trimmed());
             if (mt.isValid())
-                mAcceptedTypes.append(mt);
+                mAcceptedNames.append(mt.name());
         }
     }
 
     bool CMimeFilterMatcher::matches(const QString& fileName) const {
-        if (mAcceptedTypes.isEmpty())
+        if (mAcceptedNames.isEmpty())
             return false;
         const QMimeType detected = mMimeDb.mimeTypeForFile(fileName, QMimeDatabase::MatchExtension);
         if (!detected.isValid())
             return false;
-        for (const QMimeType& target : mAcceptedTypes) {
-            if (detected.inherits(target.name()))
+        for (const QString& targetName : mAcceptedNames) {
+            if (detected.inherits(targetName))
                 return true;
         }
         return false;

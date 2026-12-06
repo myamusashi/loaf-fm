@@ -13,6 +13,48 @@ namespace loaf {
 
     namespace {
 
+        [[nodiscard]] constexpr std::size_t utf8CodepointLen(std::string_view s, std::size_t idx) noexcept {
+            const unsigned char b   = static_cast<unsigned char>(s[idx]);
+            std::size_t         len = 1;
+            if ((b & 0x80U) == 0U)
+                len = 1;
+            else if ((b & 0xE0U) == 0xC0U)
+                len = 2;
+            else if ((b & 0xF0U) == 0xE0U)
+                len = 3;
+            else if ((b & 0xF8U) == 0xF0U)
+                len = 4;
+            return (idx + len <= s.size()) ? len : 1;
+        }
+
+        [[nodiscard]] bool globMatchUtf8ZeroAlloc(std::string_view pattern, std::string_view text) noexcept {
+            std::size_t pi   = 0;
+            std::size_t ti   = 0;
+            std::size_t star = std::string_view::npos;
+            std::size_t mti  = 0;
+            while (ti < text.size()) {
+                if (pi < pattern.size() && pattern[pi] == '?') {
+                    ++pi;
+                    ti += utf8CodepointLen(text, ti);
+                } else if (pi < pattern.size() && pattern[pi] == '*') {
+                    star = pi++;
+                    mti  = ti;
+                } else if (pi < pattern.size() && pattern[pi] == text[ti]) {
+                    ++pi;
+                    ++ti;
+                } else if (star != std::string_view::npos) {
+                    pi = star + 1;
+                    mti += utf8CodepointLen(text, mti);
+                    ti = mti;
+                } else {
+                    return false;
+                }
+            }
+            while (pi < pattern.size() && pattern[pi] == '*')
+                ++pi;
+            return pi == pattern.size();
+        }
+
         bool matchCharClass(std::string_view pattern, std::size_t& pi, char ch) {
             if (pi >= pattern.size() || pattern[pi] != '[')
                 return false;
@@ -47,33 +89,7 @@ namespace loaf {
             return negate ? !matched : matched;
         }
 
-        bool globMatchUtf8(std::string_view pattern, std::string_view text) {
-            const QString p    = QString::fromUtf8(pattern.data(), static_cast<qsizetype>(pattern.size()));
-            const QString t    = QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
-            qsizetype     pi   = 0;
-            qsizetype     ti   = 0;
-            qsizetype     star = -1;
-            qsizetype     mti  = 0;
-            while (ti < t.size()) {
-                if (pi < p.size() && (p[pi] == QLatin1Char('?') || p[pi] == t[ti])) {
-                    ++pi;
-                    ++ti;
-                } else if (pi < p.size() && p[pi] == QLatin1Char('*')) {
-                    star = pi++;
-                    mti  = ti;
-                } else if (star >= 0) {
-                    pi = star + 1;
-                    ti = ++mti;
-                } else {
-                    return false;
-                }
-            }
-            while (pi < p.size() && p[pi] == QLatin1Char('*'))
-                ++pi;
-            return pi == p.size();
-        }
-
-        std::optional<std::pair<std::uint8_t, std::uint64_t>> parseSizeFilter(std::string_view filterLower) {
+        std::optional<std::pair<std::uint8_t, std::uint64_t>> parseSizeFilter(std::string_view filterLower) noexcept {
             std::uint8_t     op = 0;
             std::string_view rest;
             if (filterLower.starts_with(">=")) {
@@ -132,31 +148,81 @@ namespace loaf {
             return std::pair{op, static_cast<std::uint64_t>(scaled)};
         }
 
+        [[nodiscard]] constexpr bool isAsciiSpace(unsigned char c) noexcept {
+            return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f';
+        }
+
     } // namespace
 
+    bool SCompiledFilter::matches(const SFileEntry& entry, bool showHidden) const noexcept {
+        if (entry.isHidden && !showHidden && !allowDotHidden)
+            return false;
+        switch (mode) {
+            case EMode::Empty: return true;
+            case EMode::Size:
+                if (entry.isDir)
+                    return false;
+                switch (sizeOp) {
+                    case 0: return entry.size >= sizeThreshold;
+                    case 1: return entry.size <= sizeThreshold;
+                    case 2: return entry.size > sizeThreshold;
+                    case 3: return entry.size < sizeThreshold;
+                    default: return false;
+                }
+            case EMode::Glob: return globMatchUtf8ZeroAlloc(pattern, entry.nameLower);
+            case EMode::Substring: return entry.nameLower.find(pattern) != std::string::npos;
+        }
+        return false;
+    }
+
     std::string CFileFilter::lowerFilter(std::string_view filter) {
-        return QString::fromUtf8(filter.data(), static_cast<qsizetype>(filter.size())).trimmed().toLower().toStdString();
+        bool allAscii = true;
+        for (const char c : filter) {
+            if (static_cast<unsigned char>(c) >= 0x80U) {
+                allAscii = false;
+                break;
+            }
+        }
+        if (!allAscii)
+            return QString::fromUtf8(filter.data(), static_cast<qsizetype>(filter.size())).trimmed().toLower().toStdString();
+
+        while (!filter.empty() && isAsciiSpace(static_cast<unsigned char>(filter.front())))
+            filter.remove_prefix(1);
+        while (!filter.empty() && isAsciiSpace(static_cast<unsigned char>(filter.back())))
+            filter.remove_suffix(1);
+        std::string out;
+        out.resize(filter.size());
+        for (std::size_t i = 0; i < filter.size(); ++i) {
+            const auto c = static_cast<unsigned char>(filter[i]);
+            out[i]       = (c >= 'A' && c <= 'Z') ? static_cast<char>(c + ('a' - 'A')) : static_cast<char>(c);
+        }
+        return out;
+    }
+
+    SCompiledFilter CFileFilter::compile(std::string_view filterLower) noexcept {
+        SCompiledFilter compiled;
+        compiled.allowDotHidden = filterLower.starts_with('.');
+        compiled.pattern        = filterLower;
+        if (filterLower.empty()) {
+            compiled.mode = SCompiledFilter::EMode::Empty;
+            return compiled;
+        }
+        if (const auto sz = parseSizeFilter(filterLower); sz.has_value()) {
+            compiled.mode          = SCompiledFilter::EMode::Size;
+            compiled.sizeOp        = sz->first;
+            compiled.sizeThreshold = sz->second;
+            return compiled;
+        }
+        if (filterLower.find('*') != std::string_view::npos || filterLower.find('?') != std::string_view::npos) {
+            compiled.mode = SCompiledFilter::EMode::Glob;
+            return compiled;
+        }
+        compiled.mode = SCompiledFilter::EMode::Substring;
+        return compiled;
     }
 
     bool CFileFilter::visible(const SFileEntry& entry, bool showHidden, std::string_view filterLower) {
-        if (entry.isHidden && !showHidden && !filterLower.starts_with('.'))
-            return false;
-        if (filterLower.empty())
-            return true;
-        if (const auto sz = parseSizeFilter(filterLower); sz.has_value()) {
-            if (entry.isDir)
-                return false;
-            switch (sz->first) {
-                case 0: return entry.size >= sz->second;
-                case 1: return entry.size <= sz->second;
-                case 2: return entry.size > sz->second;
-                case 3: return entry.size < sz->second;
-                default: return false;
-            }
-        }
-        if (filterLower.find('*') != std::string_view::npos || filterLower.find('?') != std::string_view::npos)
-            return globMatchUtf8(filterLower, entry.nameLower);
-        return entry.nameLower.find(filterLower) != std::string::npos;
+        return compile(filterLower).matches(entry, showHidden);
     }
 
     bool CFileFilter::fnmatchGlob(std::string_view pattern, std::string_view text) {
