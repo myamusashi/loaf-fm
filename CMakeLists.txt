@@ -535,6 +535,8 @@ qt_add_qml_module(loaf_qml_dialogs
         qml/dialogs/BatchRenameDialog.qml
         qml/dialogs/ConfirmDialog.qml
         qml/dialogs/ConflictDialog.qml
+        qml/dialogs/CustomizeContextMenuDialog.qml
+        qml/dialogs/CustomizeSidebarDialog.qml
         qml/dialogs/IconPickerDialog.qml
         qml/dialogs/NetworkDriveDialog.qml
         qml/dialogs/PasswordDialog.qml
@@ -554,6 +556,7 @@ qt_add_qml_module(loaf_qml_dialogs
         qml/dialogs/QuickLookImageView.qml
         qml/dialogs/QuickLookTextView.qml
         qml/dialogs/ShareLinkDialog.qml
+        qml/dialogs/SymlinkDialog.qml
 )
 
 set_source_files_properties(qml/settings/SettingsSearch.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
