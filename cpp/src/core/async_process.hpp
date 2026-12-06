@@ -1,7 +1,5 @@
 #pragma once
 
-#include "util.hpp"
-
 #include "qbytearray.h"
 #include "qobject.h"
 #include "qstring.h"

@@ -1,3 +1,6 @@
+#include "../src/desktop/portal_dbus_codec.hpp"
+#include "../src/desktop/portal_filter.hpp"
+#include "../src/desktop/portal_request_normalizer.hpp"
 #include "../src/desktop/portal_service.hpp"
 #include "../src/ui/picker_controller.hpp"
 

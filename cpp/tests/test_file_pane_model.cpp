@@ -2,6 +2,7 @@
 #include "../src/fs/archive_entries.hpp"
 #include "../src/fs/file_filter.hpp"
 #include "../src/fs/file_pane_model.hpp"
+#include "../src/fs/grouped_rows_model.hpp"
 #include "../src/fs/picker_filter.hpp"
 
 #include "qelapsedtimer.h"

@@ -2,7 +2,6 @@
 
 #include "../core/gui_dispatcher.hpp"
 
-#include "qmimedatabase.h"
 #include "qobject.h"
 #include "qpointer.h"
 #include "qstring.h"
@@ -131,7 +130,6 @@ namespace loaf {
         bool                            mAnimate         = true;
         bool                            mStartupConsumed = false;
         std::deque<SPendingOpen>        mPendingQueue;
-        QMimeDatabase                   mMimeDb;
         QPointer<QQmlApplicationEngine> mEngine;
         CAppDbusService*                mDbusService = nullptr;
         CClipboardService*              mClipboard   = nullptr;

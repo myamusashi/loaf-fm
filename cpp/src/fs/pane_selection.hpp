@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../core/util.hpp"
+#include "../core/string_hash.hpp"
 #include "file_entry.hpp"
 
 #include "qlist.h"

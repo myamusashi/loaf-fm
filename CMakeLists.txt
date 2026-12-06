@@ -200,6 +200,8 @@ qt_add_library(loaf_core_lib STATIC)
 target_sources(loaf_core_lib PRIVATE
     cpp/src/core/error.hpp
     cpp/src/core/reflection_util.hpp
+    cpp/src/core/scoped_fd.hpp
+    cpp/src/core/string_hash.hpp
     cpp/src/core/util.hpp
     cpp/src/core/util.cpp
     cpp/src/core/mount_uri_util.hpp

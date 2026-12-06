@@ -1,6 +1,9 @@
 #include "portal_service.hpp"
 
 #include "native_bridge.hpp"
+#include "portal_dbus_codec.hpp"
+#include "portal_filter.hpp"
+#include "portal_request_normalizer.hpp"
 
 #include "qcoreapplication.h"
 #include "qdbusconnection.h"

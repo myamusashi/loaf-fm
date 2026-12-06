@@ -1,6 +1,8 @@
 #pragma once
 
 #include "error.hpp"
+#include "scoped_fd.hpp"
+#include "string_hash.hpp"
 
 #include "qbytearray.h"
 #include "qbytearrayview.h"
@@ -20,44 +22,9 @@
 
 namespace loaf {
 
-    // Transparent string hasher enabling zero-allocation std::string_view lookups in unordered containers.
-    struct SStringHash {
-        using is_transparent = void;
-
-        [[nodiscard]] std::size_t operator()(std::string_view sv) const noexcept {
-            return std::hash<std::string_view>{}(sv);
-        }
-    };
-
     template <typename... Ts>
     struct SOverloaded : Ts... {
         using Ts::operator()...;
-    };
-
-    // Small RAII wrapper for POSIX file descriptors.
-    class CScopedFd {
-      public:
-        CScopedFd() = default;
-        explicit CScopedFd(int fd) noexcept : mFd(fd) {}
-        ~CScopedFd();
-
-        CScopedFd(const CScopedFd&)            = delete ("CScopedFd is move-only; file descriptors cannot be copied");
-        CScopedFd& operator=(const CScopedFd&) = delete ("CScopedFd is move-only; file descriptors cannot be copied");
-
-        CScopedFd(CScopedFd&& other) noexcept;
-        CScopedFd&        operator=(CScopedFd&& other) noexcept;
-
-        [[nodiscard]] int get() const noexcept {
-            return mFd;
-        }
-        [[nodiscard]] bool isValid() const noexcept {
-            return mFd >= 0;
-        }
-        [[nodiscard]] int release() noexcept;
-        void              reset(int fd = -1) noexcept;
-
-      private:
-        int mFd = -1;
     };
 
     struct SProcessOutput {
