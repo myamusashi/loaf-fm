@@ -34,7 +34,6 @@ Item {
     readonly property var quickPlaces: controller.quickPlaces
 
     property string renameDevice: ""
-    property var menuDrive: ({})
 
     function sectionVisible(secKey) {
         var cfg = controller.sectionConfig[secKey];
@@ -96,18 +95,11 @@ Item {
 
     // Sections that can switch between a grid and a carousel.
     function sectionHasViews(key) {
-        return key === "places" || key === "frequent" || key === "games";
+        return key === "places" || key === "frequent";
     }
 
     function setSectionView(secId, view) {
         controller.setSectionView(secId, view);
-    }
-
-    function moveSection(secId, direction) {
-        var idx = controller.sectionOrder.indexOf(secId);
-        if (idx === -1)
-            return;
-        controller.reorderSection(idx, idx + direction);
     }
 
     function toggleSectionVisibility(secId) {
@@ -292,7 +284,6 @@ Item {
     }
 
     function openDriveMenu(d, sceneX, sceneY) {
-        pcView.menuDrive = d;
         openPopupMenu(pcView.driveMenuModel(d), sceneX, sceneY);
     }
 
