@@ -48,7 +48,7 @@ ApplicationWindow {
     readonly property bool showHidden: activePane ? activePane.engine.show_hidden : false
 
     function toggleShowHidden() {
-        viewPrefs.setHidden(!pane0.engine.show_hidden);
+        viewPrefs.setHidden(!window.engine.show_hidden);
     }
 
     // View preferences resolve by scope: a folder with its own entry uses it,
@@ -1293,7 +1293,7 @@ ApplicationWindow {
         }
         onPasteRequested: window.pasteInto(window.engine.current_path)
         onSelectPatternRequested: textPrompts.openSelectPattern()
-        onToggleHiddenRequested: window.engine.toggle_show_hidden()
+        onToggleHiddenRequested: window.toggleShowHidden()
         onEditPathRequested: window.startEditingPath()
         onFocusSearchRequested: {
             window.showFiles();
@@ -1725,13 +1725,6 @@ ApplicationWindow {
                             name: place.name,
                             share: shares.length > 0 ? shares[0] : ""
                         });
-                        return;
-                    }
-                    // Network bookmarks (remote URIs): Loaf can't
-                    // browse them internally, so hand them to the system handler.
-                    if (place.kind === "network") {
-                        if (place.path)
-                            core.open_uri(place.path);
                         return;
                     }
                     if (inNewTab && place.path) {

@@ -558,13 +558,13 @@ LoafDialog {
                             }
                         }
                     }
+                }
 
-                    MouseArea {
-                        id: driveRowHover
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        acceptedButtons: Qt.NoButton
-                    }
+                MouseArea {
+                    id: driveRowHover
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    acceptedButtons: Qt.NoButton
                 }
             }
         }
