@@ -1,5 +1,6 @@
 #include "../src/core/admin_snapshot.hpp"
 #include "../src/core/core_helpers.hpp"
+#include "../src/core/file_operations_controller.hpp"
 #include "../src/core/network_controller.hpp"
 #include "../src/core/operation_tracker.hpp"
 #include "../src/core/places_controller.hpp"
@@ -37,6 +38,7 @@ namespace loaf {
         void operationTrackerPublishesProgressBusyAndCancellation();
         void networkControllerSavesUpdatesAndRemovesProfiles();
         void placesControllerHidesReordersAndResetsPlaces();
+        void fileOperationsControllerCreatesRenamesAndChecksConflicts();
     };
 
     void CLoafCoreTest::fileOperationsAcceptOnlyLocalPaths() {
@@ -357,6 +359,31 @@ namespace loaf {
             qunsetenv("XDG_CONFIG_HOME");
         else
             qputenv("XDG_CONFIG_HOME", oldXdg);
+    }
+
+    void CLoafCoreTest::fileOperationsControllerCreatesRenamesAndChecksConflicts() {
+        QTemporaryDir tmpDir;
+        QVERIFY(tmpDir.isValid());
+        const QString             root = tmpDir.path();
+
+        COperationTracker         tracker;
+        CFileOperationsController ops(&tracker);
+        QVERIFY(!ops.canUndo());
+
+        QCOMPARE(ops.createFolder(root, QStringLiteral("sub")), QString{});
+        QVERIFY(ops.canUndo());
+        QVERIFY(!ops.createFolder(root, QStringLiteral("sub")).isEmpty());
+
+        QCOMPARE(ops.createFile(root, QStringLiteral("note.txt")), QString{});
+        const QString filePath = root + QStringLiteral("/note.txt");
+        QCOMPARE(ops.renameItem(filePath, QStringLiteral("renamed.txt")), QString{});
+        QVERIFY(std::filesystem::exists(std::filesystem::path((root + QStringLiteral("/renamed.txt")).toStdString())));
+
+        QCOMPARE(ops.createFile(root + QStringLiteral("/sub"), QStringLiteral("renamed.txt")), QString{});
+        const QString    pathsJson = QString::fromUtf8(QJsonDocument(QJsonArray{root + QStringLiteral("/renamed.txt")}).toJson(QJsonDocument::Compact));
+        const QJsonArray conflicts = QJsonDocument::fromJson(ops.checkConflicts(pathsJson, root + QStringLiteral("/sub")).toUtf8()).array();
+        QCOMPARE(conflicts.size(), 1);
+        QCOMPARE(conflicts.at(0).toObject().value(QStringLiteral("name")).toString(), QStringLiteral("renamed.txt"));
     }
 
 } // namespace loaf
