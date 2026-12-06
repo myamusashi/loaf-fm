@@ -11,6 +11,7 @@
 #include "ui/pc_dashboard_controller.hpp"
 #include "ui/picker_controller.hpp"
 #include "ui/properties_controller.hpp"
+#include "ui/sidebar_preferences.hpp"
 #include "ui/theme_palette.hpp"
 
 #include "qqmlengine.h"
@@ -76,6 +77,12 @@ namespace loaf {
         Q_GADGET
         QML_FOREIGN(CPickerController)
         QML_NAMED_ELEMENT(PickerController)
+    };
+
+    struct SSidebarPreferencesForeign {
+        Q_GADGET
+        QML_FOREIGN(CSidebarPreferences)
+        QML_NAMED_ELEMENT(SidebarPreferences)
     };
 
     struct SLoafCoreForeign {
