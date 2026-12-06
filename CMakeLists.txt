@@ -336,6 +336,8 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/ui/app_preferences.cpp
     cpp/src/ui/batch_rename_model.hpp
     cpp/src/ui/batch_rename_model.cpp
+    cpp/src/ui/context_menu_controller.hpp
+    cpp/src/ui/context_menu_controller.cpp
     cpp/src/ui/keymap_registry.hpp
     cpp/src/ui/keymap_registry.cpp
     cpp/src/ui/loaf_format.hpp

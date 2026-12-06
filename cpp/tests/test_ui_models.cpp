@@ -1,4 +1,5 @@
 #include "../src/ui/batch_rename_model.hpp"
+#include "../src/ui/context_menu_controller.hpp"
 #include "../src/ui/keymap_registry.hpp"
 #include "../src/ui/loaf_format.hpp"
 #include "../src/ui/pc_dashboard_controller.hpp"
@@ -289,6 +290,28 @@ namespace loaf {
             QCOMPARE(model.indexOfId(QStringLiteral("device:mtp:1")), -1);
             QVERIFY(model.indexOfId(QStringLiteral("home")) >= 0);
             QVERIFY(model.indexOfId(QStringLiteral("device:/dev/sdb1")) >= 0);
+        }
+
+        void contextMenuControllerFilteringAndOrdering() {
+            CContextMenuController controller;
+            controller.resetActionOrder();
+
+            const QStringList keys{QStringLiteral("open"), QStringLiteral("rename"), QStringLiteral("copy"), QStringLiteral("properties"), QString{}};
+            QCOMPARE(controller.filterAndOrderIndices(keys, QStringLiteral("minimal"), {}), (QList<int>{1, 3, 4}));
+            QCOMPARE(controller.filterAndOrderIndices(keys, QStringLiteral("custom"), QVariantMap{{QStringLiteral("rename"), true}}), (QList<int>{0, 2, 3, 4}));
+
+            controller.saveActionOrder(QStringList{QStringLiteral("properties"), QStringLiteral("open")});
+            QCOMPARE(controller.filterAndOrderIndices(keys, QStringLiteral("full"), {}), (QList<int>{3, 0, 1, 2, 4}));
+
+            const QVariantList ordered = controller.orderActions(QVariantList{
+                QVariantMap{{QStringLiteral("id"), QStringLiteral("copy")}},
+                QVariantMap{{QStringLiteral("id"), QStringLiteral("open")}},
+                QVariantMap{{QStringLiteral("id"), QStringLiteral("properties")}},
+            });
+            QCOMPARE(ordered.at(0).toMap().value(QStringLiteral("id")).toString(), QStringLiteral("properties"));
+            QCOMPARE(ordered.at(1).toMap().value(QStringLiteral("id")).toString(), QStringLiteral("open"));
+            QCOMPARE(ordered.at(2).toMap().value(QStringLiteral("id")).toString(), QStringLiteral("copy"));
+            controller.resetActionOrder();
         }
 
       private:
