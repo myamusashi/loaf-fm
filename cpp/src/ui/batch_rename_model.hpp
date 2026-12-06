@@ -30,6 +30,10 @@ namespace loaf {
         struct SPreviewRow {
             QString originalPath;
             QString originalName;
+            QString parentDir;
+            QString baseName;
+            QString extName;
+            QString extNoDot;
             bool    isDir = false;
             QString newName;
             bool    changed  = false;
