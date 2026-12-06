@@ -18,9 +18,7 @@
 namespace loaf {
     namespace {
 
-        QJsonObject profileToJson(const SNetworkProfile& p) {
-            const auto  mp        = CNetworkService::findMountPoint(p);
-            const bool  connected = mp.has_value();
+        QJsonObject profileConfigToJson(const SNetworkProfile& p) {
             QJsonObject o;
             o.insert(QStringLiteral("id"), QString::fromStdString(p.id));
             o.insert(QStringLiteral("protocol"), QString::fromLatin1(p.protocolStr()));
@@ -35,6 +33,15 @@ namespace loaf {
             o.insert(QStringLiteral("port"), p.port ? static_cast<int>(*p.port) : 0);
             o.insert(QStringLiteral("ssl"), p.ssl);
             o.insert(QStringLiteral("uri"), QString::fromStdString(CNetworkService::buildUri(p)));
+            o.insert(QStringLiteral("connected"), false);
+            o.insert(QStringLiteral("mount_point"), QString{});
+            return o;
+        }
+
+        QJsonObject profileWithStatusToJson(const SNetworkProfile& p) {
+            QJsonObject o         = profileConfigToJson(p);
+            const auto  mp        = CNetworkService::findMountPoint(p);
+            const bool  connected = mp.has_value();
             o.insert(QStringLiteral("connected"), connected);
             o.insert(QStringLiteral("mount_point"), connected ? QString::fromStdString(mp->string()) : QString{});
             if (connected) {
@@ -72,11 +79,12 @@ namespace loaf {
 
     } // namespace
 
-    CNetworkController::CNetworkController(QObject* parent) : QObject(parent), mDispatcher(this) {
+    CNetworkController::CNetworkController(QObject* parent) : QObject(parent), mProbeGeneration(std::make_shared<std::atomic<std::uint64_t>>(0)), mDispatcher(this) {
         loadProfiles();
     }
 
     CNetworkController::~CNetworkController() {
+        mProbeGeneration->fetch_add(1, std::memory_order_seq_cst);
         mDispatcher.invalidate();
     }
 
@@ -117,7 +125,7 @@ namespace loaf {
         QJsonArray allArr;
         QJsonArray smbArr;
         for (const auto& p : mProfiles) {
-            const QJsonObject o = profileToJson(p);
+            const QJsonObject o = profileConfigToJson(p);
             allArr.append(o);
             if (p.protocol == ENetworkProtocol::Smb)
                 smbArr.append(o);
@@ -126,12 +134,50 @@ namespace loaf {
         mSmbProfilesJson     = QString::fromUtf8(QJsonDocument(smbArr).toJson(QJsonDocument::Compact));
         emit networkProfilesJsonChanged();
         emit smbProfilesJsonChanged();
+        probeMountStatusAsync();
+    }
+
+    void CNetworkController::probeMountStatusAsync() {
+        const std::uint64_t gen = mProbeGeneration->fetch_add(1, std::memory_order_seq_cst) + 1;
+        if (mProfiles.empty())
+            return;
+        const auto profiles = mProfiles;
+        auto       genPtr   = mProbeGeneration;
+        const auto token    = mDispatcher.token();
+        runInteractive([this, token, gen, genPtr, profiles]() {
+            if (genPtr->load(std::memory_order_seq_cst) != gen)
+                return;
+            QJsonArray allArr;
+            QJsonArray smbArr;
+            for (const auto& p : profiles) {
+                if (genPtr->load(std::memory_order_seq_cst) != gen || workerStopRequested())
+                    return;
+                const QJsonObject o = profileWithStatusToJson(p);
+                allArr.append(o);
+                if (p.protocol == ENetworkProtocol::Smb)
+                    smbArr.append(o);
+            }
+            const QString nextAll = QString::fromUtf8(QJsonDocument(allArr).toJson(QJsonDocument::Compact));
+            const QString nextSmb = QString::fromUtf8(QJsonDocument(smbArr).toJson(QJsonDocument::Compact));
+            CGuiDispatcher::post(token, [this, gen, genPtr, nextAll, nextSmb]() {
+                if (genPtr->load(std::memory_order_seq_cst) != gen)
+                    return;
+                if (mNetworkProfilesJson != nextAll) {
+                    mNetworkProfilesJson = nextAll;
+                    emit networkProfilesJsonChanged();
+                }
+                if (mSmbProfilesJson != nextSmb) {
+                    mSmbProfilesJson = nextSmb;
+                    emit smbProfilesJsonChanged();
+                }
+            });
+        });
     }
 
     void CNetworkController::saveProfiles() const {
         QJsonArray arr;
         for (const auto& p : mProfiles)
-            arr.append(profileToJson(p));
+            arr.append(profileConfigToJson(p));
         CSettingsStore::set("networkProfiles", QJsonDocument(arr).toJson(QJsonDocument::Compact).toStdString());
     }
 
