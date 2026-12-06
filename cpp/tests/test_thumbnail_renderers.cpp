@@ -2,6 +2,7 @@
 #include "../src/desktop/ffmpeg_thumbnail_renderer.hpp"
 #include "../src/desktop/mupdf_thumbnail_renderer.hpp"
 #include "../src/desktop/thumbnail_memory_cache.hpp"
+#include "../src/desktop/thumbnail_png_codec.hpp"
 #include "../src/desktop/thumbnail_provider.hpp"
 
 #include "qdir.h"
@@ -45,6 +46,7 @@ namespace loaf {
         void thumbnailProviderHitsDiskCacheWithoutRewriting();
         void thumbnailProviderMemoryCacheStripsForeignMetadataAndCancelsDirectory();
         void memoryCacheEvictsLeastRecentlyUsedWithinByteCap();
+        void pngCodecStreamsScalesCachesAndStripsMetadata();
     };
 
     void CThumbnailRenderersTest::mupdfRendersValidPdfAndRespectsCancellation() {
@@ -271,6 +273,43 @@ namespace loaf {
         cache.clear();
         QCOMPARE(cache.bytes(), static_cast<std::size_t>(0));
         QVERIFY(!cache.lookup(k1, out));
+    }
+
+    void CThumbnailRenderersTest::pngCodecStreamsScalesCachesAndStripsMetadata() {
+        QTemporaryDir tmpDir;
+        QVERIFY(tmpDir.isValid());
+
+        const QString srcPath = tmpDir.filePath(QStringLiteral("source.png"));
+        QImage        src(128, 64, QImage::Format_ARGB32);
+        src.fill(QColor(20, 140, 220));
+        src.setText(QStringLiteral("Thumb::MTime"), QStringLiteral("123456"));
+        src.setText(QStringLiteral("mxfile"), QStringLiteral("bloated"));
+        QVERIFY(src.save(srcPath, "PNG"));
+
+        std::atomic<bool> cancelled{false};
+        std::atomic<bool> shutdown{false};
+        bool              wasCancelled = false;
+        const QImage      scaled       = CThumbnailPngCodec::readPngScaled(srcPath, 32, cancelled, shutdown, wasCancelled);
+        QVERIFY(!wasCancelled);
+        QCOMPARE(scaled.size(), QSize(32, 16));
+        QCOMPARE(scaled.pixelColor(0, 0).red(), 20);
+        QCOMPARE(scaled.pixelColor(0, 0).green(), 140);
+        QCOMPARE(scaled.pixelColor(0, 0).blue(), 220);
+
+        cancelled.store(true);
+        const QImage aborted = CThumbnailPngCodec::readPngScaled(srcPath, 32, cancelled, shutdown, wasCancelled);
+        QVERIFY(wasCancelled);
+        QVERIFY(aborted.isNull());
+
+        QImage cached;
+        QVERIFY(CThumbnailPngCodec::loadCachedThumbnail(srcPath, QStringLiteral("123456"), cached));
+        QCOMPARE(cached.size(), QSize(128, 64));
+        QImage mismatch;
+        QVERIFY(!CThumbnailPngCodec::loadCachedThumbnail(srcPath, QStringLiteral("999999"), mismatch));
+
+        const QImage stripped = CThumbnailPngCodec::stripTextChunks(src);
+        QVERIFY(stripped.textKeys().isEmpty());
+        QCOMPARE(stripped.size(), src.size());
     }
 
 } // namespace loaf
