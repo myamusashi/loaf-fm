@@ -1,24 +1,23 @@
 #include "message.hpp"
 
-#include "reflection_util.hpp"
-
 #include "qjsonarray.h"
 #include "qjsondocument.h"
 
-#include <cctype>
+#include <array>
 #include <meta>
+#include <string_view>
 
 namespace loaf {
 
     namespace {
 
-        std::string identifierToWireKey(std::string_view ident) {
+        consteval std::string_view wireKeyForIdentifier(std::string_view ident) {
             std::string out;
             out.reserve(ident.size() + 4);
             bool seenFirstWord = false;
             for (std::size_t i = 0; i < ident.size(); ++i) {
-                const unsigned char ch = static_cast<unsigned char>(ident[i]);
-                if (std::isupper(ch) != 0) {
+                const char ch = ident[i];
+                if (ch >= 'A' && ch <= 'Z') {
                     if (i > 0) {
                         if (!seenFirstWord) {
                             out.push_back('.');
@@ -27,30 +26,51 @@ namespace loaf {
                             out.push_back('-');
                         }
                     }
-                    out.push_back(static_cast<char>(std::tolower(ch)));
+                    out.push_back(static_cast<char>(ch + ('a' - 'A')));
                 } else {
-                    out.push_back(static_cast<char>(ch));
+                    out.push_back(ch);
                 }
             }
-            return out;
+            return std::string_view(std::define_static_string(out));
         }
 
-    } // namespace
-
-    std::string messageKeyToString(EMessageKey key) {
-        return identifierToWireKey(enumToString(key));
-    }
+        constexpr std::size_t kMessageKeyCount = std::meta::enumerators_of(^^EMessageKey).size();
 
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wshadow"
+        consteval std::array<std::string_view, kMessageKeyCount> buildWireKeyTable() {
+            std::array<std::string_view, kMessageKeyCount> table{};
+            template for (constexpr auto enumerator : std::define_static_array(std::meta::enumerators_of(^^EMessageKey))) {
+                constexpr auto idx = static_cast<std::size_t>(std::meta::extract<EMessageKey>(enumerator));
+                static_assert(idx < kMessageKeyCount);
+                table[idx] = wireKeyForIdentifier(std::meta::identifier_of(enumerator));
+            }
+            return table;
+        }
+#pragma GCC diagnostic pop
+
+        constexpr auto kWireKeys = buildWireKeyTable();
+
+    } // namespace
+
+    std::string_view messageKeyView(EMessageKey key) {
+        const auto idx = static_cast<std::size_t>(key);
+        if (idx < kWireKeys.size())
+            return kWireKeys[idx];
+        return {};
+    }
+
+    std::string messageKeyToString(EMessageKey key) {
+        return std::string(messageKeyView(key));
+    }
+
     std::vector<std::string> allMessageKeyStrings() {
         std::vector<std::string> out;
-        template for (constexpr auto enumerator : std::define_static_array(std::meta::enumerators_of(^^EMessageKey))) {
-            out.push_back(identifierToWireKey(std::meta::identifier_of(enumerator)));
-        }
+        out.reserve(kWireKeys.size());
+        for (const std::string_view key : kWireKeys)
+            out.emplace_back(key);
         return out;
     }
-#pragma GCC diagnostic pop
 
     SMessage SMessage::key(EMessageKey key) {
         SMessage msg;
@@ -128,7 +148,8 @@ namespace loaf {
             }
             obj.insert(QStringLiteral("args"), arr);
         }
-        obj.insert(QStringLiteral("key"), QString::fromStdString(messageKeyToString(keyId)));
+        const std::string_view wireKey = messageKeyView(keyId);
+        obj.insert(QStringLiteral("key"), QString::fromUtf8(wireKey.data(), static_cast<qsizetype>(wireKey.size())));
         obj.insert(QStringLiteral("v"), static_cast<int>(version));
         return obj;
     }

@@ -46,14 +46,53 @@ namespace loaf {
         }
 
         void themePaletteAllPresets() {
-            auto* pal = CThemePalette::instance();
+            auto*             pal          = CThemePalette::instance();
+            const QStringList expectedKeys = {
+                QStringLiteral("darkBg"),
+                QStringLiteral("darkContainer"),
+                QStringLiteral("darkContainerFg"),
+                QStringLiteral("darkFg"),
+                QStringLiteral("darkOutline"),
+                QStringLiteral("darkOutlineVariant"),
+                QStringLiteral("darkPrimary"),
+                QStringLiteral("darkSecondaryContainer"),
+                QStringLiteral("darkSecondaryContainerFg"),
+                QStringLiteral("darkSurface"),
+                QStringLiteral("darkSurfaceHigh"),
+                QStringLiteral("darkSurfaceHighest"),
+                QStringLiteral("darkSurfaceLow"),
+                QStringLiteral("darkSurfaceLowest"),
+                QStringLiteral("darkTertiaryContainer"),
+                QStringLiteral("darkTextMain"),
+                QStringLiteral("darkTextMuted"),
+                QStringLiteral("lightBg"),
+                QStringLiteral("lightContainer"),
+                QStringLiteral("lightContainerFg"),
+                QStringLiteral("lightFg"),
+                QStringLiteral("lightOutline"),
+                QStringLiteral("lightOutlineVariant"),
+                QStringLiteral("lightPrimary"),
+                QStringLiteral("lightSecondaryContainer"),
+                QStringLiteral("lightSecondaryContainerFg"),
+                QStringLiteral("lightSurface"),
+                QStringLiteral("lightSurfaceHigh"),
+                QStringLiteral("lightSurfaceHighest"),
+                QStringLiteral("lightSurfaceLow"),
+                QStringLiteral("lightSurfaceLowest"),
+                QStringLiteral("lightTertiaryContainer"),
+                QStringLiteral("lightTextMain"),
+                QStringLiteral("lightTextMuted"),
+            };
+            QCOMPARE(expectedKeys.size(), 34);
             for (const QString& name : {QStringLiteral("lavender"), QStringLiteral("amber"), QStringLiteral("catppuccin"), QStringLiteral("nord"), QStringLiteral("tokyonight"),
                                         QStringLiteral("gruvbox"), QStringLiteral("rosepine")}) {
                 const QVariantMap p = pal->paletteFor(name, QStringLiteral("{}"));
-                QVERIFY2(p.contains(QStringLiteral("darkBg")), qPrintable(name));
-                QVERIFY2(p.contains(QStringLiteral("lightPrimary")), qPrintable(name));
+                QCOMPARE(p.keys(), expectedKeys);
+                for (const QString& key : expectedKeys)
+                    QVERIFY2(p.value(key).toString().startsWith(QLatin1Char('#')), qPrintable(name + QLatin1Char('.') + key));
             }
             const QVariantMap wp = pal->paletteFor(QStringLiteral("wallpaper"), QStringLiteral("{\"dark\":{\"primary\":\"#abcdef\"},\"light\":{\"primary\":\"#123456\"}}"));
+            QCOMPARE(wp.keys(), expectedKeys);
             QCOMPARE(wp.value(QStringLiteral("darkPrimary")).toString(), QStringLiteral("#abcdef"));
             QCOMPARE(wp.value(QStringLiteral("lightPrimary")).toString(), QStringLiteral("#123456"));
             QCOMPARE(pal->onColor(QColor(QStringLiteral("#ffffff"))), QColor(QStringLiteral("#000000")));

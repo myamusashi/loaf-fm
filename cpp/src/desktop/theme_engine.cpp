@@ -15,6 +15,7 @@
 #include <cmath>
 #include <format>
 #include <fstream>
+#include <meta>
 #include <utility>
 #include <vector>
 
@@ -241,6 +242,54 @@ namespace loaf {
             return std::nullopt;
         }
 
+        struct SPaletteScheme {
+            std::string background;
+            std::string surfaceContainerLowest;
+            std::string surfaceContainerLow;
+            std::string surfaceContainer;
+            std::string surfaceContainerHigh;
+            std::string surfaceContainerHighest;
+            std::string primary;
+            std::string onPrimary;
+            std::string primaryContainer;
+            std::string onPrimaryContainer;
+            std::string secondaryContainer;
+            std::string onSecondaryContainer;
+            std::string tertiaryContainer;
+            std::string onSurface;
+            std::string onSurfaceVariant;
+            std::string outline;
+            std::string outlineVariant;
+        };
+
+        consteval std::string_view camelToSnakeStatic(std::string_view ident) {
+            std::string out;
+            out.reserve(ident.size() + 4);
+            for (std::size_t i = 0; i < ident.size(); ++i) {
+                const char ch = ident[i];
+                if (ch >= 'A' && ch <= 'Z') {
+                    if (i > 0)
+                        out.push_back('_');
+                    out.push_back(static_cast<char>(ch + ('a' - 'A')));
+                } else {
+                    out.push_back(ch);
+                }
+            }
+            return std::string_view(std::define_static_string(out));
+        }
+
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wshadow"
+        QJsonObject schemeToJson(const SPaletteScheme& scheme) {
+            QJsonObject obj;
+            template for (constexpr auto mem : std::define_static_array(std::meta::nonstatic_data_members_of(^^SPaletteScheme, std::meta::access_context::current()))) {
+                constexpr std::string_view key = camelToSnakeStatic(std::meta::identifier_of(mem));
+                obj.insert(QString::fromLatin1(key.data(), static_cast<qsizetype>(key.size())), QString::fromStdString(scheme.[:mem:]));
+            }
+            return obj;
+        }
+#pragma GCC diagnostic pop
+
     } // namespace
 
     bool CThemeEngine::detectSystemDarkMode() {
@@ -411,68 +460,81 @@ namespace loaf {
         const std::string darkSurfHighest = darkToken("surface_container_highest", hslHex(tintH, srcLight ? tintS * 0.8F : tintS, 0.22F));
         const std::string darkPrimary =
             srcLight ? pickPair(darkObj, "primary", val, "inverse_primary", hslHex(pHsl.h, std::max(pHsl.s, 0.4F), 0.76F)) : darkToken("primary", [&]() { return rawPrimary; });
-        const std::string darkOnPrimary   = darkToken("on_primary", hslHex(pHsl.h, pHsl.s * 0.7F, 0.14F));
-        const std::string darkContainer   = darkToken("primary_container", hslHex(pHsl.h, pHsl.s * 0.6F, 0.28F));
-        const std::string darkOnContainer = darkToken("on_primary_container", hslHex(pHsl.h, pHsl.s * 0.5F, 0.92F));
-        const std::string darkSecCont     = darkToken("secondary_container", hslHex(std::fmod(pHsl.h + 25.0F, 360.0F), std::max(pHsl.s * 0.5F, 0.12F), 0.24F));
-        const std::string darkOnSecCont   = darkToken("on_secondary_container", hslHex(std::fmod(pHsl.h + 25.0F, 360.0F), std::max(pHsl.s * 0.4F, 0.10F), 0.90F));
-        const std::string darkTertCont    = darkToken("tertiary_container", hslHex(std::fmod(pHsl.h + 50.0F, 360.0F), std::max(pHsl.s * 0.4F, 0.10F), 0.22F));
-        const std::string rawDarkText     = srcLight ? pickPair(darkObj, "on_surface", val, "inverse_on_surface", []() { return std::string("#e6e2dd"); }) :
-                                                       darkToken("on_surface", [&]() { return pickFirst({&val, &colorsObj}, "foreground", []() { return std::string("#e6e2dd"); }); });
-        const std::string rawDarkMuted    = darkToken("on_surface_variant", hslHex(tintH, 0.12F, 0.72F));
-        const std::string darkText        = ensureContrast(rawDarkText, darkSurf, 9.0F, true);
-        const std::string darkMuted       = ensureContrast(rawDarkMuted, darkSurf, 4.5F, true);
-        const std::string darkOutline     = darkToken("outline", hslHex(tintH, 0.10F, 0.56F));
-        const std::string darkOutlineVar  = darkToken("outline_variant", hslHex(tintH, 0.15F, 0.28F));
+        const std::string    darkOnPrimary   = darkToken("on_primary", hslHex(pHsl.h, pHsl.s * 0.7F, 0.14F));
+        const std::string    darkContainer   = darkToken("primary_container", hslHex(pHsl.h, pHsl.s * 0.6F, 0.28F));
+        const std::string    darkOnContainer = darkToken("on_primary_container", hslHex(pHsl.h, pHsl.s * 0.5F, 0.92F));
+        const std::string    darkSecCont     = darkToken("secondary_container", hslHex(std::fmod(pHsl.h + 25.0F, 360.0F), std::max(pHsl.s * 0.5F, 0.12F), 0.24F));
+        const std::string    darkOnSecCont   = darkToken("on_secondary_container", hslHex(std::fmod(pHsl.h + 25.0F, 360.0F), std::max(pHsl.s * 0.4F, 0.10F), 0.90F));
+        const std::string    darkTertCont    = darkToken("tertiary_container", hslHex(std::fmod(pHsl.h + 50.0F, 360.0F), std::max(pHsl.s * 0.4F, 0.10F), 0.22F));
+        const std::string    rawDarkText     = srcLight ? pickPair(darkObj, "on_surface", val, "inverse_on_surface", []() { return std::string("#e6e2dd"); }) :
+                                                          darkToken("on_surface", [&]() { return pickFirst({&val, &colorsObj}, "foreground", []() { return std::string("#e6e2dd"); }); });
+        const std::string    rawDarkMuted    = darkToken("on_surface_variant", hslHex(tintH, 0.12F, 0.72F));
+        const std::string    darkText        = ensureContrast(rawDarkText, darkSurf, 9.0F, true);
+        const std::string    darkMuted       = ensureContrast(rawDarkMuted, darkSurf, 4.5F, true);
+        const std::string    darkOutline     = darkToken("outline", hslHex(tintH, 0.10F, 0.56F));
+        const std::string    darkOutlineVar  = darkToken("outline_variant", hslHex(tintH, 0.15F, 0.28F));
 
-        const std::string lightBg          = lightToken("background", hslHex(tintH, tintS * 0.6F, 0.98F));
-        const std::string lightSurfLowest  = lightToken("surface_container_lowest", []() { return std::string("#ffffff"); });
-        const std::string lightSurfLow     = lightToken("surface_container_low", hslHex(tintH, tintS * 0.6F, 0.96F));
-        const std::string lightSurf        = lightToken("surface_container", hslHex(tintH, tintS * 0.6F, 0.93F));
-        const std::string lightSurfHigh    = lightToken("surface_container_high", hslHex(tintH, tintS * 0.6F, 0.89F));
-        const std::string lightSurfHighest = lightToken("surface_container_highest", hslHex(tintH, tintS * 0.6F, 0.85F));
-        const std::string lightPrimary     = srcLight ? rawPrimary : pickPair(lightObj, "primary", val, "inverse_primary", hslHex(pHsl.h, std::max(pHsl.s, 0.65F), 0.38F));
-        const std::string lightOnPrimary   = lightToken("on_primary", []() { return std::string("#ffffff"); });
-        const std::string lightContainer   = lightToken("primary_container", hslHex(pHsl.h, std::max(pHsl.s * 0.55F, 0.15F), 0.88F));
-        const std::string lightOnContainer = lightToken("on_primary_container", hslHex(pHsl.h, std::max(pHsl.s * 0.75F, 0.30F), 0.14F));
-        const std::string lightSecCont     = lightToken("secondary_container", hslHex(std::fmod(pHsl.h + 25.0F, 360.0F), std::max(pHsl.s * 0.45F, 0.12F), 0.87F));
-        const std::string lightOnSecCont   = lightToken("on_secondary_container", hslHex(std::fmod(pHsl.h + 25.0F, 360.0F), std::max(pHsl.s * 0.70F, 0.25F), 0.15F));
-        const std::string lightTertCont    = lightToken("tertiary_container", hslHex(std::fmod(pHsl.h + 50.0F, 360.0F), std::max(pHsl.s * 0.35F, 0.10F), 0.88F));
-        const std::string rawLightText     = lightToken("on_surface", [&]() { return srcLight ? std::string("#1d1b19") : toHex(hslToRgb({tintH, 0.12F, 0.12F})); });
-        const std::string rawLightMuted    = lightToken("on_surface_variant", hslHex(tintH, 0.15F, 0.36F));
-        const std::string lightText        = ensureContrast(rawLightText, lightSurf, 9.0F, false);
-        const std::string lightMuted       = ensureContrast(rawLightMuted, lightSurf, 4.5F, false);
-        const std::string lightOutline     = lightToken("outline", hslHex(tintH, 0.12F, 0.48F));
-        const std::string lightOutlineVar  = lightToken("outline_variant", hslHex(tintH, 0.15F, 0.78F));
+        const std::string    lightBg          = lightToken("background", hslHex(tintH, tintS * 0.6F, 0.98F));
+        const std::string    lightSurfLowest  = lightToken("surface_container_lowest", []() { return std::string("#ffffff"); });
+        const std::string    lightSurfLow     = lightToken("surface_container_low", hslHex(tintH, tintS * 0.6F, 0.96F));
+        const std::string    lightSurf        = lightToken("surface_container", hslHex(tintH, tintS * 0.6F, 0.93F));
+        const std::string    lightSurfHigh    = lightToken("surface_container_high", hslHex(tintH, tintS * 0.6F, 0.89F));
+        const std::string    lightSurfHighest = lightToken("surface_container_highest", hslHex(tintH, tintS * 0.6F, 0.85F));
+        const std::string    lightPrimary     = srcLight ? rawPrimary : pickPair(lightObj, "primary", val, "inverse_primary", hslHex(pHsl.h, std::max(pHsl.s, 0.65F), 0.38F));
+        const std::string    lightOnPrimary   = lightToken("on_primary", []() { return std::string("#ffffff"); });
+        const std::string    lightContainer   = lightToken("primary_container", hslHex(pHsl.h, std::max(pHsl.s * 0.55F, 0.15F), 0.88F));
+        const std::string    lightOnContainer = lightToken("on_primary_container", hslHex(pHsl.h, std::max(pHsl.s * 0.75F, 0.30F), 0.14F));
+        const std::string    lightSecCont     = lightToken("secondary_container", hslHex(std::fmod(pHsl.h + 25.0F, 360.0F), std::max(pHsl.s * 0.45F, 0.12F), 0.87F));
+        const std::string    lightOnSecCont   = lightToken("on_secondary_container", hslHex(std::fmod(pHsl.h + 25.0F, 360.0F), std::max(pHsl.s * 0.70F, 0.25F), 0.15F));
+        const std::string    lightTertCont    = lightToken("tertiary_container", hslHex(std::fmod(pHsl.h + 50.0F, 360.0F), std::max(pHsl.s * 0.35F, 0.10F), 0.88F));
+        const std::string    rawLightText     = lightToken("on_surface", [&]() { return srcLight ? std::string("#1d1b19") : toHex(hslToRgb({tintH, 0.12F, 0.12F})); });
+        const std::string    rawLightMuted    = lightToken("on_surface_variant", hslHex(tintH, 0.15F, 0.36F));
+        const std::string    lightText        = ensureContrast(rawLightText, lightSurf, 9.0F, false);
+        const std::string    lightMuted       = ensureContrast(rawLightMuted, lightSurf, 4.5F, false);
+        const std::string    lightOutline     = lightToken("outline", hslHex(tintH, 0.12F, 0.48F));
+        const std::string    lightOutlineVar  = lightToken("outline_variant", hslHex(tintH, 0.15F, 0.78F));
 
-        auto makeMap = [](const std::string& bg, const std::string& lowest, const std::string& low, const std::string& surf, const std::string& high, const std::string& highest,
-                          const std::string& prim, const std::string& onPrim, const std::string& cont, const std::string& onCont, const std::string& sec, const std::string& onSec,
-                          const std::string& tert, const std::string& text, const std::string& muted, const std::string& outline, const std::string& outlineVar) -> QJsonObject {
-            QJsonObject m;
-            m.insert(QStringLiteral("background"), QString::fromStdString(bg));
-            m.insert(QStringLiteral("surface_container_lowest"), QString::fromStdString(lowest));
-            m.insert(QStringLiteral("surface_container_low"), QString::fromStdString(low));
-            m.insert(QStringLiteral("surface_container"), QString::fromStdString(surf));
-            m.insert(QStringLiteral("surface_container_high"), QString::fromStdString(high));
-            m.insert(QStringLiteral("surface_container_highest"), QString::fromStdString(highest));
-            m.insert(QStringLiteral("primary"), QString::fromStdString(prim));
-            m.insert(QStringLiteral("on_primary"), QString::fromStdString(onPrim));
-            m.insert(QStringLiteral("primary_container"), QString::fromStdString(cont));
-            m.insert(QStringLiteral("on_primary_container"), QString::fromStdString(onCont));
-            m.insert(QStringLiteral("secondary_container"), QString::fromStdString(sec));
-            m.insert(QStringLiteral("on_secondary_container"), QString::fromStdString(onSec));
-            m.insert(QStringLiteral("tertiary_container"), QString::fromStdString(tert));
-            m.insert(QStringLiteral("on_surface"), QString::fromStdString(text));
-            m.insert(QStringLiteral("on_surface_variant"), QString::fromStdString(muted));
-            m.insert(QStringLiteral("outline"), QString::fromStdString(outline));
-            m.insert(QStringLiteral("outline_variant"), QString::fromStdString(outlineVar));
-            return m;
+        const SPaletteScheme darkScheme{
+            .background              = darkBg,
+            .surfaceContainerLowest  = darkSurfLowest,
+            .surfaceContainerLow     = darkSurfLow,
+            .surfaceContainer        = darkSurf,
+            .surfaceContainerHigh    = darkSurfHigh,
+            .surfaceContainerHighest = darkSurfHighest,
+            .primary                 = darkPrimary,
+            .onPrimary               = darkOnPrimary,
+            .primaryContainer        = darkContainer,
+            .onPrimaryContainer      = darkOnContainer,
+            .secondaryContainer      = darkSecCont,
+            .onSecondaryContainer    = darkOnSecCont,
+            .tertiaryContainer       = darkTertCont,
+            .onSurface               = darkText,
+            .onSurfaceVariant        = darkMuted,
+            .outline                 = darkOutline,
+            .outlineVariant          = darkOutlineVar,
+        };
+        const SPaletteScheme lightScheme{
+            .background              = lightBg,
+            .surfaceContainerLowest  = lightSurfLowest,
+            .surfaceContainerLow     = lightSurfLow,
+            .surfaceContainer        = lightSurf,
+            .surfaceContainerHigh    = lightSurfHigh,
+            .surfaceContainerHighest = lightSurfHighest,
+            .primary                 = lightPrimary,
+            .onPrimary               = lightOnPrimary,
+            .primaryContainer        = lightContainer,
+            .onPrimaryContainer      = lightOnContainer,
+            .secondaryContainer      = lightSecCont,
+            .onSecondaryContainer    = lightOnSecCont,
+            .tertiaryContainer       = lightTertCont,
+            .onSurface               = lightText,
+            .onSurfaceVariant        = lightMuted,
+            .outline                 = lightOutline,
+            .outlineVariant          = lightOutlineVar,
         };
 
-        const QJsonObject darkMap  = makeMap(darkBg, darkSurfLowest, darkSurfLow, darkSurf, darkSurfHigh, darkSurfHighest, darkPrimary, darkOnPrimary, darkContainer,
-                                             darkOnContainer, darkSecCont, darkOnSecCont, darkTertCont, darkText, darkMuted, darkOutline, darkOutlineVar);
-        const QJsonObject lightMap = makeMap(lightBg, lightSurfLowest, lightSurfLow, lightSurf, lightSurfHigh, lightSurfHighest, lightPrimary, lightOnPrimary, lightContainer,
-                                             lightOnContainer, lightSecCont, lightOnSecCont, lightTertCont, lightText, lightMuted, lightOutline, lightOutlineVar);
+        const QJsonObject darkMap  = schemeToJson(darkScheme);
+        const QJsonObject lightMap = schemeToJson(lightScheme);
 
         QJsonObject       out = darkMap;
         out.insert(QStringLiteral("dark"), darkMap);

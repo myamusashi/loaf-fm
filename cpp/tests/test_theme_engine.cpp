@@ -44,8 +44,30 @@ namespace loaf {
         const std::string   normalized = CThemeEngine::normalizeWallpaperColors(input);
         const QJsonDocument doc        = QJsonDocument::fromJson(QByteArray::fromStdString(normalized));
         QVERIFY(doc.isObject());
-        const QJsonObject val  = doc.object();
-        const QJsonObject dark = val.value(QStringLiteral("dark")).toObject();
+        const QJsonObject val                = doc.object();
+        const QJsonObject dark               = val.value(QStringLiteral("dark")).toObject();
+        const QJsonObject light              = val.value(QStringLiteral("light")).toObject();
+        const QStringList expectedSchemeKeys = {
+            QStringLiteral("background"),
+            QStringLiteral("on_primary"),
+            QStringLiteral("on_primary_container"),
+            QStringLiteral("on_secondary_container"),
+            QStringLiteral("on_surface"),
+            QStringLiteral("on_surface_variant"),
+            QStringLiteral("outline"),
+            QStringLiteral("outline_variant"),
+            QStringLiteral("primary"),
+            QStringLiteral("primary_container"),
+            QStringLiteral("secondary_container"),
+            QStringLiteral("surface_container"),
+            QStringLiteral("surface_container_high"),
+            QStringLiteral("surface_container_highest"),
+            QStringLiteral("surface_container_low"),
+            QStringLiteral("surface_container_lowest"),
+            QStringLiteral("tertiary_container"),
+        };
+        QCOMPARE(dark.keys(), expectedSchemeKeys);
+        QCOMPARE(light.keys(), expectedSchemeKeys);
         QCOMPARE(dark.value(QStringLiteral("background")).toString(), QStringLiteral("#1b1923"));
         QCOMPARE(dark.value(QStringLiteral("surface_container")).toString(), QStringLiteral("#242230"));
         QCOMPARE(dark.value(QStringLiteral("primary")).toString(), QStringLiteral("#bd93f9"));
