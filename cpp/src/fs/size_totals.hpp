@@ -48,8 +48,8 @@ namespace loaf {
         CSizeLane();
         ~CSizeLane();
 
-        CSizeLane(const CSizeLane&)                             = delete;
-        CSizeLane&                  operator=(const CSizeLane&) = delete;
+        CSizeLane(const CSizeLane&)                             = delete ("CSizeLane owns shared worker lane state and cannot be copied");
+        CSizeLane&                  operator=(const CSizeLane&) = delete ("CSizeLane owns shared worker lane state and cannot be copied");
 
         void                        cancel();
         void                        request(std::vector<std::filesystem::path> paths, std::optional<std::filesystem::path> dirRoot, DeliverFn deliver);

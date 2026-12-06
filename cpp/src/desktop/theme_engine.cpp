@@ -372,6 +372,7 @@ namespace loaf {
     }
 
     std::string CThemeEngine::ensureContrast(std::string_view textHex, std::string_view bgHex, float minContrast, bool preferLight) {
+        contract_assert(minContrast >= 1.0F);
         const auto bgRgb   = parseHex(bgHex);
         const auto textRgb = parseHex(textHex);
         if (!bgRgb || !textRgb)

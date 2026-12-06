@@ -29,6 +29,11 @@ namespace loaf {
         }
     };
 
+    template <typename... Ts>
+    struct SOverloaded : Ts... {
+        using Ts::operator()...;
+    };
+
     // Small RAII wrapper for POSIX file descriptors.
     class CScopedFd {
       public:
@@ -36,8 +41,8 @@ namespace loaf {
         explicit CScopedFd(int fd) noexcept : mFd(fd) {}
         ~CScopedFd();
 
-        CScopedFd(const CScopedFd&)            = delete;
-        CScopedFd& operator=(const CScopedFd&) = delete;
+        CScopedFd(const CScopedFd&)            = delete ("CScopedFd is move-only; file descriptors cannot be copied");
+        CScopedFd& operator=(const CScopedFd&) = delete ("CScopedFd is move-only; file descriptors cannot be copied");
 
         CScopedFd(CScopedFd&& other) noexcept;
         CScopedFd&        operator=(CScopedFd&& other) noexcept;

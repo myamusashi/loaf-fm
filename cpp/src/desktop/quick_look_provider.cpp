@@ -15,7 +15,9 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <format>
+#include <utility>
 #include <vector>
 
 namespace loaf {
@@ -65,44 +67,93 @@ namespace loaf {
             return bytes.size();
         }
 
+        struct SLangEntry {
+            std::string_view ext;
+            std::string_view lang;
+        };
+
+        consteval auto buildPreviewLangTable() {
+            std::array<SLangEntry, 67> table = {{
+                {"md", "markdown"},
+                {"markdown", "markdown"},
+                {"rs", "rust"},
+                {"py", "python"},
+                {"pyw", "python"},
+                {"js", "javascript"},
+                {"mjs", "javascript"},
+                {"cjs", "javascript"},
+                {"ts", "javascript"},
+                {"jsx", "javascript"},
+                {"tsx", "javascript"},
+                {"c", "c"},
+                {"h", "c"},
+                {"cpp", "cpp"},
+                {"cc", "cpp"},
+                {"cxx", "cpp"},
+                {"hpp", "cpp"},
+                {"hh", "cpp"},
+                {"java", "java"},
+                {"kt", "java"},
+                {"kts", "java"},
+                {"scala", "java"},
+                {"go", "go"},
+                {"sh", "shell"},
+                {"bash", "shell"},
+                {"zsh", "shell"},
+                {"fish", "shell"},
+                {"nu", "shell"},
+                {"ps1", "shell"},
+                {"bat", "shell"},
+                {"cmd", "shell"},
+                {"nix", "nix"},
+                {"lua", "lua"},
+                {"sql", "sql"},
+                {"html", "markup"},
+                {"htm", "markup"},
+                {"xml", "markup"},
+                {"svg", "markup"},
+                {"qml", "markup"},
+                {"xhtml", "markup"},
+                {"css", "css"},
+                {"scss", "css"},
+                {"sass", "css"},
+                {"less", "css"},
+                {"json", "json"},
+                {"json5", "json"},
+                {"jsonc", "json"},
+                {"yaml", "yaml"},
+                {"yml", "yaml"},
+                {"toml", "yaml"},
+                {"ini", "yaml"},
+                {"conf", "yaml"},
+                {"cfg", "yaml"},
+                {"properties", "yaml"},
+                {"rb", "c_like"},
+                {"php", "c_like"},
+                {"swift", "c_like"},
+                {"hs", "c_like"},
+                {"ml", "c_like"},
+                {"ex", "c_like"},
+                {"exs", "c_like"},
+                {"erl", "c_like"},
+                {"clj", "c_like"},
+                {"zig", "c_like"},
+                {"dart", "c_like"},
+                {"r", "c_like"},
+                {"jl", "c_like"},
+            }};
+            std::ranges::sort(table, {}, &SLangEntry::ext);
+            return table;
+        }
+
+        constexpr auto kPreviewLangTable = buildPreviewLangTable();
+
     } // namespace
 
     std::string_view CQuickLookProvider::previewLanguage(std::string_view ext) {
-        if (ext == "md" || ext == "markdown")
-            return "markdown";
-        if (ext == "rs")
-            return "rust";
-        if (ext == "py" || ext == "pyw")
-            return "python";
-        if (ext == "js" || ext == "mjs" || ext == "cjs" || ext == "ts" || ext == "jsx" || ext == "tsx")
-            return "javascript";
-        if (ext == "c" || ext == "h")
-            return "c";
-        if (ext == "cpp" || ext == "cc" || ext == "cxx" || ext == "hpp" || ext == "hh")
-            return "cpp";
-        if (ext == "java" || ext == "kt" || ext == "kts" || ext == "scala")
-            return "java";
-        if (ext == "go")
-            return "go";
-        if (ext == "sh" || ext == "bash" || ext == "zsh" || ext == "fish" || ext == "nu" || ext == "ps1" || ext == "bat" || ext == "cmd")
-            return "shell";
-        if (ext == "nix")
-            return "nix";
-        if (ext == "lua")
-            return "lua";
-        if (ext == "sql")
-            return "sql";
-        if (ext == "html" || ext == "htm" || ext == "xml" || ext == "svg" || ext == "qml" || ext == "xhtml")
-            return "markup";
-        if (ext == "css" || ext == "scss" || ext == "sass" || ext == "less")
-            return "css";
-        if (ext == "json" || ext == "json5" || ext == "jsonc")
-            return "json";
-        if (ext == "yaml" || ext == "yml" || ext == "toml" || ext == "ini" || ext == "conf" || ext == "cfg" || ext == "properties")
-            return "yaml";
-        if (ext == "rb" || ext == "php" || ext == "swift" || ext == "hs" || ext == "ml" || ext == "ex" || ext == "exs" || ext == "erl" || ext == "clj" || ext == "zig" ||
-            ext == "dart" || ext == "r" || ext == "jl")
-            return "c_like";
+        const auto it = std::ranges::lower_bound(kPreviewLangTable, ext, {}, &SLangEntry::ext);
+        if (it != kPreviewLangTable.end() && it->ext == ext)
+            return it->lang;
         return "text";
     }
 

@@ -185,9 +185,8 @@ namespace loaf {
     }
 
     std::string CNetworkService::normalizedServer(std::string_view server) {
-        const auto [host, unusedPort] = splitServer(server);
-        (void)unusedPort;
-        std::string out = trimCopy(host);
+        const auto [host, _] = splitServer(server);
+        std::string out      = trimCopy(host);
         while (!out.empty() && out.back() == '.')
             out.pop_back();
         return toLowerCopy(out);

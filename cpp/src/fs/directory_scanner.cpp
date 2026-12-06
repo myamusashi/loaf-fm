@@ -25,8 +25,8 @@ namespace loaf {
                     (void)::closedir(mHandle);
             }
 
-            CScopedDir(const CScopedDir&)                   = delete;
-            CScopedDir&        operator=(const CScopedDir&) = delete;
+            CScopedDir(const CScopedDir&)                   = delete ("CScopedDir is non-copyable; DIR* handles cannot be duplicated");
+            CScopedDir&        operator=(const CScopedDir&) = delete ("CScopedDir is non-copyable; DIR* handles cannot be duplicated");
 
             [[nodiscard]] DIR* get() const noexcept {
                 return mHandle;

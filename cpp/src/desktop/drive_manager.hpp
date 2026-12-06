@@ -39,12 +39,12 @@ namespace loaf {
 
     class CDriveManager {
       public:
-        using UsageFn     = std::function<std::optional<std::pair<std::uint64_t, std::uint64_t>>(std::string_view)>;
-        using RemovableFn = std::function<bool(std::string_view)>;
+        using UsageFn     = std::function_ref<std::optional<std::pair<std::uint64_t, std::uint64_t>>(std::string_view)>;
+        using RemovableFn = std::function_ref<bool(std::string_view)>;
 
         [[nodiscard]] static std::optional<std::pair<std::uint64_t, std::uint64_t>> statvfsMount(std::string_view mount);
         [[nodiscard]] static std::string                                            mountpointOfJson(std::string_view blockObjectJson);
-        [[nodiscard]] static std::vector<SDrive>                                    parseLsblk(std::string_view json, const UsageFn& usage, const RemovableFn& removable);
+        [[nodiscard]] static std::vector<SDrive>                                    parseLsblk(std::string_view json, UsageFn usage, RemovableFn removable);
         [[nodiscard]] static std::vector<SDrive>                                    parseMtpDevices(std::string_view json);
         [[nodiscard]] static std::vector<SDrive>                                    listBlock();
         [[nodiscard]] static std::vector<SDrive>                                    list();

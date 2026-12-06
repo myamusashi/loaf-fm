@@ -179,27 +179,34 @@ namespace loaf {
     } // namespace
 
     std::optional<EArchiveKind> CArchiveService::kindOf(const std::filesystem::path& path) {
-        const std::string lower = toLowerAscii(path.filename().string());
-        if (lower.ends_with(".tar.gz") || lower.ends_with(".tgz"))
-            return EArchiveKind::TarGz;
-        if (lower.ends_with(".tar.xz") || lower.ends_with(".txz"))
-            return EArchiveKind::TarXz;
-        if (lower.ends_with(".tar.bz2") || lower.ends_with(".tbz2"))
-            return EArchiveKind::TarBz2;
-        if (lower.ends_with(".tar.zst") || lower.ends_with(".tzst"))
-            return EArchiveKind::TarZst;
-        if (lower.ends_with(".tar"))
-            return EArchiveKind::Tar;
-        if (lower.ends_with(".zip") || lower.ends_with(".jar") || lower.ends_with(".apk"))
-            return EArchiveKind::Zip;
-        if (lower.ends_with(".7z"))
-            return EArchiveKind::SevenZip;
-        if (lower.ends_with(".rar"))
-            return EArchiveKind::Rar;
-        if (lower.ends_with(".cpio"))
-            return EArchiveKind::Cpio;
-        if (lower.ends_with(".iso"))
-            return EArchiveKind::Iso;
+        struct SSuffixKind {
+            std::string_view suffix;
+            EArchiveKind     kind;
+        };
+        // Compound suffixes (.tar.*) must precede .tar so they match first.
+        static constexpr std::array<SSuffixKind, 16> kSuffixes = {{
+            {".tar.gz", EArchiveKind::TarGz},
+            {".tgz", EArchiveKind::TarGz},
+            {".tar.xz", EArchiveKind::TarXz},
+            {".txz", EArchiveKind::TarXz},
+            {".tar.bz2", EArchiveKind::TarBz2},
+            {".tbz2", EArchiveKind::TarBz2},
+            {".tar.zst", EArchiveKind::TarZst},
+            {".tzst", EArchiveKind::TarZst},
+            {".tar", EArchiveKind::Tar},
+            {".zip", EArchiveKind::Zip},
+            {".jar", EArchiveKind::Zip},
+            {".apk", EArchiveKind::Zip},
+            {".7z", EArchiveKind::SevenZip},
+            {".rar", EArchiveKind::Rar},
+            {".cpio", EArchiveKind::Cpio},
+            {".iso", EArchiveKind::Iso},
+        }};
+        const std::string                            lower     = toLowerAscii(path.filename().string());
+        for (const auto& entry : kSuffixes) {
+            if (lower.ends_with(entry.suffix))
+                return entry.kind;
+        }
         return std::nullopt;
     }
 
