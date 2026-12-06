@@ -225,6 +225,8 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/fs/file_pane_model.cpp
     cpp/src/desktop/theme_engine.hpp
     cpp/src/desktop/theme_engine.cpp
+    cpp/src/desktop/app_dbus_service.hpp
+    cpp/src/desktop/app_dbus_service.cpp
     cpp/src/desktop/clipboard_service.hpp
     cpp/src/desktop/clipboard_service.cpp
     cpp/src/desktop/input_event_filter.hpp
