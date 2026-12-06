@@ -1,6 +1,7 @@
 #pragma once
 
 #include "qdbusargument.h"
+#include "qjsonobject.h"
 #include "qlist.h"
 #include "qmetatype.h"
 #include "qstring.h"
@@ -43,6 +44,8 @@ namespace loaf {
     class CPortalDbusCodec {
       public:
         static void                      registerMetaTypes();
+        [[nodiscard]] static QJsonObject buildRequestObject(const QString& kind, const QString& handle, const QString& appId, const QString& parentWindow, const QString& title,
+                                                            const QVariantMap& options);
         [[nodiscard]] static QString     buildRequestJson(const QString& kind, const QString& handle, const QString& appId, const QString& parentWindow, const QString& title,
                                                           const QVariantMap& options);
         [[nodiscard]] static QVariantMap resultsFromJson(const QString& json);

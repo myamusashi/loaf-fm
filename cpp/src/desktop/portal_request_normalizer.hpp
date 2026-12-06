@@ -10,6 +10,7 @@
 namespace loaf::portal {
 
     [[nodiscard]] bool                 isValidDbusRequestHandle(std::string_view handle);
+    [[nodiscard]] TResult<QJsonObject> normalizeRequest(const QJsonObject& value);
     [[nodiscard]] TResult<QJsonObject> normalizeRequest(std::string_view rawJson);
     [[nodiscard]] std::string          normalizeRequestJson(std::string_view rawJson);
 

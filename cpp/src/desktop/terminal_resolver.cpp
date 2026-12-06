@@ -14,23 +14,29 @@
 #include <algorithm>
 #include <cctype>
 #include <fstream>
-#include <sstream>
+#include <functional>
+#include <unordered_map>
 
 namespace loaf {
     namespace {
 
         std::optional<std::string> readTextFile(const std::filesystem::path& path) {
-            std::ifstream in(path);
+            std::ifstream in(path, std::ios::binary | std::ios::ate);
             if (!in.is_open())
                 return std::nullopt;
-            std::ostringstream ss;
-            ss << in.rdbuf();
-            return ss.str();
+            const auto sz = in.tellg();
+            if (sz < 0)
+                return std::nullopt;
+            std::string out(static_cast<std::size_t>(sz), '\0');
+            in.seekg(0, std::ios::beg);
+            if (!out.empty() && !in.read(out.data(), static_cast<std::streamsize>(out.size())))
+                return std::nullopt;
+            return out;
         }
 
-        std::vector<std::string> splitLines(std::string_view text) {
-            std::vector<std::string> lines;
-            std::size_t              start = 0;
+        template <typename Fn>
+        void forEachLine(std::string_view text, Fn&& fn) {
+            std::size_t start = 0;
             while (start < text.size()) {
                 std::size_t end = text.find('\n', start);
                 if (end == std::string_view::npos)
@@ -38,10 +44,10 @@ namespace loaf {
                 std::string_view line = text.substr(start, end - start);
                 if (!line.empty() && line.back() == '\r')
                     line.remove_suffix(1);
-                lines.emplace_back(line);
+                if (!fn(line))
+                    break;
                 start = end < text.size() ? end + 1 : end;
             }
-            return lines;
         }
 
         struct STerminalSpec {
@@ -123,25 +129,29 @@ namespace loaf {
             const auto content = readTextFile(path);
             if (!content)
                 return std::nullopt;
-            bool inGroup = group.empty();
-            for (const std::string& rawLine : splitLines(*content)) {
+            bool                       inGroup = group.empty();
+            std::optional<std::string> found;
+            forEachLine(*content, [&](std::string_view rawLine) {
                 const std::string line = trimCopy(rawLine);
                 if (line.starts_with('[') && line.ends_with(']') && line.size() >= 2) {
                     inGroup = std::string_view(line).substr(1, line.size() - 2) == group;
-                    continue;
+                    return true;
                 }
                 if (!inGroup)
-                    continue;
+                    return true;
                 const std::size_t eq = line.find('=');
                 if (eq == std::string::npos)
-                    continue;
+                    return true;
                 if (trimCopy(std::string_view(line).substr(0, eq)) == key) {
                     const std::string val = trimCopy(std::string_view(line).substr(eq + 1));
-                    if (!val.empty())
-                        return val;
+                    if (!val.empty()) {
+                        found = val;
+                        return false;
+                    }
                 }
-            }
-            return std::nullopt;
+                return true;
+            });
+            return found;
         }
 
         std::optional<SResolvedTerminal> resolveDesktopTerminalWith(std::string_view desktop, const CTerminalResolver::WhichFn& whichFn, const std::filesystem::path& cfgDir) {
@@ -235,19 +245,24 @@ namespace loaf {
     }
 
     std::string CTerminalResolver::availableTerminalOptionsJson(std::string_view themeName) {
-        const auto installed = CDesktopAppRegistry::allApps();
+        const auto                                                                 installed = CDesktopAppRegistry::allAppsShared();
+        std::unordered_map<std::string, std::string, SStringHash, std::equal_to<>> iconByBin;
+        iconByBin.reserve(installed->size());
+        for (const auto& app : *installed) {
+            if (app.icon.empty())
+                continue;
+            const auto toks = CDesktopLauncher::tokenize(app.exec);
+            if (!toks.empty())
+                iconByBin.try_emplace(std::filesystem::path(toks.front()).filename().string(), app.icon);
+        }
+
         QJsonArray options;
         for (const auto& spec : builtinTerminalSpecs()) {
             if (!which(spec.bin))
                 continue;
             std::string iconName = "utilities-terminal";
-            for (const auto& app : installed) {
-                const auto toks = CDesktopLauncher::tokenize(app.exec);
-                if (!toks.empty() && std::filesystem::path(toks.front()).filename().string() == spec.bin && !app.icon.empty()) {
-                    iconName = app.icon;
-                    break;
-                }
-            }
+            if (const auto it = iconByBin.find(spec.bin); it != iconByBin.end())
+                iconName = it->second;
             QJsonObject obj;
             obj.insert(QStringLiteral("value"), QString::fromUtf8(spec.bin.data(), static_cast<qsizetype>(spec.bin.size())));
             const auto label = terminalDisplayName(spec.bin);

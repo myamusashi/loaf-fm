@@ -144,12 +144,14 @@ namespace loaf::portal {
 
     TResult<QJsonObject> normalizeRequest(std::string_view rawJson) {
         QJsonParseError     err{};
-        const QJsonDocument doc = QJsonDocument::fromJson(QByteArray(rawJson.data(), static_cast<qsizetype>(rawJson.size())), &err);
+        const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromRawData(rawJson.data(), static_cast<qsizetype>(rawJson.size())), &err);
         if (err.error != QJsonParseError::NoError || !doc.isObject())
             return std::unexpected(SError::invalidArgument("malformed request: " + err.errorString().toStdString()));
+        return normalizeRequest(doc.object());
+    }
 
-        const QJsonObject value   = doc.object();
-        const auto        kindOpt = jsonOptString(value, QStringLiteral("kind"));
+    TResult<QJsonObject> normalizeRequest(const QJsonObject& value) {
+        const auto kindOpt = jsonOptString(value, QStringLiteral("kind"));
         if (!kindOpt)
             return std::unexpected(SError::invalidArgument("request kind is missing"));
         const std::string& kind = *kindOpt;

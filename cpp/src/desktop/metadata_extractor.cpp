@@ -144,7 +144,7 @@ namespace loaf {
                 if (!state || (state->cancelled && state->cancelled()) || res.cancelled)
                     return;
                 if (res.ok && !res.stdoutText.empty()) {
-                    const QJsonDocument doc = QJsonDocument::fromJson(QByteArray(res.stdoutText.data(), static_cast<qsizetype>(res.stdoutText.size())));
+                    const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromRawData(res.stdoutText.data(), static_cast<qsizetype>(res.stdoutText.size())));
                     if (doc.isArray()) {
                         for (const QJsonValue& val : doc.array()) {
                             if (!val.isObject())
@@ -203,56 +203,60 @@ namespace loaf {
     }
 
     void CMetadataExtractor::populateFromExifObject(const QJsonObject& obj, const std::unordered_set<std::string>& want, std::unordered_map<std::string, std::string>& out) {
-        const auto put = [&](const std::string& key, std::string val) {
-            if (!val.empty() && want.contains(key))
+        const auto putIfWanted = [&](const std::string& key, std::initializer_list<const char*> exifKeys) {
+            if (!want.contains(key))
+                return;
+            if (std::string val = jsonFieldStr(obj, exifKeys); !val.empty())
                 out[key] = std::move(val);
         };
         if (want.contains("dimensions")) {
             const std::string w = jsonFieldStr(obj, {"ImageWidth", "ExifImageWidth"});
             const std::string h = jsonFieldStr(obj, {"ImageHeight", "ExifImageHeight"});
             if (!w.empty() && !h.empty())
-                put("dimensions", std::format("{} x {}", w, h));
+                out["dimensions"] = std::format("{} x {}", w, h);
         }
-        put("mime_type", jsonFieldStr(obj, {"MIMEType"}));
-        put("date_taken", jsonFieldStr(obj, {"DateTimeOriginal", "CreateDate", "MediaCreateDate"}));
-        put("camera_make", jsonFieldStr(obj, {"Make"}));
-        put("camera_model", jsonFieldStr(obj, {"Model"}));
-        put("camera_id", jsonFieldStr(obj, {"SerialNumber", "InternalSerialNumber", "CameraID", "BodySerialNumber", "UniqueCameraModel"}));
-        put("iso", jsonFieldStr(obj, {"ISO", "ISOSpeedRatings"}));
-        const std::string fnum = jsonFieldStr(obj, {"FNumber", "Aperture", "ApertureValue"});
-        if (!fnum.empty())
-            put("aperture", (fnum.starts_with('f') || fnum.starts_with('F')) ? fnum : ("f/" + fnum));
-        put("exposure_time", jsonFieldStr(obj, {"ExposureTime", "ShutterSpeed", "ShutterSpeedValue"}));
-        put("focal_length", jsonFieldStr(obj, {"FocalLength"}));
-        put("lens_model", jsonFieldStr(obj, {"LensModel", "LensID", "Lens"}));
-        put("flash", jsonFieldStr(obj, {"Flash"}));
+        putIfWanted("mime_type", {"MIMEType"});
+        putIfWanted("date_taken", {"DateTimeOriginal", "CreateDate", "MediaCreateDate"});
+        putIfWanted("camera_make", {"Make"});
+        putIfWanted("camera_model", {"Model"});
+        putIfWanted("camera_id", {"SerialNumber", "InternalSerialNumber", "CameraID", "BodySerialNumber", "UniqueCameraModel"});
+        putIfWanted("iso", {"ISO", "ISOSpeedRatings"});
+        if (want.contains("aperture")) {
+            const std::string fnum = jsonFieldStr(obj, {"FNumber", "Aperture", "ApertureValue"});
+            if (!fnum.empty())
+                out["aperture"] = (fnum.starts_with('f') || fnum.starts_with('F')) ? fnum : ("f/" + fnum);
+        }
+        putIfWanted("exposure_time", {"ExposureTime", "ShutterSpeed", "ShutterSpeedValue"});
+        putIfWanted("focal_length", {"FocalLength"});
+        putIfWanted("lens_model", {"LensModel", "LensID", "Lens"});
+        putIfWanted("flash", {"Flash"});
         if (want.contains("gps")) {
             const std::string pos = jsonFieldStr(obj, {"GPSPosition"});
             if (!pos.empty()) {
-                put("gps", pos);
+                out["gps"] = pos;
             } else {
                 const std::string lat = jsonFieldStr(obj, {"GPSLatitude"});
                 const std::string lon = jsonFieldStr(obj, {"GPSLongitude"});
                 if (!lat.empty() && !lon.empty())
-                    put("gps", std::format("{}, {}", lat, lon));
+                    out["gps"] = std::format("{}, {}", lat, lon);
             }
         }
-        put("color_space", jsonFieldStr(obj, {"ColorSpace"}));
-        put("orientation", jsonFieldStr(obj, {"Orientation"}));
-        put("duration", jsonFieldStr(obj, {"Duration", "MediaDuration"}));
-        put("bitrate", jsonFieldStr(obj, {"AvgBitrate", "AudioBitrate", "VideoBitrate"}));
-        put("frame_rate", jsonFieldStr(obj, {"VideoFrameRate"}));
-        put("video_codec", jsonFieldStr(obj, {"VideoCodec", "CompressorID", "CompressorName"}));
-        put("audio_codec", jsonFieldStr(obj, {"AudioFormat", "AudioCodec", "AudioEncoding"}));
-        put("title", jsonFieldStr(obj, {"Title"}));
-        put("artist", jsonFieldStr(obj, {"Artist", "AlbumArtist", "Composer"}));
-        put("album", jsonFieldStr(obj, {"Album"}));
-        put("genre", jsonFieldStr(obj, {"Genre"}));
-        put("track", jsonFieldStr(obj, {"Track", "TrackNumber"}));
-        put("year", jsonFieldStr(obj, {"Year", "ContentCreateDate"}));
-        put("author", jsonFieldStr(obj, {"Author", "Creator"}));
-        put("pages", jsonFieldStr(obj, {"PageCount", "Pages"}));
-        put("creator_tool", jsonFieldStr(obj, {"CreatorTool", "Software", "Producer", "Application"}));
+        putIfWanted("color_space", {"ColorSpace"});
+        putIfWanted("orientation", {"Orientation"});
+        putIfWanted("duration", {"Duration", "MediaDuration"});
+        putIfWanted("bitrate", {"AvgBitrate", "AudioBitrate", "VideoBitrate"});
+        putIfWanted("frame_rate", {"VideoFrameRate"});
+        putIfWanted("video_codec", {"VideoCodec", "CompressorID", "CompressorName"});
+        putIfWanted("audio_codec", {"AudioFormat", "AudioCodec", "AudioEncoding"});
+        putIfWanted("title", {"Title"});
+        putIfWanted("artist", {"Artist", "AlbumArtist", "Composer"});
+        putIfWanted("album", {"Album"});
+        putIfWanted("genre", {"Genre"});
+        putIfWanted("track", {"Track", "TrackNumber"});
+        putIfWanted("year", {"Year", "ContentCreateDate"});
+        putIfWanted("author", {"Author", "Creator"});
+        putIfWanted("pages", {"PageCount", "Pages"});
+        putIfWanted("creator_tool", {"CreatorTool", "Software", "Producer", "Application"});
     }
 
     CMetadataExtractor::TMetadataBatch CMetadataExtractor::extractBatch(const std::vector<std::string>& paths, const std::vector<std::string>& requested) {
