@@ -4,6 +4,7 @@
 #include "../desktop/desktop_app_registry.hpp"
 #include "../desktop/desktop_integration.hpp"
 #include "../desktop/desktop_launcher.hpp"
+#include "../desktop/drive_manager.hpp"
 #include "../desktop/file_info_provider.hpp"
 #include "../desktop/icon_resolver.hpp"
 #include "../desktop/metadata_extractor.hpp"
@@ -23,6 +24,7 @@
 #include "../network/smb_discovery.hpp"
 #include "admin_snapshot.hpp"
 #include "core_helpers.hpp"
+#include "drive_controller.hpp"
 #include "message.hpp"
 #include "operation_tracker.hpp"
 #include "settings_store.hpp"
@@ -103,31 +105,6 @@ namespace loaf {
             return arr;
         }
 
-        QJsonObject driveToJson(const SDrive& d) {
-            QJsonObject o;
-            o.insert(QStringLiteral("name"), QString::fromStdString(d.name));
-            o.insert(QStringLiteral("device"), QString::fromStdString(d.device));
-            o.insert(QStringLiteral("disk"), QString::fromStdString(d.disk));
-            o.insert(QStringLiteral("mount_point"), QString::fromStdString(d.mountPoint));
-            o.insert(QStringLiteral("is_mounted"), d.isMounted);
-            o.insert(QStringLiteral("is_external"), d.isExternal);
-            o.insert(QStringLiteral("is_locked"), d.isLocked);
-            o.insert(QStringLiteral("is_encrypted"), d.isEncrypted);
-            o.insert(QStringLiteral("crypt_device"), QString::fromStdString(d.cryptDevice));
-            o.insert(QStringLiteral("fs_type"), QString::fromStdString(d.fsType));
-            o.insert(QStringLiteral("total_bytes"), static_cast<qint64>(d.totalBytes));
-            o.insert(QStringLiteral("used_bytes"), static_cast<qint64>(d.usedBytes));
-            o.insert(QStringLiteral("free_bytes"), static_cast<qint64>(d.freeBytes));
-            o.insert(QStringLiteral("total_str"), QString::fromStdString(d.totalStr));
-            o.insert(QStringLiteral("used_str"), QString::fromStdString(d.usedStr));
-            o.insert(QStringLiteral("free_str"), QString::fromStdString(d.freeStr));
-            o.insert(QStringLiteral("percent"), d.percent);
-            o.insert(QStringLiteral("model"), QString::fromStdString(d.model));
-            o.insert(QStringLiteral("provider"), QString::fromStdString(d.provider));
-            o.insert(QStringLiteral("icon"), QString::fromStdString(d.icon));
-            return o;
-        }
-
         QJsonObject profileToJson(const SNetworkProfile& p) {
             const auto  mp        = CNetworkService::findMountPoint(p);
             const bool  connected = mp.has_value();
@@ -162,7 +139,7 @@ namespace loaf {
     } // namespace
 
     CLoafCore::CLoafCore(QObject* parent) :
-        QObject(parent), mOperationTracker(new COperationTracker(this)), mShareController(new CShareController(this)), mIsDark(false),
+        QObject(parent), mOperationTracker(new COperationTracker(this)), mShareController(new CShareController(this)), mDriveController(new CDriveController(this)), mIsDark(false),
         mWallpaperColorsJson(QString::fromStdString(CThemeEngine::readWallpaperColors())), mHostname(QString::fromStdString(CThemeEngine::readSystemHostname())),
         mDeviceType(QString::fromStdString(CThemeEngine::detectDeviceType())),
         mPcName(QString::fromStdString(CSettingsStore::get("pcName").value_or(CSettingsStore::getOr("pcCustomName", "")))), mIconTheme(QStringLiteral("hicolor")),
@@ -173,6 +150,10 @@ namespace loaf {
         connect(mShareController, &CShareController::shareLinkReady, this, &CLoafCore::share_link_ready);
         connect(mShareController, &CShareController::shareLinkError, this, &CLoafCore::share_link_error);
         connect(mShareController, &CShareController::notify, this, &CLoafCore::notify);
+        connect(mDriveController, &CDriveController::drivesJsonChanged, this, &CLoafCore::drives_jsonChanged);
+        connect(mDriveController, &CDriveController::notify, this, &CLoafCore::notify);
+        connect(mDriveController, &CDriveController::operationFinished, this, &CLoafCore::operation_finished);
+        connect(mDriveController, &CDriveController::passwordRequired, this, &CLoafCore::password_required);
 
         QDBusConnection bus = QDBusConnection::sessionBus();
         if (bus.isConnected()) {
@@ -182,16 +163,13 @@ namespace loaf {
 
         mColorsDirWatcher    = new CFolderWatcher(this);
         mColorsTargetWatcher = new CFolderWatcher(this);
-        mDeviceWatcher       = new CDeviceWatcher(this);
         connect(mColorsDirWatcher, &CFolderWatcher::directoryChanged, this, &CLoafCore::reloadWallpaperColors);
         connect(mColorsTargetWatcher, &CFolderWatcher::directoryChanged, this, &CLoafCore::reloadWallpaperColors);
-        connect(mDeviceWatcher, &CDeviceWatcher::devicesChanged, this, &CLoafCore::load_drives);
         syncColorsWatchers();
 
         loadNetworkProfiles();
         load_places();
         refresh_frequent_dirs();
-        load_drives();
         refreshTrashEmpty();
 
         // Defer subprocess/PATH startup probes off the GUI thread.
@@ -215,6 +193,10 @@ namespace loaf {
     CLoafCore::~CLoafCore() {
         mDispatcher.invalidate();
         mOperationTracker->cancelAll();
+    }
+
+    QString CLoafCore::drivesJson() const {
+        return mDriveController->drivesJson();
     }
 
     QString CLoafCore::operationsJson() const {
@@ -691,129 +673,31 @@ namespace loaf {
     }
 
     void CLoafCore::load_drives() {
-        const auto token = mDispatcher.token();
-        runInteractive([this, token]() {
-            auto       drives = CDriveManager::list();
-            QJsonArray arr;
-            for (const auto& d : drives)
-                arr.append(driveToJson(d));
-            const QString json = QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact));
-            CGuiDispatcher::post(token, [this, drives = std::move(drives), json]() mutable {
-                mDrives = std::move(drives);
-                if (mDrivesJson != json) {
-                    mDrivesJson = json;
-                    emit drives_jsonChanged();
-                }
-            });
-        });
+        mDriveController->loadDrives();
     }
 
     void CLoafCore::mount_drive(const QString& device) {
-        const auto        token = mDispatcher.token();
-        const std::string dev   = device.toStdString();
-        CDriveManager::startMount(dev, [this, token, device](TResult<std::string> res) mutable {
-            CGuiDispatcher::post(token, [this, res = std::move(res), device]() {
-                QJsonObject out;
-                out.insert(QStringLiteral("action"), QStringLiteral("mount"));
-                out.insert(QStringLiteral("device"), device);
-                out.insert(QStringLiteral("reload_drives"), true);
-                if (res.has_value()) {
-                    out.insert(QStringLiteral("mount_point"), QString::fromStdString(*res));
-                    emit operation_finished(QStringLiteral("drive"), true, QString::fromUtf8(QJsonDocument(out).toJson(QJsonDocument::Compact)));
-                } else {
-                    emit notify(QStringLiteral("error"), res.error().toQString());
-                    emit operation_finished(QStringLiteral("drive"), false, QString::fromUtf8(QJsonDocument(out).toJson(QJsonDocument::Compact)));
-                }
-            });
-        });
+        mDriveController->mountDrive(device);
     }
 
     void CLoafCore::unmount_drive(const QString& device) {
-        const auto        token = mDispatcher.token();
-        const std::string dev   = device.toStdString();
-        CDriveManager::startUnmount(dev, [this, token, device](TResult<void> res) mutable {
-            CGuiDispatcher::post(token, [this, res = std::move(res), device]() {
-                QJsonObject out;
-                out.insert(QStringLiteral("action"), QStringLiteral("unmount"));
-                out.insert(QStringLiteral("device"), device);
-                out.insert(QStringLiteral("reload_drives"), true);
-                if (!res.has_value())
-                    emit notify(QStringLiteral("error"), res.error().toQString());
-                emit operation_finished(QStringLiteral("drive"), res.has_value(), QString::fromUtf8(QJsonDocument(out).toJson(QJsonDocument::Compact)));
-            });
-        });
+        mDriveController->unmountDrive(device);
     }
 
     void CLoafCore::eject_drive(const QString& disk) {
-        const auto        token  = mDispatcher.token();
-        const std::string d      = disk.toStdString();
-        const auto        drives = mDrives;
-        CDriveManager::startEject(d, drives, [this, token](TResult<void> res) mutable {
-            CGuiDispatcher::post(token, [this, res = std::move(res)]() {
-                QJsonObject out;
-                out.insert(QStringLiteral("action"), QStringLiteral("eject"));
-                out.insert(QStringLiteral("reload_drives"), true);
-                if (!res.has_value())
-                    emit notify(QStringLiteral("error"), res.error().toQString());
-                emit operation_finished(QStringLiteral("drive"), res.has_value(), QString::fromUtf8(QJsonDocument(out).toJson(QJsonDocument::Compact)));
-            });
-        });
+        mDriveController->ejectDrive(disk);
     }
 
-    void CLoafCore::unlock_drive(const QString& device, const QString& password, bool) {
-        if (password.isEmpty()) {
-            QJsonObject req;
-            req.insert(QStringLiteral("kind"), QStringLiteral("luks"));
-            req.insert(QStringLiteral("device"), device);
-            emit password_required(QString::fromUtf8(QJsonDocument(req).toJson(QJsonDocument::Compact)));
-            return;
-        }
-        const auto        token = mDispatcher.token();
-        const std::string dev   = device.toStdString();
-        const std::string pw    = password.toStdString();
-        CDriveManager::startUnlock(dev, pw, [this, token, device](TResult<std::string> res) mutable {
-            CGuiDispatcher::post(token, [this, res = std::move(res), device]() {
-                QJsonObject out;
-                out.insert(QStringLiteral("action"), QStringLiteral("unlock"));
-                out.insert(QStringLiteral("device"), device);
-                out.insert(QStringLiteral("reload_drives"), true);
-                if (res.has_value()) {
-                    out.insert(QStringLiteral("mount_point"), QString::fromStdString(*res));
-                    emit operation_finished(QStringLiteral("drive"), true, QString::fromUtf8(QJsonDocument(out).toJson(QJsonDocument::Compact)));
-                } else {
-                    emit notify(QStringLiteral("error"), res.error().toQString());
-                    emit operation_finished(QStringLiteral("drive"), false, QString::fromUtf8(QJsonDocument(out).toJson(QJsonDocument::Compact)));
-                }
-            });
-        });
+    void CLoafCore::unlock_drive(const QString& device, const QString& password, bool remember) {
+        mDriveController->unlockDrive(device, password, remember);
     }
 
     void CLoafCore::lock_drive(const QString& cryptDevice) {
-        const auto        token = mDispatcher.token();
-        const std::string dev   = cryptDevice.toStdString();
-        CDriveManager::startLock(dev, [this, token](TResult<void> res) mutable {
-            CGuiDispatcher::post(token, [this, res = std::move(res)]() {
-                QJsonObject out;
-                out.insert(QStringLiteral("action"), QStringLiteral("lock"));
-                out.insert(QStringLiteral("reload_drives"), true);
-                if (!res.has_value())
-                    emit notify(QStringLiteral("error"), res.error().toQString());
-                emit operation_finished(QStringLiteral("drive"), res.has_value(), QString::fromUtf8(QJsonDocument(out).toJson(QJsonDocument::Compact)));
-            });
-        });
+        mDriveController->lockDrive(cryptDevice);
     }
 
     void CLoafCore::rename_drive(const QString& device, const QString& label) {
-        const auto        token = mDispatcher.token();
-        const std::string dev   = device.toStdString();
-        const std::string lbl   = label.toStdString();
-        CDriveManager::startSetLabel(dev, lbl, [this, token](TResult<void> res) mutable {
-            CGuiDispatcher::post(token, [this, res = std::move(res)]() {
-                if (!res.has_value())
-                    emit notify(QStringLiteral("error"), res.error().toQString());
-                load_drives();
-            });
-        });
+        mDriveController->renameDrive(device, label);
     }
 
     void CLoafCore::transfer(const QString& pathsJson, const QString& destDir, const QString& mode, const QString& resolution) {

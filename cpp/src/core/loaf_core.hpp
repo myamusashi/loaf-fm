@@ -1,6 +1,5 @@
 #pragma once
 
-#include "../desktop/drive_manager.hpp"
 #include "../network/network_service.hpp"
 #include "gui_dispatcher.hpp"
 #include "undo_stack.hpp"
@@ -17,7 +16,7 @@
 
 namespace loaf {
 
-    class CDeviceWatcher;
+    class CDriveController;
     class CFolderWatcher;
     class COperationTracker;
     class CShareController;
@@ -78,9 +77,7 @@ namespace loaf {
         [[nodiscard]] QString placesJson() const {
             return mPlacesJson;
         }
-        [[nodiscard]] QString drivesJson() const {
-            return mDrivesJson;
-        }
+        [[nodiscard]] QString drivesJson() const;
         [[nodiscard]] QString operationsJson() const;
         [[nodiscard]] QString frequentDirsJson() const {
             return mFrequentDirsJson;
@@ -282,9 +279,9 @@ namespace loaf {
 
         COperationTracker*           mOperationTracker    = nullptr;
         CShareController*            mShareController     = nullptr;
+        CDriveController*            mDriveController     = nullptr;
         CFolderWatcher*              mColorsDirWatcher    = nullptr;
         CFolderWatcher*              mColorsTargetWatcher = nullptr;
-        CDeviceWatcher*              mDeviceWatcher       = nullptr;
         std::filesystem::path        mWatchedColorsDir;
         std::string                  mWatchedColorsFile;
         std::filesystem::path        mWatchedColorsTargetDir;
@@ -297,7 +294,6 @@ namespace loaf {
         QString                      mPcName;
         QString                      mIconTheme;
         QString                      mPlacesJson           = QStringLiteral("[]");
-        QString                      mDrivesJson           = QStringLiteral("[]");
         QString                      mFrequentDirsJson     = QStringLiteral("[]");
         QString                      mNetworkProfilesJson  = QStringLiteral("[]");
         QString                      mSmbProfilesJson      = QStringLiteral("[]");
@@ -307,7 +303,6 @@ namespace loaf {
         bool                         mLowEndHardware       = false;
         bool                         mSmbDiscoveryEnabled  = true;
 
-        std::vector<SDrive>          mDrives;
         std::vector<SNetworkProfile> mNetworkProfiles;
         CUndoStack                   mUndoStack;
         bool                         mUndoBusy = false;
