@@ -42,6 +42,8 @@
         pname = "loaf-tests";
         inherit version src;
 
+        hardeningDisable = ["fortify"];
+
         nativeBuildInputs = [
             cmake
             ninja
