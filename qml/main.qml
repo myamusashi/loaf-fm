@@ -41,7 +41,8 @@ ApplicationWindow {
     property bool pcOpened: false
     readonly property var pcView: pcLoader.item
     property int settingsTab: 0
-    property bool isEditingPath: false
+    property alias isEditingPath: topToolbar.isEditingPath
+    readonly property alias searchInput: topToolbar.searchInput
     property bool keyboardNavActive: false
     property bool splitView: false
     readonly property bool showHidden: activePane ? activePane.engine.show_hidden : false
@@ -220,7 +221,7 @@ ApplicationWindow {
             if (pcOpened)
                 pcUnloadTimer.restart();
             if (activeView === "files")
-                searchRow.syncSearchBox();
+                topToolbar.searchBar.syncSearchBox();
         }
         if (pendingMountDevice.length > 0 && activeView !== pendingMountView)
             cancelDriveOpen();
@@ -229,6 +230,7 @@ ApplicationWindow {
     onCurrentTabChanged: if (!movingTab)
         cancelDriveOpen()
     onActivePaneChanged: {
+        topToolbar.searchBar.syncSearchBox();
         viewPrefs.refreshMode();
         if (window.engine)
             viewPrefs.syncPane(window.engine);
@@ -414,7 +416,7 @@ ApplicationWindow {
 
     readonly property bool isAuxView: activeView === "settings" || activeView === "pc"
     readonly property bool anyModalOpen: textPrompts.standardPromptVisible || !!(propsDialog && propsDialog.visible) || !!(conflictDialog && conflictDialog.visible) || !!(passwordModalLoader.item && passwordModalLoader.item.visible) || !!(batchRename && batchRename.visible) || !!(confirmDialogLoader.item && confirmDialogLoader.item.visible) || !!(placeEditLoader.item && placeEditLoader.item.visible) || !!(customizePlacesLoader.item && customizePlacesLoader.item.visible) || !!(networkDialogLoader.item && networkDialogLoader.item.visible) || !!(symlinkModalLoader.item && symlinkModalLoader.item.visible) || !!(customizeContextMenuDialogLoader.item && customizeContextMenuDialogLoader.item.visible) || window.isEditingPath
-    readonly property bool gridKeyboardReady: activeView === "files" && !searchInput.activeFocus && !sidebar.keyboardHasFocus && !newTabToolbarButton.activeFocus && !newWindowToolbarButton.activeFocus && !refreshToolbarButton.activeFocus && !pathInput.activeFocus && !anyModalOpen && !!activePane && activePane.renamingPath === ""
+    readonly property bool gridKeyboardReady: activeView === "files" && !searchInput.activeFocus && !sidebar.keyboardHasFocus && !topToolbar.toolbarButtonHasFocus && !topToolbar.pathBar.inputActiveFocus && !anyModalOpen && !!activePane && activePane.renamingPath === ""
     // helpers used by the panes and dialogs
 
     // Reloads the visible panes from scratch, for changes a listing diff
@@ -1833,14 +1835,12 @@ ApplicationWindow {
     }
 
     function startEditingPath() {
-        pathInput.text = window.activeView === "pc" ? "pc://" : (window.activeView === "settings" ? window.settingsUrl() : ((engine.location_kind === "dir" || engine.location_kind === "mtp" || engine.location_kind === "archive") ? engine.current_path : ""));
-        isEditingPath = true;
-        pathInput.forceActiveFocus();
-        pathInput.selectAll();
+        var initialText = window.activeView === "pc" ? "pc://" : (window.activeView === "settings" ? window.settingsUrl() : ((engine.location_kind === "dir" || engine.location_kind === "mtp" || engine.location_kind === "archive") ? engine.current_path : ""));
+        topToolbar.pathBar.beginEdit(initialText);
     }
 
-    function commitPathEdit() {
-        var raw = pathInput.text.trim();
+    function commitPathEdit(rawOverride) {
+        var raw = (typeof rawOverride === "string" ? rawOverride : topToolbar.pathBar.inputText).trim();
         isEditingPath = false;
         var parsed = sessionController.parseLocationInput(raw, window.settingsSlugs);
         if (parsed.kind === "pc") {
@@ -1863,872 +1863,100 @@ ApplicationWindow {
         anchors.fill: parent
         spacing: 10
         z: 1
-        RowLayout {
+        TopToolbar {
+            id: topToolbar
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             Layout.topMargin: 14
             Layout.leftMargin: 20
             Layout.rightMargin: 20
-            spacing: window.width < 760 ? 8 : 10
-
-            Rectangle {
-                id: adminBadge
-                visible: NativeBridge.isAdmin
-                Layout.preferredWidth: adminRow.implicitWidth + 24
-                Layout.preferredHeight: 42
-                radius: theme.pillRadius(width, height)
-                color: theme.dangerContainer
-                RowLayout {
-                    id: adminRow
-                    anchors.centerIn: parent
-                    spacing: 8
-                    LoafIcon {
-                        name: "shield-check"
-                        size: 18
-                        color: theme.danger
-                    }
-                    Text {
-                        text: qsTr("Admin")
-                        color: theme.danger
-                        font.pixelSize: theme.fs(14)
-                        font.bold: true
-                    }
+            appTheme: theme
+            coreBackend: core
+            engine: window.engine
+            activeView: window.activeView
+            isAuxView: window.isAuxView
+            searchScope: window.searchScope
+            hostWidth: window.width
+            settingsUrlText: window.settingsUrl()
+            settingsTabLabel: window.settingsTabName()
+            viewMenuOpen: !!(viewMenuLoader.item && viewMenuLoader.item.visible)
+            emptyTrashArmed: window.emptyTrashArmed
+            onBackRequested: {
+                if (engine.is_searching_everywhere) {
+                    engine.clear_search();
+                    searchInput.text = "";
+                } else if (window.isAuxView) {
+                    window.showFiles();
+                } else {
+                    engine.go_back();
                 }
             }
-            Rectangle {
-                id: navChip
-                Layout.preferredHeight: 42
-                radius: theme.pillRadius(width, height)
-                color: theme.backdropSurface(theme.surfaceContainer)
-                // Ruleset: every floating pill carries a 1px outlineVariant
-                // border at rest; focus/active upgrades to 2px primary.
-                border.width: 1
-                border.color: theme.outlineAlpha(theme.outlineVariant)
-                Behavior on border.color {
-                    enabled: theme.animate
-                    ColorAnimation {
-                        duration: theme.durationFast
-                    }
-                }
-                readonly property bool canBack: engine.can_go_back || window.isAuxView || engine.is_searching_everywhere
-                readonly property bool canForward: engine.can_go_forward && !window.isAuxView && !engine.is_searching_everywhere
-                readonly property bool showBack: theme.toolbarOperations !== "hidden"
-                readonly property bool showForward: theme.toolbarOperations === "always" || (theme.toolbarOperations === "auto" && canForward)
-                readonly property bool showRefresh: window.activeView === "files" || window.activeView === "pc"
-                readonly property int actionCount: (showBack ? 1 : 0) + (showForward ? 1 : 0) + (showRefresh ? 1 : 0)
-                visible: actionCount > 0
-                Layout.preferredWidth: actionCount === 1 ? 44 : (36 * actionCount + 10)
-                Layout.minimumWidth: Layout.preferredWidth
-                opacity: (canBack || canForward || showRefresh) ? 1.0 : 0.45
-
-                RowLayout {
-                    anchors.centerIn: parent
-                    spacing: 2
-                    TopIconButton {
-                        visible: navChip.showBack
-                        iconName: "caret-left"
-                        systemIcon: "go-previous-symbolic"
-                        enabled: navChip.canBack
-                        accessibleName: qsTr("Back")
-                        onClicked: {
-                            if (engine.is_searching_everywhere) {
-                                engine.clear_search();
-                                searchInput.text = "";
-                            } else if (window.isAuxView) {
-                                window.showFiles();
-                            } else {
-                                engine.go_back();
-                            }
-                        }
-                    }
-                    TopIconButton {
-                        visible: navChip.showForward
-                        enabled: navChip.canForward
-                        iconName: "caret-right"
-                        systemIcon: "go-next-symbolic"
-                        accessibleName: qsTr("Forward")
-                        onClicked: engine.go_forward()
-                    }
-                    TopIconButton {
-                        id: refreshToolbarButton
-                        visible: navChip.showRefresh
-                        iconName: "arrow-clockwise"
-                        systemIcon: "view-refresh-symbolic"
-                        accessibleName: qsTr("Refresh")
-                        activeFocusOnTab: true
-                        Keys.onSpacePressed: clicked()
-                        Keys.onReturnPressed: clicked()
-                        Keys.onEnterPressed: clicked()
-                        onClicked: window.refreshCurrentView()
-                    }
+            onForwardRequested: engine.go_forward()
+            onRefreshRequested: window.refreshCurrentView()
+            onNewTabRequested: window.newTab((engine.location_kind === "dir" || engine.location_kind === "mtp") ? engine.current_path : "")
+            onNewWindowRequested: core.open_new_window((engine.location_kind === "dir" || engine.location_kind === "mtp") ? engine.current_path : "")
+            onStartPathEditRequested: window.startEditingPath()
+            onCommitPathEditRequested: function (rawPath) {
+                window.commitPathEdit(rawPath);
+            }
+            onCancelPathEditRequested: globalKeyHandler.forceActiveFocus()
+            onDefocusInputsRequested: window.defocusInputs()
+            onPathBarContextRequested: function (sceneX, sceneY) {
+                if (engine.location_kind === "dir")
+                    contextMenuHost.openCrumbMenu(engine.current_path, sceneX, sceneY);
+            }
+            onCrumbClicked: function (path) {
+                engine.set_path(path);
+            }
+            onCrumbMiddleClicked: function (path) {
+                window.newTab(path);
+            }
+            onCrumbContextRequested: function (path, sceneX, sceneY) {
+                contextMenuHost.openCrumbMenu(path, sceneX, sceneY);
+            }
+            onCrumbDropped: function (drop, destPath, dropAreaItem) {
+                var paths = window.urlsToPaths(drop.urls).filter(function (p) {
+                    return p !== destPath;
+                });
+                if (paths.length === 0)
+                    return;
+                var asCopy = (drop.source === dragProxy) ? dragManager.asCopy : (drop.proposedAction === Qt.CopyAction);
+                drop.accept(asCopy ? Qt.CopyAction : Qt.MoveAction);
+                if (dragManager.isRmb) {
+                    var pt = dropAreaItem.mapToItem(window.contentItem, drop.x, drop.y);
+                    window.showRmbDropMenu(pt.x, pt.y, paths, destPath);
+                } else {
+                    window.handleDrop(paths, destPath, asCopy);
                 }
             }
-
-            Rectangle {
-                id: windowTabsChip
-                visible: theme.showNewTabButton || theme.showNewWindowButton
-                Layout.preferredHeight: 42
-                Layout.preferredWidth: (theme.showNewTabButton && theme.showNewWindowButton) ? 82 : 44
-                Layout.minimumWidth: Layout.preferredWidth
-                radius: theme.pillRadius(width, height)
-                color: theme.backdropSurface(theme.surfaceContainer)
-                border.width: 1
-                border.color: theme.outlineAlpha(theme.outlineVariant)
-                Behavior on border.color {
-                    enabled: theme.animate
-                    ColorAnimation {
-                        duration: theme.durationFast
-                    }
-                }
-
-                RowLayout {
-                    anchors.centerIn: parent
-                    spacing: 2
-                    TopIconButton {
-                        id: newTabToolbarButton
-                        visible: theme.showNewTabButton
-                        iconName: "tabs"
-                        systemIcon: "tab-new-symbolic"
-                        accessibleName: qsTr("New tab (Ctrl+T)")
-                        activeFocusOnTab: true
-                        Keys.onSpacePressed: clicked()
-                        Keys.onReturnPressed: clicked()
-                        Keys.onEnterPressed: clicked()
-                        onClicked: window.newTab((engine.location_kind === "dir" || engine.location_kind === "mtp") ? engine.current_path : "")
-                    }
-                    TopIconButton {
-                        id: newWindowToolbarButton
-                        visible: theme.showNewWindowButton
-                        iconName: "app-window"
-                        systemIcon: "window-new-symbolic"
-                        accessibleName: qsTr("New window (Ctrl+N)")
-                        activeFocusOnTab: true
-                        Keys.onSpacePressed: clicked()
-                        Keys.onReturnPressed: clicked()
-                        Keys.onEnterPressed: clicked()
-                        onClicked: core.open_new_window((engine.location_kind === "dir" || engine.location_kind === "mtp") ? engine.current_path : "")
-                    }
-                }
+            onShowFilesRequested: window.showFiles()
+            onEscapeSearchRequested: globalKeyHandler.forceActiveFocus()
+            onSearchDownRequested: {
+                window.keyboardNavActive = true;
+                window.activePane.moveSelection(0, 1, false);
+                globalKeyHandler.forceActiveFocus();
             }
-
-            // Path bar: breadcrumbs, or a text field (Ctrl+L) with Tab completion.
-            Rectangle {
-                id: pathBar
-                Layout.fillWidth: true
-                Layout.minimumWidth: 140
-                Layout.preferredHeight: 42
-                radius: theme.pillRadius(width, height)
-                color: theme.backdropSurface(window.isEditingPath ? theme.surfaceContainerHighest : theme.surfaceContainer)
-                border.width: window.isEditingPath ? 2 : 1
-                border.color: window.isEditingPath ? theme.primary : theme.outlineAlpha(theme.outlineVariant)
-                Behavior on border.color {
-                    enabled: theme.animate
-                    ColorAnimation {
-                        duration: theme.durationFast
-                    }
-                }
-                Behavior on border.width {
-                    enabled: theme.animate
-                    NumberAnimation {
-                        duration: theme.durationFast
-                    }
-                }
-                clip: true
-
-                MouseArea {
-                    id: pathBarMouse
-                    anchors.fill: parent
-                    enabled: !window.isEditingPath
-                    acceptedButtons: Qt.LeftButton | Qt.RightButton
-                    cursorShape: theme.pathBarMode === "text" ? Qt.IBeamCursor : Qt.ArrowCursor
-                    onClicked: function (mouse) {
-                        if (mouse.button === Qt.RightButton) {
-                            if (engine.location_kind === "dir") {
-                                var pt = mapToItem(window.contentItem, mouse.x, mouse.y);
-                                contextMenuHost.openCrumbMenu(engine.current_path, pt.x, pt.y);
-                            }
-                        } else if (theme.pathBarMode === "text") {
-                            window.startEditingPath();
-                        } else {
-                            window.defocusInputs();
-                        }
-                    }
-                    onDoubleClicked: window.startEditingPath()
-                }
-
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: 14
-                    anchors.rightMargin: 6
-                    spacing: 8
-                    visible: window.isEditingPath || theme.pathBarMode === "text"
-
-                    LoafIcon {
-                        name: window.activeView === "pc" ? (core.device_type === "laptop" ? "laptop" : "desktop") : (window.activeView === "settings" ? "gear" : (engine.location_kind === "search" ? "magnifying-glass" : "folder"))
-                        size: 16
-                        color: theme.primary
-                    }
-                    TextInput {
-                        id: pathInput
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        visible: window.isEditingPath
-                        color: theme.textMain
-                        font.pixelSize: theme.fs(13)
-                        font.family: theme.monoFont
-                        selectByMouse: true
-                        verticalAlignment: TextInput.AlignVCenter
-                        clip: true
-                        Accessible.role: Accessible.EditableText
-                        Accessible.name: qsTr("Location")
-                        Keys.onReturnPressed: window.commitPathEdit()
-                        Keys.onEnterPressed: window.commitPathEdit()
-                        Keys.onEscapePressed: {
-                            window.isEditingPath = false;
-                            globalKeyHandler.forceActiveFocus();
-                        }
-                        Keys.onTabPressed: function (event) {
-                            var done = core.complete_path(text, engine.show_hidden);
-                            if (done !== text) {
-                                text = done;
-                                cursorPosition = text.length;
-                            }
-                            event.accepted = true;
-                        }
-                        onActiveFocusChanged: {
-                            if (!activeFocus && window.isEditingPath) {
-                                Qt.callLater(function () {
-                                    if (window.isEditingPath && !pathInput.activeFocus) {
-                                        window.isEditingPath = false;
-                                    }
-                                });
-                            }
-                        }
-                    }
-                    // Read-only path mirror for "text only" mode.
-                    Text {
-                        visible: !window.isEditingPath
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        text: window.activeView === "pc" ? "pc://" : (window.activeView === "settings" ? window.settingsUrl() : ((engine.location_kind === "dir" || engine.location_kind === "archive" || engine.location_kind === "mtp") ? engine.current_path : engine.location_kind + "://"))
-                        color: theme.textMain
-                        font.pixelSize: theme.fs(13)
-                        font.family: theme.monoFont
-                        elide: Text.ElideMiddle
-                        verticalAlignment: Text.AlignVCenter
-                        Accessible.role: Accessible.StaticText
-                        Accessible.name: qsTr("Current location")
-                    }
-                    TopIconButton {
-                        visible: window.isEditingPath
-                        iconName: "check"
-                        accessibleName: qsTr("Go")
-                        onClicked: window.commitPathEdit()
-                    }
-                }
-
-                ListView {
-                    id: breadcrumbs
-                    anchors.fill: parent
-                    anchors.leftMargin: 12
-                    anchors.rightMargin: 12
-                    orientation: ListView.Horizontal
-                    spacing: 4
-                    clip: true
-                    visible: !window.isEditingPath && window.activeView === "files" && theme.pathBarMode !== "text"
-                    model: JSON.parse(engine.breadcrumbs_json || "[]")
-                    onCountChanged: Qt.callLater(positionViewAtEnd)
-                    interactive: contentWidth > width
-                    boundsBehavior: Flickable.StopAtBounds
-
-                    add: Transition {
-                        enabled: theme.animate
-                        ParallelAnimation {
-                            NumberAnimation {
-                                property: "opacity"
-                                from: 0.0
-                                to: 1.0
-                                duration: 180
-                                easing.type: Easing.OutCubic
-                            }
-                            NumberAnimation {
-                                property: "scale"
-                                from: 0.8
-                                to: 1.0
-                                duration: 200
-                                easing.type: Easing.OutBack
-                            }
-                        }
-                    }
-                    displaced: Transition {
-                        enabled: theme.animate
-                        NumberAnimation {
-                            properties: "x,y"
-                            duration: 220
-                            easing.type: Easing.OutCubic
-                        }
-                    }
-
-                    delegate: RowLayout {
-                        id: crumbDelegate
-                        required property var modelData
-                        required property int index
-                        height: breadcrumbs.height
-                        spacing: 4
-
-                        Item {
-                            id: chip
-                            Layout.preferredHeight: 32
-                            Layout.preferredWidth: chipRow.implicitWidth + 22
-                            readonly property var nextCrumb: breadcrumbs.model[crumbDelegate.index + 1]
-                            readonly property bool isCurrent: !crumbDelegate.modelData.is_forward && (!nextCrumb || nextCrumb.is_forward)
-                            readonly property bool dropHover: chipDrop.containsDrag
-                            Accessible.role: Accessible.Button
-                            Accessible.name: crumbDelegate.modelData.name
-
-                            Rectangle {
-                                anchors.fill: parent
-                                radius: theme.pillRadius(width, height)
-                                color: chip.dropHover ? theme.primaryContainer : (crumbDelegate.modelData.is_forward ? "transparent" : (chip.isCurrent ? theme.secondaryContainer : theme.hoverOverlay))
-                                border.color: chip.dropHover ? theme.primary : (crumbDelegate.modelData.is_forward ? theme.outlineAlpha(theme.outline) : "transparent")
-                                border.width: (chip.dropHover || crumbDelegate.modelData.is_forward) ? 1 : 0
-                                opacity: (chip.dropHover || chip.isCurrent || crumbDelegate.modelData.is_forward || chipMouse.containsMouse) ? 1.0 : 0.0
-                                Behavior on opacity {
-                                    enabled: theme.animate
-                                    NumberAnimation {
-                                        duration: theme.durationFast
-                                    }
-                                }
-                            }
-
-                            DropArea {
-                                id: chipDrop
-                                anchors.fill: parent
-                                enabled: crumbDelegate.modelData.path.indexOf("/") === 0
-                                keys: ["text/uri-list"]
-                                onDropped: function (drop) {
-                                    var dest = crumbDelegate.modelData.path;
-                                    var paths = window.urlsToPaths(drop.urls).filter(function (p) {
-                                        return p !== dest;
-                                    });
-                                    if (paths.length === 0)
-                                        return;
-                                    var asCopy = (drop.source === dragProxy) ? dragManager.asCopy : (drop.proposedAction === Qt.CopyAction);
-                                    drop.accept(asCopy ? Qt.CopyAction : Qt.MoveAction);
-                                    if (dragManager.isRmb) {
-                                        var pt = chipDrop.mapToItem(window.contentItem, drop.x, drop.y);
-                                        window.showRmbDropMenu(pt.x, pt.y, paths, dest);
-                                    } else {
-                                        window.handleDrop(paths, dest, asCopy);
-                                    }
-                                }
-                            }
-
-                            RowLayout {
-                                id: chipRow
-                                anchors.centerIn: parent
-                                spacing: 6
-                                LoafIcon {
-                                    visible: crumbDelegate.modelData.is_root_place && theme.iconSource === "phosphor"
-                                    name: crumbDelegate.modelData.icon || "folder"
-                                    size: 15
-                                    color: chip.isCurrent ? theme.secondaryContainerFg : theme.textMain
-                                }
-                                Image {
-                                    visible: crumbDelegate.modelData.is_root_place && theme.iconSource !== "phosphor"
-                                    source: visible ? window.systemIcon(crumbDelegate.modelData.system_icon || "folder") : ""
-                                    Layout.preferredWidth: 15
-                                    Layout.preferredHeight: 15
-                                    sourceSize.width: 32
-                                    sourceSize.height: 32
-                                    fillMode: Image.PreserveAspectFit
-                                }
-                                Text {
-                                    text: crumbDelegate.modelData.name
-                                    color: crumbDelegate.modelData.is_forward ? theme.textMuted : (chip.isCurrent ? theme.secondaryContainerFg : (chipMouse.containsMouse ? theme.textMain : theme.textMuted))
-                                    font.pixelSize: theme.fs(12)
-                                    font.bold: chip.isCurrent
-                                }
-                            }
-
-                            MouseArea {
-                                id: chipMouse
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
-                                onClicked: function (m) {
-                                    var path = crumbDelegate.modelData.path;
-                                    if (m.button === Qt.MiddleButton) {
-                                        window.newTab(path);
-                                    } else if (m.button === Qt.RightButton) {
-                                        var pt = mapToItem(window.contentItem, m.x, m.y);
-                                        contextMenuHost.openCrumbMenu(path, pt.x, pt.y);
-                                    } else {
-                                        engine.set_path(path);
-                                    }
-                                }
-                            }
-                        }
-                        LoafIcon {
-                            visible: crumbDelegate.index < breadcrumbs.count - 1
-                            name: "caret-right"
-                            size: 11
-                            color: theme.outline
-                            Layout.alignment: Qt.AlignVCenter
-                        }
-                    }
-                }
-
-                // PC / Settings breadcrumbs: the place, then the settings tab.
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: 12
-                    spacing: 6
-                    visible: window.activeView !== "files" && !window.isEditingPath && theme.pathBarMode !== "text"
-
-                    RowLayout {
-                        visible: window.activeView === "settings"
-                        spacing: 6
-                        LoafIcon {
-                            name: "gear"
-                            size: 15
-                            color: theme.textMuted
-                        }
-                        Text {
-                            text: qsTr("Settings")
-                            color: theme.textMuted
-                            font.pixelSize: theme.fs(12)
-                        }
-                    }
-                    LoafIcon {
-                        visible: window.activeView === "settings"
-                        name: "caret-right"
-                        size: 11
-                        color: theme.outline
-                        Layout.alignment: Qt.AlignVCenter
-                    }
-                    Rectangle {
-                        Layout.preferredHeight: 30
-                        Layout.preferredWidth: curCrumb.implicitWidth + 20
-                        radius: theme.pillRadius(width, height)
-                        color: theme.secondaryContainer
-                        RowLayout {
-                            id: curCrumb
-                            anchors.centerIn: parent
-                            spacing: 6
-                            LoafIcon {
-                                visible: window.activeView === "pc"
-                                name: core.device_type === "laptop" ? "laptop" : "desktop"
-                                size: 15
-                                color: theme.secondaryContainerFg
-                            }
-                            Text {
-                                text: window.activeView === "pc" ? (core.pc_name || core.hostname || qsTr("This PC")) : window.settingsTabName()
-                                color: theme.secondaryContainerFg
-                                font.pixelSize: theme.fs(12)
-                                font.bold: true
-                            }
-                        }
-                    }
-                    Item {
-                        Layout.fillWidth: true
-                    }
-                }
+            onSearchActivateRequested: {
+                if (window.activePane.selectedCount === 0 && engine.item_count > 0)
+                    window.activePane.selectRow(0, false, false);
+                window.activePane.openSelected();
             }
-
-            // Search: typing filters this folder; the pills search below
-            // this folder or the whole home folder in the background.
-            Rectangle {
-                id: searchBar
-                Layout.fillWidth: true
-                Layout.preferredHeight: 42
-                Layout.preferredWidth: (searchInput.activeFocus || engine.is_searching_everywhere) ? (window.width < 900 ? 280 : 380) : (window.width < 900 ? 180 : 220)
-                Layout.minimumWidth: window.width < 760 ? 80 : 120
-                Layout.maximumWidth: searchBar.Layout.preferredWidth
-                radius: theme.pillRadius(width, height)
-                color: theme.backdropSurface(searchInput.activeFocus ? theme.surfaceContainerHighest : theme.surfaceContainer)
-                border.width: searchInput.activeFocus ? 2 : 1
-                border.color: searchInput.activeFocus ? theme.primary : theme.outlineAlpha(theme.outlineVariant)
-
-                Behavior on Layout.preferredWidth {
-                    enabled: theme.animate
-                    SpringAnimation {
-                        spring: theme.springFast
-                        damping: theme.springFastDamping
-                    }
-                }
-                Behavior on color {
-                    enabled: theme.animate
-                    ColorAnimation {
-                        duration: theme.durationFast
-                    }
-                }
-                Behavior on border.color {
-                    enabled: theme.animate
-                    ColorAnimation {
-                        duration: theme.durationFast
-                    }
-                }
-
-                RowLayout {
-                    id: searchRow
-                    anchors.fill: parent
-                    anchors.leftMargin: 14
-                    anchors.rightMargin: 6
-                    spacing: 6
-
-                    LoafIcon {
-                        name: engine.searching ? "hourglass" : "magnifying-glass"
-                        size: 16
-                        color: searchInput.activeFocus ? theme.primary : theme.outline
-                    }
-
-                    TextInput {
-                        id: searchInput
-                        Layout.fillWidth: true
-                        color: theme.textMain
-                        font.pixelSize: theme.fs(13)
-                        selectByMouse: true
-                        clip: true
-                        verticalAlignment: TextInput.AlignVCenter
-                        Accessible.role: Accessible.EditableText
-                        Accessible.name: qsTr("Search")
-
-                        Text {
-                            text: window.activeView === "settings" ? qsTr("Search settings…") : (engine.is_searching_everywhere ? qsTr("Search…") : qsTr("Filter this folder…"))
-                            color: theme.outline
-                            font.pixelSize: theme.fs(13)
-                            visible: !searchInput.text && !searchInput.activeFocus
-                            anchors.verticalCenter: parent.verticalCenter
-                        }
-
-                        onTextChanged: {
-                            if (window.activeView === "pc")
-                                window.showFiles();
-                            if (window.activeView !== "files")
-                                return;
-                            if (engine.is_searching_everywhere)
-                                searchDebounce.restart();
-                            else
-                                engine.set_filter(text);
-                        }
-                        Keys.onEscapePressed: function (event) {
-                            if (text.length > 0) {
-                                text = "";
-                            } else {
-                                if (engine.is_searching_everywhere)
-                                    engine.clear_search();
-                                globalKeyHandler.forceActiveFocus();
-                            }
-                            event.accepted = true;
-                        }
-                        Keys.onDownPressed: function (event) {
-                            window.keyboardNavActive = true;
-                            window.activePane.moveSelection(0, 1, false);
-                            globalKeyHandler.forceActiveFocus();
-                            event.accepted = true;
-                        }
-                        Keys.onReturnPressed: function (event) {
-                            if (window.activePane.selectedCount === 0 && engine.item_count > 0)
-                                window.activePane.selectRow(0, false, false);
-                            window.activePane.openSelected();
-                            event.accepted = true;
-                        }
-                    }
-
-                    // Keep the box in step with the pane: navigating clears the
-                    // filter in the backend, and each pane/tab has its own.
-                    function syncSearchBox() {
-                        if (window.activeView !== "files")
-                            return;
-                        var want = engine.is_searching_everywhere ? engine.search_query : engine.filter_text;
-                        if (searchInput.text !== want)
-                            searchInput.text = want;
-                    }
-                    Connections {
-                        target: window.engine
-                        function onFilter_textChanged() {
-                            if (!window.engine.is_searching_everywhere)
-                                searchRow.syncSearchBox();
-                        }
-                        function onCurrent_pathChanged() {
-                            if (!window.engine.is_searching_everywhere)
-                                searchRow.syncSearchBox();
-                        }
-                    }
-                    Connections {
-                        target: window
-                        function onActivePaneChanged() {
-                            searchRow.syncSearchBox();
-                        }
-                    }
-
-                    Timer {
-                        id: searchDebounce
-                        interval: 250
-                        onTriggered: {
-                            if (searchInput.text.trim().length > 0)
-                                engine.search(searchInput.text, window.searchScope, theme.searchContents);
-                        }
-                    }
-                    TopIconButton {
-                        id: searchSettingsBtn
-                        visible: window.activeView === "files"
-                        iconName: "sliders-horizontal"
-                        small: true
-                        accessibleName: qsTr("Search settings")
-                        onClicked: {
-                            var p = mapToItem(window.contentItem, 0, height + 4);
-                            window.openLazy(searchSettingsMenuLoader, "openAt", [p.x, p.y]);
-                        }
-                    }
-
-                    TopIconButton {
-                        visible: engine.is_searching_everywhere || searchInput.text.length > 0
-                        iconName: "x"
-                        small: true
-                        accessibleName: qsTr("Clear search")
-                        onClicked: {
-                            searchInput.text = "";
-                            if (engine.is_searching_everywhere)
-                                engine.clear_search();
-                        }
-                    }
-                }
+            onSearchSettingsRequested: function (sceneX, sceneY) {
+                window.openLazy(searchSettingsMenuLoader, "openAt", [sceneX, sceneY]);
             }
-            // M3E segmented pair: one pill silhouette, two independent
-            // buttons. The group clip gives the outer corners the full pill
-            // radius while each half paints its own small radius, so the seam
-            // corners read square and the pair reads as connected.
-            Rectangle {
-                id: viewBtnGroup
-                visible: window.activeView === "files"
-                Layout.preferredHeight: 42
-                Layout.preferredWidth: 42 + 1 + viewTextRow.implicitWidth + 20
-                Layout.minimumWidth: 42 + 1 + viewTextRow.implicitWidth + 20
-                radius: theme.pillRadius(width, height)
-                color: theme.backdropSurface(theme.surfaceContainer)
-                border.width: viewIconBtn.activeFocus || viewTextView.activeFocus ? 2 : 1
-                border.color: viewIconBtn.activeFocus || viewTextView.activeFocus ? theme.primary : theme.outlineAlpha(theme.outlineVariant)
-                clip: true
-
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.margins: 1
-                    spacing: 0
-
-                    Rectangle {
-                        id: viewIconBtn
-                        Layout.fillHeight: true
-                        Layout.preferredWidth: 42
-                        Layout.minimumWidth: 42
-                        color: "transparent"
-                        activeFocusOnTab: true
-                        Accessible.role: Accessible.Button
-                        Accessible.name: qsTr("Toggle view mode")
-                        Accessible.onPressAction: viewIconBtn.toggleView()
-                        Keys.onReturnPressed: viewIconBtn.toggleView()
-                        Keys.onEnterPressed: viewIconBtn.toggleView()
-                        Keys.onSpacePressed: function (event) {
-                            viewIconBtn.toggleView();
-                            event.accepted = true;
-                        }
-
-                        function toggleView() {
-                            viewPrefs.toggleView();
-                        }
-
-                        Rectangle {
-                            x: 0
-                            y: 0
-                            width: viewIconBtn.height
-                            height: viewIconBtn.height
-                            radius: theme.pillRadius(width, height)
-                            color: viewIconArea.containsMouse || viewIconArea.pressed ? theme.secondaryContainer : "transparent"
-                        }
-                        Rectangle {
-                            x: viewIconBtn.height / 2
-                            y: 0
-                            width: viewIconBtn.width - viewIconBtn.height / 2
-                            height: viewIconBtn.height
-                            radius: theme.radiusS
-                            color: viewIconArea.containsMouse || viewIconArea.pressed ? theme.secondaryContainer : "transparent"
-                        }
-
-                        LoafIcon {
-                            anchors.centerIn: parent
-                            name: engine.view_mode === "list" ? "list" : "squares-four"
-                            size: 16
-                            color: viewIconArea.containsMouse || viewIconArea.pressed ? theme.secondaryContainerFg : theme.primary
-                        }
-
-                        MouseArea {
-                            id: viewIconArea
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onEntered: if (typeof tooltip !== "undefined")
-                                tooltip.show(viewIconBtn, viewIconBtn.accessibleName)
-                            onExited: if (typeof tooltip !== "undefined")
-                                tooltip.hide(viewIconBtn)
-                            onClicked: viewIconBtn.toggleView()
-                        }
-                    }
-
-                    Rectangle {
-                        id: viewSeam
-                        Layout.fillHeight: true
-                        Layout.preferredWidth: 1
-                        color: theme.outlineAlpha(theme.outlineVariant)
-                    }
-
-                    Rectangle {
-                        id: viewTextView
-                        Layout.fillHeight: true
-                        Layout.preferredWidth: viewTextRow.implicitWidth + 20
-                        Layout.minimumWidth: viewTextRow.implicitWidth + 20
-                        color: "transparent"
-                        activeFocusOnTab: true
-                        Accessible.role: Accessible.Button
-                        Accessible.name: qsTr("View options")
-                        Accessible.onPressAction: viewTextView.toggleMenu()
-                        Keys.onReturnPressed: viewTextView.toggleMenu()
-                        Keys.onEnterPressed: viewTextView.toggleMenu()
-                        Keys.onSpacePressed: function (event) {
-                            viewTextView.toggleMenu();
-                            event.accepted = true;
-                        }
-
-                        readonly property bool viewMenuOpen: !!(viewMenuLoader.item && viewMenuLoader.item.visible)
-
-                        function toggleMenu() {
-                            if (viewMenuOpen)
-                                viewMenuLoader.item.close();
-                            else
-                                window.openLazy(viewMenuLoader, "openViewMenu", [viewTextView]);
-                        }
-
-                        Rectangle {
-                            x: viewTextView.width - viewTextView.height
-                            y: 0
-                            width: viewTextView.height
-                            height: viewTextView.height
-                            radius: theme.pillRadius(width, height)
-                            color: viewTextArea.containsMouse || viewTextArea.pressed || viewTextView.viewMenuOpen ? theme.secondaryContainer : "transparent"
-                        }
-                        Rectangle {
-                            x: 0
-                            y: 0
-                            width: viewTextView.width - viewTextView.height / 2
-                            height: viewTextView.height
-                            radius: theme.radiusS
-                            color: viewTextArea.containsMouse || viewTextArea.pressed || viewTextView.viewMenuOpen ? theme.secondaryContainer : "transparent"
-                        }
-
-                        RowLayout {
-                            id: viewTextRow
-                            anchors.centerIn: parent
-                            spacing: 6
-                            Text {
-                                visible: window.width >= 900
-                                text: qsTr("View")
-                                font.pixelSize: theme.fs(12)
-                                font.bold: true
-                                color: viewTextArea.containsMouse || viewTextArea.pressed || viewTextView.viewMenuOpen ? theme.secondaryContainerFg : theme.textMain
-                            }
-                            LoafIcon {
-                                name: "caret-down"
-                                size: 11
-                                color: viewTextArea.containsMouse || viewTextArea.pressed || viewTextView.viewMenuOpen ? theme.secondaryContainerFg : theme.outline
-                                rotation: viewTextView.viewMenuOpen ? 180 : 0
-                                Behavior on rotation {
-                                    enabled: theme.animate
-                                    NumberAnimation {
-                                        duration: 160
-                                    }
-                                }
-                            }
-                        }
-
-                        MouseArea {
-                            id: viewTextArea
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onEntered: if (typeof tooltip !== "undefined")
-                                tooltip.show(viewTextView, viewTextView.accessibleName)
-                            onExited: if (typeof tooltip !== "undefined")
-                                tooltip.hide(viewTextView)
-                            onClicked: viewTextView.toggleMenu()
-                        }
-                    }
-                }
+            onToggleViewModeRequested: viewPrefs.toggleView()
+            onToggleViewMenuRequested: {
+                if (viewMenuLoader.item && viewMenuLoader.item.visible)
+                    viewMenuLoader.item.close();
+                else
+                    window.openLazy(viewMenuLoader, "openViewMenu", [topToolbar.viewAnchorItem]);
             }
-            Rectangle {
-                id: mainEmptyTrashChip
-                visible: window.activeView === "files" && engine.location_kind === "trash" && engine.item_count > 0
-                Layout.preferredHeight: 42
-                Layout.preferredWidth: emptyTrashRow.implicitWidth + 24
-                Layout.minimumWidth: Layout.preferredWidth
-                radius: theme.pillRadius(width, height)
-                color: emptyTrashMouse.containsMouse ? theme.hoverOverlay : theme.backdropSurface(theme.surfaceContainer)
-                border.width: 1
-                border.color: emptyTrashMouse.containsMouse || window.emptyTrashArmed ? theme.danger : theme.outlineAlpha(theme.outlineVariant)
-                clip: true
-
-                Behavior on color {
-                    enabled: theme.animate
-                    ColorAnimation {
-                        duration: theme.durationFast
-                    }
-                }
-                Behavior on border.color {
-                    enabled: theme.animate
-                    ColorAnimation {
-                        duration: theme.durationFast
-                    }
-                }
-
-                RowLayout {
-                    id: emptyTrashRow
-                    anchors.centerIn: parent
-                    spacing: 8
-
-                    LoafIcon {
-                        name: "broom"
-                        size: 16
-                        color: emptyTrashMouse.containsMouse || window.emptyTrashArmed ? theme.danger : theme.textMuted
-                        Behavior on color {
-                            enabled: theme.animate
-                            ColorAnimation {
-                                duration: theme.durationFast
-                            }
-                        }
-                    }
-
-                    Text {
-                        visible: window.width >= 900
-                        text: window.emptyTrashArmed ? qsTr("Click again to confirm") : qsTr("Empty Trash")
-                        color: emptyTrashMouse.containsMouse || window.emptyTrashArmed ? theme.danger : theme.textMain
-                        font.pixelSize: theme.fs(13)
-                        font.bold: true
-                        Behavior on color {
-                            enabled: theme.animate
-                            ColorAnimation {
-                                duration: theme.durationFast
-                            }
-                        }
-                    }
-                }
-
-                MouseArea {
-                    id: emptyTrashMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: window.confirmEmptyTrash(true)
-                }
+            onEmptyTrashRequested: window.confirmEmptyTrash(true)
+            onTooltipShowRequested: function (anchor, text) {
+                tooltip.show(anchor, text);
+            }
+            onTooltipHideRequested: function (anchor) {
+                tooltip.hide(anchor);
             }
         }
         RowLayout {
@@ -2755,18 +1983,18 @@ ApplicationWindow {
                         return "settings";
                     if (window.activeView === "pc")
                         return "pc";
-                    var kind = engine.location_kind;
+                    var kind = window.engine.location_kind;
                     if (kind === "trash" || kind === "recent" || kind === "starred")
                         return kind;
                     for (var i = 0; i < places.length; ++i) {
-                        if (places[i].path && places[i].path === engine.current_path)
+                        if (places[i].path && places[i].path === window.engine.current_path)
                             return places[i].id;
                     }
                     var drives = sidebar.drives || [];
                     for (var d = 0; d < drives.length; ++d) {
-                        if (kind === "mtp" && drives[d].provider === "mtp" && engine.current_path.indexOf(drives[d].device) === 0)
+                        if (kind === "mtp" && drives[d].provider === "mtp" && window.engine.current_path.indexOf(drives[d].device) === 0)
                             return "device:" + drives[d].device;
-                        if (drives[d].is_mounted && drives[d].mount_point && drives[d].mount_point === engine.current_path)
+                        if (drives[d].is_mounted && drives[d].mount_point && drives[d].mount_point === window.engine.current_path)
                             return "device:" + drives[d].device;
                     }
                     return "";
@@ -2787,9 +2015,9 @@ ApplicationWindow {
                             return;
                         }
                         window.showFiles();
-                        searchInput.text = "";
+                        window.searchInput.text = "";
                         if (place.connected && place.path)
-                            engine.set_path(place.path);
+                            window.engine.set_path(place.path);
                         else
                             core.connect_network(place.profile_id, "", false);
                         return;
@@ -2817,17 +2045,17 @@ ApplicationWindow {
                         return;
                     }
                     window.showFiles();
-                    searchInput.text = "";
+                    window.searchInput.text = "";
                     if (place.kind === "trash")
-                        engine.open_trash();
+                        window.engine.open_trash();
                     else if (place.kind === "recent")
-                        engine.open_recent();
+                        window.engine.open_recent();
                     else if (place.kind === "starred")
-                        engine.open_starred();
+                        window.engine.open_starred();
                     else if (place.missing)
                         window.toast("error", qsTr("“%1” no longer exists").arg(place.path));
                     else
-                        engine.set_path(place.path);
+                        window.engine.set_path(place.path);
                 }
                 onDriveClicked: function (drive, inNewTab) {
                     window.openDrive(drive, inNewTab);
@@ -2853,356 +2081,36 @@ ApplicationWindow {
                 spacing: 8
 
                 // Tab strip sits to the right of the sidebar, moving only mainStage down!
-                ListView {
+                TabStrip {
                     id: tabStrip
-                    visible: window.tabs.length > 1
                     Layout.fillWidth: true
                     Layout.preferredHeight: visible ? 36 : 0
-                    orientation: ListView.Horizontal
-                    spacing: 8
-                    clip: true
-                    model: window.tabs.length
-                    Accessible.role: Accessible.PageTabList
-                    // The native wheel filter scrolls this strip; pointer drags reorder tabs.
-                    interactive: false
-                    boundsBehavior: Flickable.StopAtBounds
-                    property int pressedTab: -1
-                    // Keep the mouse grabber alive while edge scrolling virtualizes other tabs.
-                    currentIndex: pressedTab
-                    property int insertionIndex: -1
-                    property bool reordering: false
-                    readonly property bool visualReorder: reordering && !theme.lowPower
-                    property real pressX: 0
-                    property real grabOffset: 0
-                    property real pointerX: 0
-                    property real pointerY: 0
-
-                    function cancelReorder() {
-                        reordering = false;
-                        pressedTab = -1;
-                        insertionIndex = -1;
+                    appTheme: theme
+                    coreBackend: core
+                    tabs: window.tabs
+                    currentTab: window.currentTab
+                    activeView: window.activeView
+                    splitView: window.splitView
+                    pane0DirName: pane0.engine.current_dir_name
+                    pane1DirName: pane1Loader.item ? pane1Loader.item.engine.current_dir_name : ""
+                    pane0Active: window.activePane === pane0
+                    pane1Active: !!(pane1Loader.item && window.activePane === pane1Loader.item)
+                    resolveTabDestinationFn: window.resolveTabDestination
+                    handleTabDropFn: window.handleTabDrop
+                    onTabActivated: function (index, focusRightPane) {
+                        window.switchTab(index);
+                        if (focusRightPane && pane1Loader.item)
+                            window.setActivePane(pane1Loader.item);
+                        else
+                            window.setActivePane(pane0);
                     }
-                    function beginReorder(index, x, y) {
-                        NativeBridge.cancelScrollAnimation();
-                        var item = itemAtIndex(index);
-                        grabOffset = item ? x + contentX - item.x : 0;
-                        pressedTab = index;
-                        pressX = pointerX = x;
-                        pointerY = y;
+                    onTabCloseRequested: function (index) {
+                        window.closeTab(index);
                     }
-                    function updateInsertion() {
-                        var pos = Math.max(0, Math.min(width, pointerX)) + contentX;
-                        insertionIndex = window.tabs.length;
-                        for (var i = 0; i < count; ++i) {
-                            var item = itemAtIndex(i);
-                            if (item && pos < item.x + item.width / 2) {
-                                insertionIndex = i;
-                                break;
-                            }
-                        }
+                    onTabMoved: function (fromIndex, toIndex) {
+                        window.moveTab(fromIndex, toIndex);
                     }
-                    function updateReorder(x, y, threshold) {
-                        if (pressedTab < 0)
-                            return;
-                        pointerX = x;
-                        pointerY = y;
-                        if (!reordering && Math.abs(x - pressX) > threshold)
-                            reordering = true;
-                        if (reordering)
-                            updateInsertion();
-                    }
-                    function dragOffset(index, itemX, itemWidth) {
-                        if (!visualReorder)
-                            return 0;
-                        if (index === pressedTab) {
-                            var left = Math.max(0, Math.min(Math.max(0, width - itemWidth), pointerX - grabOffset));
-                            return left + contentX - itemX;
-                        }
-                        var dragged = itemAtIndex(pressedTab);
-                        var gap = dragged ? dragged.width + spacing : 0;
-                        var to = insertionIndex > pressedTab ? insertionIndex - 1 : insertionIndex;
-                        if (index > pressedTab && index <= to)
-                            return -gap;
-                        if (index >= to && index < pressedTab)
-                            return gap;
-                        return 0;
-                    }
-                    function finishReorder() {
-                        if (reordering && pointerY >= -12 && pointerY <= height + 12) {
-                            var to = insertionIndex > pressedTab ? insertionIndex - 1 : insertionIndex;
-                            window.moveTab(pressedTab, to);
-                        }
-                        cancelReorder();
-                    }
-                    // Keep itemAtIndex lookups in JS; Qt 6.4 qmlcachegen miscompiles QQuickItem* QVariant bindings.
-                    function insertionEdge() {
-                        var next = itemAtIndex(insertionIndex);
-                        var last = itemAtIndex(count - 1);
-                        return next ? next.x - spacing / 2 : (last ? last.x + last.width + spacing / 2 : 0);
-                    }
-                    onCountChanged: cancelReorder()
-                    onVisibleChanged: if (!visible)
-                        cancelReorder()
-                    Shortcut {
-                        sequence: "Escape"
-                        enabled: tabStrip.reordering
-                        onActivated: tabStrip.cancelReorder()
-                    }
-                    Timer {
-                        interval: 16
-                        repeat: true
-                        running: tabStrip.reordering && tabStrip.pointerY >= -12 && tabStrip.pointerY <= tabStrip.height + 12 && (tabStrip.pointerX < 28 || tabStrip.pointerX > tabStrip.width - 28)
-                        onTriggered: {
-                            var step = tabStrip.pointerX < 28 ? -12 : 12;
-                            var limit = Math.max(tabStrip.originX, tabStrip.originX + tabStrip.contentWidth - tabStrip.width);
-                            tabStrip.contentX = Math.max(tabStrip.originX, Math.min(limit, tabStrip.contentX + step));
-                            tabStrip.updateInsertion();
-                        }
-                    }
-                    Rectangle {
-                        id: tabInsertionMarker
-                        parent: tabStrip
-                        visible: tabStrip.reordering && !tabStrip.visualReorder
-                        width: 3
-                        height: tabStrip.height - 4
-                        y: 2
-                        radius: theme.pillRadius(width, height)
-                        color: theme.primary
-                        z: 1
-                        x: visible ? Math.max(0, Math.min(tabStrip.width - width, tabStrip.insertionEdge() - tabStrip.contentX)) : 0
-                    }
-
-                    add: Transition {
-                        enabled: theme.animate
-                        ParallelAnimation {
-                            NumberAnimation {
-                                property: "opacity"
-                                from: 0.0
-                                to: 1.0
-                                duration: 200
-                            }
-                            NumberAnimation {
-                                property: "scale"
-                                from: 0.7
-                                to: 1.0
-                                duration: 220
-                                easing.type: Easing.OutBack
-                            }
-                        }
-                    }
-                    displaced: Transition {
-                        enabled: theme.animate
-                        NumberAnimation {
-                            properties: "x,y"
-                            duration: 200
-                            easing.type: Easing.OutCubic
-                        }
-                    }
-
-                    delegate: Rectangle {
-                        id: tabDelegate
-                        required property int index
-                        readonly property bool visualDragSource: tabStrip.visualReorder && tabStrip.pressedTab === index
-                        opacity: tabStrip.reordering && !tabStrip.visualReorder && tabStrip.pressedTab === index ? 0.55 : 1
-                        z: visualDragSource ? 2 : 0
-                        transform: Translate {
-                            x: tabStrip.dragOffset(tabDelegate.index, tabDelegate.x, tabDelegate.width)
-                            Behavior on x {
-                                enabled: theme.animate && tabStrip.visualReorder && !tabDelegate.visualDragSource
-                                NumberAnimation {
-                                    duration: theme.durationFast
-                                    easing.type: Easing.OutCubic
-                                }
-                            }
-                        }
-                        readonly property bool current: index === window.currentTab
-                        readonly property bool isSplit: current ? window.splitView : !!(window.tabs[index] && window.tabs[index].split)
-
-                        readonly property string leftName: current ? (window.activeView === "settings" ? qsTr("Settings") : (window.activeView === "pc" ? (core.pc_name || core.hostname || qsTr("This PC")) : pane0.engine.current_dir_name)) : (window.tabs[index] && window.tabs[index].view === "pc" ? (core.pc_name || core.hostname || qsTr("This PC")) : (window.tabs[index] ? (window.tabs[index].title || qsTr("Tab")) : ""))
-                        readonly property string rightName: current ? (pane1Loader.item ? pane1Loader.item.engine.current_dir_name : (window.tabs[index] ? window.tabs[index].rightTitle || qsTr("Split") : qsTr("Split"))) : (window.tabs[index] ? (window.tabs[index].rightTitle || qsTr("Split")) : qsTr("Split"))
-
-                        TextMetrics {
-                            id: tabLeftMetrics
-                            text: tabDelegate.leftName
-                            font: tabLeftLabel.font
-                        }
-                        TextMetrics {
-                            id: tabRightMetrics
-                            text: tabDelegate.rightName
-                            font: tabRightLabel.font
-                        }
-                        width: isSplit ? Math.min(380, Math.max(220, tabLeftMetrics.advanceWidth + tabRightMetrics.advanceWidth + 88)) : Math.min(240, Math.max(120, tabLeftMetrics.advanceWidth + 84))
-                        height: 34
-                        radius: theme.pillRadius(width, height)
-                        border.width: 1
-                        border.color: (current || visualDragSource) ? theme.primary : theme.outlineAlpha(theme.outlineVariant)
-                        Behavior on border.width {
-                            enabled: theme.animate
-                            NumberAnimation {
-                                duration: theme.durationFast
-                            }
-                        }
-                        color: visualDragSource ? (current ? theme.secondaryContainer : theme.surfaceContainerHigh) : (current ? theme.backdropSurface(theme.secondaryContainer) : (tabMouse.containsMouse ? theme.hoverOverlay : theme.backdropSurface(theme.surfaceContainer)))
-                        Behavior on width {
-                            enabled: theme.animate && !tabStrip.reordering
-                            NumberAnimation {
-                                duration: 160
-                                easing.type: Easing.OutCubic
-                            }
-                        }
-                        Behavior on color {
-                            enabled: theme.animate && !tabStrip.reordering
-                            ColorAnimation {
-                                duration: theme.durationFast
-                            }
-                        }
-
-                        MouseArea {
-                            id: tabMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            acceptedButtons: Qt.LeftButton | Qt.MiddleButton
-                            preventStealing: true
-                            cursorShape: tabStrip.reordering ? Qt.ClosedHandCursor : Qt.PointingHandCursor
-                            property bool suppressClick: false
-                            onPressed: function (m) {
-                                suppressClick = false;
-                                if (m.button === Qt.LeftButton) {
-                                    var point = mapToItem(tabStrip, m.x, m.y);
-                                    tabStrip.beginReorder(tabDelegate.index, point.x, point.y);
-                                }
-                            }
-                            onPositionChanged: function (m) {
-                                if (pressed && (pressedButtons & Qt.LeftButton)) {
-                                    var point = mapToItem(tabStrip, m.x, m.y);
-                                    tabStrip.updateReorder(point.x, point.y, drag.threshold);
-                                    if (tabStrip.reordering)
-                                        suppressClick = true;
-                                }
-                            }
-                            onReleased: function (m) {
-                                if (m.button === Qt.LeftButton)
-                                    tabStrip.finishReorder();
-                            }
-                            onCanceled: {
-                                suppressClick = true;
-                                tabStrip.cancelReorder();
-                            }
-                            onClicked: function (m) {
-                                if (suppressClick)
-                                    return;
-                                if (m.button === Qt.MiddleButton) {
-                                    window.closeTab(tabDelegate.index);
-                                    return;
-                                }
-                                var right = tabDelegate.isSplit && mapToItem(tabDelegate, m.x, m.y).x > tabRightLabel.mapToItem(tabDelegate, 0, 0).x;
-                                window.switchTab(tabDelegate.index);
-                                if (right && pane1Loader.item)
-                                    window.setActivePane(pane1Loader.item);
-                                else
-                                    window.setActivePane(pane0);
-                            }
-                        }
-
-                        DropArea {
-                            id: tabDrop
-                            anchors.fill: parent
-                            keys: ["text/uri-list"]
-                            function dropUrls(urls, dropX, dropY, dropEvent) {
-                                var isRight = tabDelegate.isSplit && mapToItem(tabDelegate, dropX, dropY).x > tabRightLabel.mapToItem(tabDelegate, 0, 0).x;
-                                var dest = window.resolveTabDestination(tabDelegate.index, isRight);
-                                if (!dest) {
-                                    if (dropEvent)
-                                        dropEvent.accept(Qt.IgnoreAction);
-                                    return false;
-                                }
-                                var paths = window.urlsToPaths(urls).filter(function (p) {
-                                    return p !== dest;
-                                });
-                                if (paths.length === 0) {
-                                    if (dropEvent)
-                                        dropEvent.accept(Qt.IgnoreAction);
-                                    return false;
-                                }
-                                var pt = tabDrop.mapToItem(window.contentItem, dropX, dropY);
-                                return window.handleTabDrop(dropEvent, paths, dest, pt.x, pt.y);
-                            }
-                            onDropped: function (drop) {
-                                dropUrls(drop.urls, drop.x, drop.y, drop);
-                            }
-                        }
-
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 12
-                            anchors.rightMargin: 6
-                            spacing: 6
-
-                            LoafIcon {
-                                name: tabDelegate.current ? (window.activeView === "settings" ? "gear" : (window.activeView === "pc" ? "desktop" : (tabDelegate.isSplit ? "columns" : "folder"))) : (window.tabs[tabDelegate.index] && window.tabs[tabDelegate.index].view === "settings" ? "gear" : (window.tabs[tabDelegate.index] && window.tabs[tabDelegate.index].view === "pc" ? "desktop" : (tabDelegate.isSplit ? "columns" : "folder")))
-                                size: 14
-                                color: tabDelegate.current ? theme.secondaryContainerFg : theme.textMuted
-                            }
-                            Item {
-                                Layout.fillWidth: true
-                                height: parent.height
-                                Text {
-                                    id: tabLeftLabel
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: parent.width
-                                    text: tabDelegate.leftName
-                                    color: tabDelegate.current ? theme.secondaryContainerFg : theme.textMain
-                                    font.pixelSize: theme.fs(12)
-                                    font.bold: tabDelegate.current && (!tabDelegate.isSplit || window.activePane === pane0)
-                                    font.weight: theme.fw(tabDelegate.current && (!tabDelegate.isSplit || window.activePane === pane0))
-                                    font.family: theme.fontFamily
-                                    elide: Text.ElideRight
-                                }
-                            }
-                            Rectangle {
-                                visible: tabDelegate.isSplit
-                                width: 1
-                                height: 16
-                                color: tabDelegate.current ? theme.secondaryContainerFg : theme.outlineAlpha(theme.outlineVariant)
-                                opacity: 0.35
-                            }
-                            Item {
-                                visible: tabDelegate.isSplit
-                                Layout.fillWidth: true
-                                height: parent.height
-                                Text {
-                                    id: tabRightLabel
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: parent.width
-                                    text: tabDelegate.rightName
-                                    color: tabDelegate.current ? theme.secondaryContainerFg : theme.textMain
-                                    font.pixelSize: theme.fs(12)
-                                    font.bold: tabDelegate.current && tabDelegate.isSplit && pane1Loader.item && window.activePane === pane1Loader.item
-                                    font.weight: theme.fw(tabDelegate.current && tabDelegate.isSplit && pane1Loader.item && window.activePane === pane1Loader.item)
-                                    font.family: theme.fontFamily
-                                    elide: Text.ElideRight
-                                }
-                            }
-
-                            TopIconButton {
-                                iconName: "x"
-                                small: true
-                                accessibleName: qsTr("Close tab")
-                                onClicked: window.closeTab(tabDelegate.index)
-                            }
-                        }
-                    }
-
-                    footer: Item {
-                        width: 40
-                        height: 34
-                        TopIconButton {
-                            anchors.centerIn: parent
-                            iconName: "plus"
-                            accessibleName: qsTr("New tab")
-                            onClicked: window.newTab((engine.location_kind === "dir" || engine.location_kind === "mtp") ? engine.current_path : "")
-                        }
-                    }
+                    onNewTabRequested: window.newTab((window.engine.location_kind === "dir" || window.engine.location_kind === "mtp") ? window.engine.current_path : "")
                 }
 
                 Item {
@@ -3350,10 +2258,10 @@ ApplicationWindow {
                             active: window.settingsOpened
                             sourceComponent: SettingsView {
                                 id: settingsView
-                                searchQuery: window.activeView === "settings" ? searchInput.text : ""
+                                searchQuery: window.activeView === "settings" ? window.searchInput.text : ""
                                 Component.onCompleted: activeTab = window.settingsTab
                                 onActiveTabChanged: window.settingsTab = activeTab
-                                onSearchCleared: searchInput.text = ""
+                                onSearchCleared: window.searchInput.text = ""
                                 onOpenNetworkEditorRequested: function (p) {
                                     window.openNetworkEditor(p);
                                 }
@@ -4453,48 +3361,48 @@ ApplicationWindow {
                 engine: window.engine
                 searchScope: window.searchScope
                 onFilterFolderRequested: {
-                    if (engine.is_searching_everywhere) {
-                        engine.clear_search();
-                        if (searchInput.text.trim().length > 0)
-                            engine.set_filter(searchInput.text.trim());
+                    if (window.engine.is_searching_everywhere) {
+                        window.engine.clear_search();
+                        if (window.searchInput.text.trim().length > 0)
+                            window.engine.set_filter(window.searchInput.text.trim());
                     }
                 }
                 onSearchSubfoldersRequested: {
-                    if (engine.is_searching_everywhere && window.searchScope === "folder") {
-                        engine.clear_search();
-                        if (searchInput.text.trim().length > 0)
-                            engine.set_filter(searchInput.text.trim());
+                    if (window.engine.is_searching_everywhere && window.searchScope === "folder") {
+                        window.engine.clear_search();
+                        if (window.searchInput.text.trim().length > 0)
+                            window.engine.set_filter(window.searchInput.text.trim());
                         return;
                     }
                     window.searchScope = "folder";
-                    var q = searchInput.text.trim();
+                    var q = window.searchInput.text.trim();
                     if (q.length > 0) {
-                        engine.set_filter("");
-                        engine.search(q, "folder", theme.searchContents);
+                        window.engine.set_filter("");
+                        window.engine.search(q, "folder", theme.searchContents);
                     } else {
-                        searchInput.forceActiveFocus();
+                        window.searchInput.forceActiveFocus();
                     }
                 }
                 onSearchEverywhereRequested: {
-                    if (engine.is_searching_everywhere && window.searchScope === "home") {
-                        engine.clear_search();
-                        if (searchInput.text.trim().length > 0)
-                            engine.set_filter(searchInput.text.trim());
+                    if (window.engine.is_searching_everywhere && window.searchScope === "home") {
+                        window.engine.clear_search();
+                        if (window.searchInput.text.trim().length > 0)
+                            window.engine.set_filter(window.searchInput.text.trim());
                         return;
                     }
                     window.searchScope = "home";
-                    var q = searchInput.text.trim();
+                    var q = window.searchInput.text.trim();
                     if (q.length > 0) {
-                        engine.set_filter("");
-                        engine.search(q, "home", theme.searchContents);
+                        window.engine.set_filter("");
+                        window.engine.search(q, "home", theme.searchContents);
                     } else {
-                        searchInput.forceActiveFocus();
+                        window.searchInput.forceActiveFocus();
                     }
                 }
                 onSearchContentsToggled: function (c) {
                     theme.searchContents = c;
-                    if (engine.is_searching_everywhere && searchInput.text.trim().length > 0)
-                        engine.search(searchInput.text.trim(), window.searchScope, theme.searchContents);
+                    if (window.engine.is_searching_everywhere && window.searchInput.text.trim().length > 0)
+                        window.engine.search(window.searchInput.text.trim(), window.searchScope, theme.searchContents);
                 }
             }
         }
@@ -4562,7 +3470,7 @@ ApplicationWindow {
         id: textPrompts
         appTheme: theme
         coreBackend: core
-        currentDirectoryPath: engine.current_path
+        currentDirectoryPath: window.engine.current_path
         onItemCreated: function (createdPath) {
             window.activePane.pendingSelect = [createdPath];
         }
