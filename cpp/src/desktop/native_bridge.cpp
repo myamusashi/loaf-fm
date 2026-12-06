@@ -2,6 +2,7 @@
 
 #include "../core/settings_store.hpp"
 #include "../core/util.hpp"
+#include "input_event_filter.hpp"
 #include "portal_service.hpp"
 
 #include "qclipboard.h"
@@ -10,8 +11,6 @@
 #include "qdbusabstractadaptor.h"
 #include "qdbusconnection.h"
 #include "qdbusmessage.h"
-#include "qelapsedtimer.h"
-#include "qevent.h"
 #include "qfile.h"
 #include "qfileinfo.h"
 #include "qfont.h"
@@ -26,9 +25,7 @@
 #include "qpointer.h"
 #include "qqmlapplicationengine.h"
 #include "qqmlengine.h"
-#include "qquickitem.h"
 #include "qquickwindow.h"
-#include "qtimer.h"
 #include "qtranslator.h"
 #include "qurl.h"
 
@@ -148,166 +145,7 @@ namespace loaf {
             return false;
         }
 
-        QQuickItem* findFlickableAt(QQuickWindow* window, const QPointF& scenePos) {
-            if (window == nullptr || window->contentItem() == nullptr)
-                return nullptr;
-            std::function<QQuickItem*(QQuickItem*, const QPointF&)> walk = [&](QQuickItem* item, const QPointF& localPos) -> QQuickItem* {
-                if (item == nullptr || !item->isVisible() || !item->isEnabled())
-                    return nullptr;
-                const QList<QQuickItem*> children = item->childItems();
-                for (qsizetype i = children.size() - 1; i >= 0; --i) {
-                    QQuickItem* child = children.at(i);
-                    if (!child->isVisible())
-                        continue;
-                    const QPointF mapped = item->mapToItem(child, localPos);
-                    if (child->contains(mapped)) {
-                        if (QQuickItem* deeper = walk(child, mapped))
-                            return deeper;
-                    }
-                }
-                if (item->inherits("QQuickFlickable") && item->property("interactive").toBool()) {
-                    const double contentH = item->property("contentHeight").toDouble();
-                    if (contentH > item->height() + 1.0)
-                        return item;
-                }
-                return nullptr;
-            };
-            return walk(window->contentItem(), scenePos);
-        }
-
     } // namespace
-
-    // Application-wide event filter for Space Quick Look hold/tap, Ctrl+Wheel zoom, smooth wheel scrolling,
-    // and pre-drop mouse button/modifier capture (for external RMB drop menus).
-    class CInputEventFilter : public QObject {
-        Q_OBJECT
-
-      public:
-        explicit CInputEventFilter(CNativeBridge* bridge) : QObject(bridge), mBridge(bridge), mScrollTimer(new QTimer(this)) {
-            mScrollTimer->setInterval(16);
-            QObject::connect(mScrollTimer, &QTimer::timeout, this, &CInputEventFilter::stepSmoothScroll);
-        }
-
-        void cancelScrollAnimation() {
-            mScrollTimer->stop();
-            mScrollTarget.clear();
-            mTargetY = 0.0;
-        }
-
-        [[nodiscard]] int dropButtons() const {
-            return mLastDragButtons;
-        }
-
-        [[nodiscard]] int dropModifiers() const {
-            return mLastDragModifiers;
-        }
-
-      protected:
-        bool eventFilter(QObject* watched, QEvent* event) override {
-            const QEvent::Type type = event->type();
-
-            if (type == QEvent::MouseButtonPress || type == QEvent::MouseMove) {
-                const auto* me = static_cast<QMouseEvent*>(event);
-                if (me->buttons() != Qt::NoButton) {
-                    mLastDragButtons   = static_cast<int>(me->buttons());
-                    mLastDragModifiers = static_cast<int>(me->modifiers());
-                }
-                return false;
-            }
-            if (type == QEvent::DragEnter || type == QEvent::DragMove) {
-                const auto* de = static_cast<QDragMoveEvent*>(event);
-                if (de->buttons() != Qt::NoButton)
-                    mLastDragButtons = static_cast<int>(de->buttons());
-                mLastDragModifiers = static_cast<int>(de->modifiers());
-                return false;
-            }
-            if (type == QEvent::Drop) {
-                const auto* de = static_cast<QDropEvent*>(event);
-                if (de->buttons() != Qt::NoButton)
-                    mLastDragButtons = static_cast<int>(de->buttons());
-                mLastDragModifiers = static_cast<int>(de->modifiers());
-                return false;
-            }
-
-            if (type == QEvent::KeyPress || type == QEvent::KeyRelease) {
-                const auto* ke = static_cast<QKeyEvent*>(event);
-                if (ke->key() == Qt::Key_Space && !ke->isAutoRepeat()) {
-                    const Qt::KeyboardModifiers mods = ke->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
-                    if (type == QEvent::KeyPress && mods == Qt::NoModifier) {
-                        if (!mSpaceDown) {
-                            mSpaceDown = true;
-                            mSpaceTimer.start();
-                            Q_EMIT mBridge->spacePressed();
-                        }
-                    } else if (type == QEvent::KeyRelease && mSpaceDown) {
-                        mSpaceDown = false;
-                        Q_EMIT mBridge->spaceReleased(mSpaceTimer.elapsed());
-                    }
-                }
-                return false;
-            }
-
-            if (type == QEvent::Wheel) {
-                const auto* we = static_cast<QWheelEvent*>(event);
-                if (we->modifiers().testFlag(Qt::ControlModifier)) {
-                    const int dy = we->angleDelta().y() != 0 ? we->angleDelta().y() : we->pixelDelta().y();
-                    if (dy != 0)
-                        Q_EMIT mBridge->ctrlScroll(dy > 0 ? 1 : -1);
-                    return true;
-                }
-
-                // Smooth mouse-wheel scrolling for discrete wheel ticks (leave touchpad pixel scrolling native).
-                if (mBridge->animate() && we->phase() == Qt::NoScrollPhase && we->pixelDelta().isNull() && we->angleDelta().y() != 0) {
-                    if (auto* win = qobject_cast<QQuickWindow*>(watched)) {
-                        if (QQuickItem* flick = findFlickableAt(win, we->position())) {
-                            const double currentY = flick->property("contentY").toDouble();
-                            const double originY  = flick->property("originY").toDouble();
-                            const double maxY     = std::max(originY, originY + flick->property("contentHeight").toDouble() - flick->height());
-                            const double step     = (static_cast<double>(we->angleDelta().y()) / 120.0) * 110.0 * std::clamp(mBridge->scrollStrength(), 0.25, 4.0);
-                            if (mScrollTarget != flick || !mScrollTimer->isActive()) {
-                                mScrollTarget = flick;
-                                mTargetY      = currentY;
-                            }
-                            mTargetY = std::clamp(mTargetY - step, originY, maxY);
-                            if (!mScrollTimer->isActive())
-                                mScrollTimer->start();
-                            return true;
-                        }
-                    }
-                }
-            }
-
-            return false;
-        }
-
-      private:
-        void stepSmoothScroll() {
-            if (!mScrollTarget || !mScrollTarget->isVisible()) {
-                cancelScrollAnimation();
-                return;
-            }
-            const double currentY = mScrollTarget->property("contentY").toDouble();
-            const double originY  = mScrollTarget->property("originY").toDouble();
-            const double maxY     = std::max(originY, originY + mScrollTarget->property("contentHeight").toDouble() - mScrollTarget->height());
-            mTargetY              = std::clamp(mTargetY, originY, maxY);
-            const double diff     = mTargetY - currentY;
-            if (std::abs(diff) < 0.75) {
-                mScrollTarget->setProperty("contentY", mTargetY);
-                cancelScrollAnimation();
-                return;
-            }
-            mScrollTarget->setProperty("contentY", currentY + diff * 0.28);
-        }
-
-        CNativeBridge*       mBridge      = nullptr;
-        QTimer*              mScrollTimer = nullptr;
-        QPointer<QQuickItem> mScrollTarget;
-        double               mTargetY   = 0.0;
-        bool                 mSpaceDown = false;
-        QElapsedTimer        mSpaceTimer;
-        int                  mLastDragButtons   = 0;
-        int                  mLastDragModifiers = 0;
-    };
 
     CNativeBridge::CNativeBridge(QObject* parent) : QObject(parent), mIsAdmin(::geteuid() == 0), mAlphaBuffer(gAlphaBuffer), mDispatcher(this) {
         if (auto* clipboard = QGuiApplication::clipboard()) {
@@ -379,6 +217,11 @@ namespace loaf {
 
         if (mInputFilter == nullptr && QCoreApplication::instance() != nullptr) {
             mInputFilter = new CInputEventFilter(this);
+            mInputFilter->setScrollStrength(mScrollStrength);
+            mInputFilter->setAnimate(mAnimate);
+            QObject::connect(mInputFilter, &CInputEventFilter::ctrlScroll, this, &CNativeBridge::ctrlScroll);
+            QObject::connect(mInputFilter, &CInputEventFilter::spacePressed, this, &CNativeBridge::spacePressed);
+            QObject::connect(mInputFilter, &CInputEventFilter::spaceReleased, this, &CNativeBridge::spaceReleased);
             QCoreApplication::instance()->installEventFilter(mInputFilter);
         }
 
@@ -471,6 +314,8 @@ namespace loaf {
         if (std::abs(mScrollStrength - value) < 1e-6)
             return;
         mScrollStrength = value;
+        if (mInputFilter != nullptr)
+            mInputFilter->setScrollStrength(value);
         emit scrollStrengthChanged();
     }
 
@@ -478,6 +323,8 @@ namespace loaf {
         if (mAnimate == value)
             return;
         mAnimate = value;
+        if (mInputFilter != nullptr)
+            mInputFilter->setAnimate(value);
         emit animateChanged();
     }
 
