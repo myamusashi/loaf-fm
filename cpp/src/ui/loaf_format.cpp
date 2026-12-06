@@ -8,10 +8,10 @@
 #include "qlocale.h"
 #include "qpointer.h"
 #include "qqmlengine.h"
-#include "qregularexpression.h"
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace loaf {
 
@@ -99,22 +99,41 @@ namespace loaf {
     }
 
     QString CLoafFormat::substitute(const QString& tmpl, const QVariantList& values) const {
-        static const QRegularExpression kArgRe(QStringLiteral("%(\\d+)"));
-        QString                         out;
-        out.reserve(tmpl.size());
+        const QStringView view(tmpl);
+        QString           out;
+        out.reserve(view.size());
         qsizetype last = 0;
-        auto      it   = kArgRe.globalMatch(tmpl);
-        while (it.hasNext()) {
-            const auto m = it.next();
-            out += tmpl.mid(last, m.capturedStart() - last);
-            const int idx = m.captured(1).toInt() - 1;
+        qsizetype pos  = 0;
+        while (pos < view.size()) {
+            const qsizetype pct = view.indexOf(QLatin1Char('%'), pos);
+            if (pct < 0)
+                break;
+            qsizetype digitEnd = pct + 1;
+            while (digitEnd < view.size() && view.at(digitEnd) >= QLatin1Char('0') && view.at(digitEnd) <= QLatin1Char('9'))
+                ++digitEnd;
+            if (digitEnd == pct + 1) {
+                pos = pct + 1;
+                continue;
+            }
+            out += view.sliced(last, pct - last);
+            bool      overflow = false;
+            long long parsed   = 0;
+            for (qsizetype d = pct + 1; d < digitEnd; ++d) {
+                parsed = parsed * 10 + (view.at(d).unicode() - '0');
+                if (parsed > std::numeric_limits<int>::max()) {
+                    overflow = true;
+                    break;
+                }
+            }
+            const qsizetype idx = overflow ? -1 : static_cast<qsizetype>(parsed) - 1;
             if (idx >= 0 && idx < values.size() && !values.at(idx).isNull())
                 out += values.at(idx).toString();
             else
-                out += m.captured(0);
-            last = m.capturedEnd();
+                out += view.sliced(pct, digitEnd - pct);
+            last = digitEnd;
+            pos  = digitEnd;
         }
-        out += tmpl.mid(last);
+        out += view.sliced(last);
         return out;
     }
 

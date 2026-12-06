@@ -21,6 +21,8 @@ namespace loaf {
     }
 
     void CSelectionOverlayItem::setRectangles(const QVariantList& value) {
+        if (mRectangles == value)
+            return;
         mRectangles = value;
         Q_EMIT rectanglesChanged();
         update();
@@ -54,8 +56,10 @@ namespace loaf {
         if (node == nullptr)
             node = new QSGGeometryNode();
 
+        constexpr std::size_t             kVertsPerRect = static_cast<std::size_t>(kCornerArcSteps + 1) * 4U * 3U;
         std::vector<QSGGeometry::Point2D> verts;
-        const float                       radius = static_cast<float>(mCornerRadius);
+        verts.reserve(static_cast<std::size_t>(mRectangles.size()) * kVertsPerRect);
+        const float radius = static_cast<float>(mCornerRadius);
         for (const QVariant& v : mRectangles) {
             if (v.canConvert<QRectF>()) {
                 const QRectF r = v.toRectF();

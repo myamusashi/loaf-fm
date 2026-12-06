@@ -35,6 +35,8 @@ namespace loaf {
     }
 
     void CQrCodeItem::setMatrix(const QVariantMap& value) {
+        if (mMatrix == value)
+            return;
         mMatrix     = value;
         mMatrixSize = value.value(QStringLiteral("size")).toInt();
         mMatrixBits = value.value(QStringLiteral("bits")).toString();
@@ -120,12 +122,16 @@ namespace loaf {
         const float                       offX  = (static_cast<float>(width()) - side) * 0.5F + static_cast<float>(quiet) * m;
         const float                       offY  = (static_cast<float>(height()) - side) * 0.5F + static_cast<float>(quiet) * m;
 
+        constexpr std::size_t             kVertsPerRect = static_cast<std::size_t>(kCornerArcSteps + 1) * 4U * 3U;
         std::vector<QSGGeometry::Point2D> moduleVerts;
         std::vector<QSGGeometry::Point2D> cutoutVerts;
         std::vector<QSGGeometry::Point2D> finderInnerVerts;
+        moduleVerts.reserve((static_cast<std::size_t>(n) * static_cast<std::size_t>(n) / 2U + 16U) * kVertsPerRect);
+        cutoutVerts.reserve(3U * kVertsPerRect);
+        finderInnerVerts.reserve(3U * kVertsPerRect);
 
-        const float                       dotRadius = m * 0.36F;
-        const float                       inset     = m * 0.06F;
+        const float dotRadius = m * 0.36F;
+        const float inset     = m * 0.06F;
         for (int y = 0; y < n; ++y) {
             for (int x = 0; x < n; ++x) {
                 if (inFinder(x, y, n))

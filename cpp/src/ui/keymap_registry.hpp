@@ -1,11 +1,9 @@
 #pragma once
 
+#include "qhash.h"
 #include "qobject.h"
 #include "qstring.h"
 #include "qvariant.h"
-
-#include <string>
-#include <unordered_map>
 
 class QJSEngine;
 class QQmlEngine;
@@ -41,11 +39,11 @@ namespace loaf {
 
       private:
         explicit CKeymapRegistry(QObject* parent = nullptr);
-        void                                         loadFromStore();
-        void                                         saveToStore() const;
+        void                    loadFromStore();
+        void                    saveToStore() const;
 
-        std::unordered_map<std::string, std::string> mOverrides;
-        int                                          mRevision = 0;
+        QHash<QString, QString> mOverrides;
+        int                     mRevision = 0;
     };
 
 } // namespace loaf
