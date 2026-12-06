@@ -313,7 +313,7 @@ RowLayout {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onEntered: toolbar.tooltipShowRequested(viewIconBtn, viewIconBtn.accessibleName || "")
+                    onEntered: toolbar.tooltipShowRequested(viewIconBtn, viewIconBtn.Accessible.name)
                     onExited: toolbar.tooltipHideRequested(viewIconBtn)
                     onClicked: toolbar.toggleViewModeRequested()
                 }
@@ -390,7 +390,7 @@ RowLayout {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onEntered: toolbar.tooltipShowRequested(viewTextView, viewTextView.accessibleName || "")
+                    onEntered: toolbar.tooltipShowRequested(viewTextView, viewTextView.Accessible.name)
                     onExited: toolbar.tooltipHideRequested(viewTextView)
                     onClicked: toolbar.toggleViewMenuRequested()
                 }
