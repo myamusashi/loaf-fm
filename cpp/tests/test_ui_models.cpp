@@ -2,6 +2,7 @@
 #include "../src/ui/batch_rename_model.hpp"
 #include "../src/ui/context_menu_controller.hpp"
 #include "../src/ui/keymap_registry.hpp"
+#include "../src/ui/list_columns_controller.hpp"
 #include "../src/ui/loaf_format.hpp"
 #include "../src/ui/pc_dashboard_controller.hpp"
 #include "../src/ui/properties_controller.hpp"
@@ -354,6 +355,42 @@ namespace loaf {
                 QVariantList{QStringLiteral("file:///tmp/my%20file.txt"), QStringLiteral("mtp://phone/DCIM"), QStringLiteral("https://example.com")});
             QCOMPARE(decoded, (QStringList{QStringLiteral("/tmp/my file.txt"), QStringLiteral("mtp://phone/DCIM")}));
             QCOMPARE(CNativeBridge::instance()->fileUri(QStringLiteral("/tmp/a b.txt")), QStringLiteral("file:///tmp/a%20b.txt"));
+        }
+
+        void listColumnsControllerAndFormatCount() {
+            CListColumnsController cols;
+            cols.initialize(QStringLiteral(R"([{"key":"iso","label":"ISO","category":"Camera & Photo","width":90,"quick":false,"default_asc":true}])"));
+
+            QCOMPARE(cols.colWidth(QStringLiteral("modified")), 150);
+            QCOMPARE(cols.colWidth(QStringLiteral("iso")), 90);
+            QCOMPARE(cols.visibleColumnKeys(), (QStringList{QStringLiteral("modified"), QStringLiteral("type"), QStringLiteral("size")}));
+            QCOMPARE(cols.extraColumnsJson(), QStringLiteral("[]"));
+
+            cols.setColWidth(QStringLiteral("size"), 10.0, false);
+            QCOMPARE(cols.colWidth(QStringLiteral("size")), 56);
+            cols.setColWidth(QStringLiteral("size"), 999.0, true);
+            QCOMPARE(cols.colWidth(QStringLiteral("size")), 480);
+            cols.resetColWidth(QStringLiteral("size"));
+            QCOMPARE(cols.colWidth(QStringLiteral("size")), 80);
+
+            cols.toggleColumn(QStringLiteral("iso"));
+            QVERIFY(cols.isColumnVisible(QStringLiteral("iso")));
+            QCOMPARE(cols.extraColumnsJson(), QStringLiteral("[\"iso\"]"));
+            QCOMPARE(cols.filterColumns(QStringLiteral("Camera & Photo"), QStringLiteral("is")).size(), 1);
+            QCOMPARE(cols.filterColumns(QStringLiteral("Basic"), QStringLiteral("is")).size(), 0);
+            QCOMPARE(cols.activeHeaderColumns().size(), 5);
+
+            cols.resetColumns();
+            QCOMPARE(cols.visibleColumnKeys(), (QStringList{QStringLiteral("modified"), QStringLiteral("type"), QStringLiteral("size")}));
+            QCOMPARE(cols.extraColumnsJson(), QStringLiteral("[]"));
+
+            const auto* fmt = CLoafFormat::instance();
+            QCOMPARE(fmt->formatCountWithSize(QStringLiteral("3 items"), QString{}, QStringLiteral("calculating")), QStringLiteral("3 items · …"));
+            QCOMPARE(fmt->formatCountWithSize(QStringLiteral("3 items"), QStringLiteral("4 KB"), QStringLiteral("ready")), QStringLiteral("3 items · 4 KB"));
+            QCOMPARE(fmt->formatCountWithSize(QStringLiteral("3 items"), QStringLiteral("4 KB"), QStringLiteral("used")), QStringLiteral("3 items · 4 KB used"));
+            QCOMPARE(fmt->formatCountWithSize(QStringLiteral("3 items"), QStringLiteral("4 KB"), QStringLiteral("partial")), QStringLiteral("3 items · 4 KB (partial)"));
+            QCOMPARE(fmt->formatCountWithSize(QStringLiteral("3 items"), QString{}, QStringLiteral("unavailable")), QStringLiteral("3 items · unavailable"));
+            QCOMPARE(fmt->formatCountWithSize(QStringLiteral("3 items"), QString{}, QString{}), QStringLiteral("3 items"));
         }
 
       private:

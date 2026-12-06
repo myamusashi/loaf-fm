@@ -149,4 +149,18 @@ namespace loaf {
         return CQuickLookFormatter::formatHtml(text, kind, language, lowPower, colors);
     }
 
+    QString CLoafFormat::formatCountWithSize(const QString& countText, const QString& sizeText, const QString& sizeState) const {
+        if (sizeState == QLatin1StringView("calculating"))
+            return countText + QStringLiteral(" · ") + QCoreApplication::translate("FilePane", "…");
+        if (sizeState == QLatin1StringView("ready") && !sizeText.isEmpty())
+            return countText + QStringLiteral(" · ") + sizeText;
+        if (sizeState == QLatin1StringView("used") && !sizeText.isEmpty())
+            return countText + QStringLiteral(" · ") + QCoreApplication::translate("FilePane", "%1 used").arg(sizeText);
+        if (sizeState == QLatin1StringView("partial") && !sizeText.isEmpty())
+            return countText + QStringLiteral(" · ") + QCoreApplication::translate("FilePane", "%1 (partial)").arg(sizeText);
+        if (sizeState == QLatin1StringView("unavailable"))
+            return countText + QStringLiteral(" · ") + QCoreApplication::translate("FilePane", "unavailable");
+        return countText;
+    }
+
 } // namespace loaf

@@ -67,10 +67,13 @@ namespace loaf {
         Q_INVOKABLE QVariantMap mapFile(int fileIndex) const;
         Q_INVOKABLE QVariantMap rowInfo(int visualRow) const;
         Q_INVOKABLE QList<int> visibleFileIndices(double contentY, double viewportH, double cellH) const;
-        Q_INVOKABLE QList<int>   filesInRect(double x, double y, double w, double h, double cellW, double cellH) const;
-        Q_INVOKABLE int          moveFile(int currentFile, int dx, int dy, int cols) const;
-        [[nodiscard]] QList<int> rectFiles(int fromRow, int toRow, int cols) const;
-        Q_INVOKABLE double       groupTop(int groupIndex) const;
+        Q_INVOKABLE QList<int>                       filesInRect(double x, double y, double w, double h, double cellW, double cellH) const;
+        Q_INVOKABLE int                              moveFile(int currentFile, int dx, int dy, int cols) const;
+        [[nodiscard]] QList<int>                     rectFiles(int fromRow, int toRow, int cols) const;
+        Q_INVOKABLE double                           groupTop(int groupIndex) const;
+        [[nodiscard]] const std::vector<SVisualRow>& rows() const noexcept {
+            return mRows;
+        }
 
       signals:
         void layoutUpdated();

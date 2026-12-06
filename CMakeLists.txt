@@ -340,6 +340,8 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/ui/context_menu_controller.cpp
     cpp/src/ui/keymap_registry.hpp
     cpp/src/ui/keymap_registry.cpp
+    cpp/src/ui/list_columns_controller.hpp
+    cpp/src/ui/list_columns_controller.cpp
     cpp/src/ui/loaf_format.hpp
     cpp/src/ui/loaf_format.cpp
     cpp/src/ui/pc_dashboard_controller.hpp

@@ -25,6 +25,7 @@ namespace loaf {
         [[nodiscard]] Q_INVOKABLE QString categoryName(const QString& key) const;
         [[nodiscard]] Q_INVOKABLE QString substitute(const QString& tmpl, const QVariantList& values) const;
         [[nodiscard]] Q_INVOKABLE QString formatQuickLookHtml(const QString& text, const QString& kind, const QString& language, bool lowPower, const QVariantMap& colors) const;
+        [[nodiscard]] Q_INVOKABLE QString formatCountWithSize(const QString& countText, const QString& sizeText, const QString& sizeState) const;
 
       private:
         explicit CLoafFormat(QObject* parent = nullptr);
