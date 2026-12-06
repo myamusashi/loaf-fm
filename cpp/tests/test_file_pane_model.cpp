@@ -28,6 +28,7 @@ namespace loaf {
         void directoryAndSelectionSizeStayShallow();
         void navigationSortSyncAvoidsStaleDiffAndGroupedRebuildStorm();
         void interactiveSortChangeRebuildsGroupedModelOnce();
+        void paneHistoryNavigationAndStateSerialization();
     };
 
     void CFilePaneModelTest::locationsRoundTrip() {
@@ -378,6 +379,39 @@ namespace loaf {
             qunsetenv("XDG_CONFIG_HOME");
         else
             qputenv("XDG_CONFIG_HOME", oldXdg);
+    }
+
+    void CFilePaneModelTest::paneHistoryNavigationAndStateSerialization() {
+        const SPaneLocation a{ELocationKind::Dir, std::filesystem::path("/tmp/a"), {}, {}, false};
+        const SPaneLocation b{ELocationKind::Dir, std::filesystem::path("/tmp/b"), {}, {}, false};
+        const SPaneLocation arch{ELocationKind::Archive, std::filesystem::path("/tmp/x.zip"), "dir/sub", {}, false};
+
+        QCOMPARE(a.displayName(), QStringLiteral("a"));
+        QCOMPARE(arch.displayName(), QStringLiteral("sub"));
+        QVERIFY(arch.isReadOnly());
+        QVERIFY(!a.isReadOnly());
+        const auto archParent = arch.parentLocation();
+        QVERIFY(archParent.has_value());
+        QCOMPARE(archParent->inner, std::string("dir"));
+
+        CPaneHistory history;
+        QVERIFY(!history.canGoBack());
+        QVERIFY(!history.canGoForward());
+        history.push(a);
+        QVERIFY(history.canGoBack());
+        const auto back = history.goBack(b);
+        QCOMPARE(back, std::optional<SPaneLocation>(a));
+        QVERIFY(history.canGoForward());
+        const auto fwd = history.goForward(a);
+        QCOMPARE(fwd, std::optional<SPaneLocation>(b));
+
+        const QString                saved = history.toStateJson(b);
+        CPaneHistory                 restored;
+        std::optional<SPaneLocation> restoredLoc;
+        QVERIFY(restored.restoreStateJson(saved, restoredLoc));
+        QCOMPARE(restoredLoc, std::optional<SPaneLocation>(b));
+        QVERIFY(restored.canGoBack());
+        QVERIFY(!restored.canGoForward());
     }
 
 } // namespace loaf

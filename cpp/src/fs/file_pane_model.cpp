@@ -8,7 +8,6 @@
 #include "../desktop/custom_icon_store.hpp"
 #include "../desktop/thumbnail_provider.hpp"
 #include "../network/mtp_service.hpp"
-#include "../network/network_service.hpp"
 #include "archive_entries.hpp"
 #include "archive_service.hpp"
 #include "file_classifier.hpp"
@@ -34,14 +33,12 @@ namespace loaf {
 
     namespace {
 
-        constexpr std::string_view kArchiveScheme         = "archive://";
-        constexpr std::size_t      kMaxHistory            = 100;
-        constexpr std::size_t      kResetLimit            = 2000;
-        constexpr std::size_t      kLargeDirTrimThreshold = 5000;
-        constexpr std::size_t      kMaxMetadataEntries    = 2000;
-        constexpr int              kHeapTrimDelayMs       = 2000;
+        constexpr std::size_t kResetLimit            = 2000;
+        constexpr std::size_t kLargeDirTrimThreshold = 5000;
+        constexpr std::size_t kMaxMetadataEntries    = 2000;
+        constexpr int         kHeapTrimDelayMs       = 2000;
 
-        void                       applyCustomIcon(SFileEntry& entry, const std::unordered_map<std::string, std::string>& customMap) {
+        void                  applyCustomIcon(SFileEntry& entry, const std::unordered_map<std::string, std::string>& customMap) {
             if (customMap.empty())
                 return;
             const auto it = customMap.find(entry.path);
@@ -156,45 +153,6 @@ namespace loaf {
 
     } // namespace
 
-    std::optional<SPaneLocation> SPaneLocation::parse(std::string_view raw) {
-        if (raw == "trash:///")
-            return SPaneLocation{ELocationKind::Trash, {}, {}, {}, false};
-        if (raw == "recent:///")
-            return SPaneLocation{ELocationKind::Recent, {}, {}, {}, false};
-        if (raw == "starred:///")
-            return SPaneLocation{ELocationKind::Starred, {}, {}, {}, false};
-        if (raw.starts_with(kArchiveScheme)) {
-            const std::string_view rest = raw.substr(kArchiveScheme.size());
-            const std::size_t      hash = rest.find('#');
-            const std::string_view file = (hash == std::string_view::npos) ? rest : rest.substr(0, hash);
-            const std::string_view in   = (hash == std::string_view::npos) ? std::string_view{} : rest.substr(hash + 1);
-            if (!file.starts_with('/'))
-                return std::nullopt;
-            return SPaneLocation{ELocationKind::Archive, std::filesystem::path(file), std::string(in), {}, false};
-        }
-        if (raw.starts_with("mtp://"))
-            return SPaneLocation{ELocationKind::Mtp, std::filesystem::path(raw), {}, {}, false};
-        if (raw.starts_with('/'))
-            return SPaneLocation{ELocationKind::Dir, std::filesystem::path(raw), {}, {}, false};
-        return std::nullopt;
-    }
-
-    std::string SPaneLocation::toString() const {
-        switch (kind) {
-            case ELocationKind::Trash: return "trash:///";
-            case ELocationKind::Recent: return "recent:///";
-            case ELocationKind::Starred: return "starred:///";
-            case ELocationKind::Archive:
-                if (inner.empty())
-                    return std::format("{}{}", kArchiveScheme, path.string());
-                return std::format("{}{}#{}", kArchiveScheme, path.string(), inner);
-            case ELocationKind::Mtp:
-            case ELocationKind::Dir:
-            case ELocationKind::Search: return path.string();
-        }
-        return {};
-    }
-
     CFilePaneModel::CFilePaneModel(QObject* parent) :
         QAbstractListModel(parent), mLocation{ELocationKind::Dir, homeDir(), {}, {}, false}, mShowHidden(CSettingsStore::getBool("show_hidden", false)),
         mViewMode(QString::fromStdString(CSettingsStore::getOr("view_mode", "grid"))), mDateCtx(SDateGroupContext::create(0)),
@@ -302,16 +260,7 @@ namespace loaf {
     }
 
     QString CFilePaneModel::locationKind() const {
-        switch (mLocation.kind) {
-            case ELocationKind::Dir: return QStringLiteral("dir");
-            case ELocationKind::Trash: return QStringLiteral("trash");
-            case ELocationKind::Recent: return QStringLiteral("recent");
-            case ELocationKind::Starred: return QStringLiteral("starred");
-            case ELocationKind::Search: return QStringLiteral("search");
-            case ELocationKind::Archive: return QStringLiteral("archive");
-            case ELocationKind::Mtp: return QStringLiteral("mtp");
-        }
-        return QStringLiteral("dir");
+        return mLocation.kindName();
     }
 
     void CFilePaneModel::setViewModeTransient(const QString& mode) {
@@ -323,12 +272,7 @@ namespace loaf {
     }
 
     bool CFilePaneModel::readOnly() const {
-        if (mLocation.kind == ELocationKind::Mtp) {
-            const auto parsed = SMtpLocation::parse(mLocation.path.string());
-            return !parsed || parsed->isRoot();
-        }
-        return mLocation.kind == ELocationKind::Trash || mLocation.kind == ELocationKind::Recent || mLocation.kind == ELocationKind::Starred ||
-            mLocation.kind == ELocationKind::Archive;
+        return mLocation.isReadOnly();
     }
 
     void CFilePaneModel::setPath(const QString& path) {
@@ -337,49 +281,24 @@ namespace loaf {
     }
 
     void CFilePaneModel::navigateUp() {
-        if (mLocation.kind == ELocationKind::Archive) {
-            if (mLocation.inner.empty()) {
-                navigateTo(SPaneLocation{ELocationKind::Dir, mLocation.path.parent_path(), {}, {}, false}, true);
-            } else {
-                std::string inner = mLocation.inner;
-                while (!inner.empty() && inner.back() == '/')
-                    inner.pop_back();
-                const auto slash = inner.rfind('/');
-                inner            = (slash == std::string::npos) ? std::string{} : inner.substr(0, slash);
-                navigateTo(SPaneLocation{ELocationKind::Archive, mLocation.path, std::move(inner), {}, false}, true);
-            }
-            return;
-        }
-        if (mLocation.kind == ELocationKind::Mtp) {
-            if (const auto parsed = SMtpLocation::parse(mLocation.path.string()); parsed && parsed->parent())
-                navigateTo(SPaneLocation{ELocationKind::Mtp, std::filesystem::path(parsed->parent()->url()), {}, {}, false}, true);
-            return;
-        }
-        if (mLocation.kind != ELocationKind::Dir)
-            return;
-        const auto parent = mLocation.path.parent_path();
-        if (!parent.empty() && parent != mLocation.path)
-            navigateTo(SPaneLocation{ELocationKind::Dir, parent, {}, {}, false}, true);
+        if (auto parent = mLocation.parentLocation(); parent.has_value())
+            navigateTo(std::move(*parent), true);
     }
 
     void CFilePaneModel::goBack() {
-        if (mBackHistory.empty())
+        auto prev = mHistory.goBack(mLocation);
+        if (!prev.has_value())
             return;
-        mForwardHistory.push_back(mLocation);
-        SPaneLocation prev = std::move(mBackHistory.back());
-        mBackHistory.pop_back();
-        navigateTo(std::move(prev), false);
+        navigateTo(std::move(*prev), false);
         emit can_go_backChanged();
         emit can_go_forwardChanged();
     }
 
     void CFilePaneModel::goForward() {
-        if (mForwardHistory.empty())
+        auto next = mHistory.goForward(mLocation);
+        if (!next.has_value())
             return;
-        mBackHistory.push_back(mLocation);
-        SPaneLocation next = std::move(mForwardHistory.back());
-        mForwardHistory.pop_back();
-        navigateTo(std::move(next), false);
+        navigateTo(std::move(*next), false);
         emit can_go_backChanged();
         emit can_go_forwardChanged();
     }
@@ -525,12 +444,11 @@ namespace loaf {
             clear_search();
             return;
         }
-        if (mLocation.kind != ELocationKind::Search)
-            mSearchPreviousLocation = mLocation;
+        mHistory.rememberSearchOrigin(mLocation);
 
         std::filesystem::path root = homeDir();
-        if (scope == QLatin1StringView("folder") && mSearchPreviousLocation.has_value() && mSearchPreviousLocation->kind == ELocationKind::Dir)
-            root = mSearchPreviousLocation->path;
+        if (const auto& origin = mHistory.searchOrigin(); scope == QLatin1StringView("folder") && origin.has_value() && origin->kind == ELocationKind::Dir)
+            root = origin->path;
         else if (scope.startsWith(QLatin1Char('/')))
             root = std::filesystem::path(scope.toStdString());
 
@@ -549,8 +467,7 @@ namespace loaf {
             emit searchingChanged();
         }
         if (mLocation.kind == ELocationKind::Search) {
-            SPaneLocation prev = mSearchPreviousLocation.value_or(SPaneLocation{ELocationKind::Dir, homeDir(), {}, {}, false});
-            mSearchPreviousLocation.reset();
+            SPaneLocation prev = mHistory.takeSearchOrigin().value_or(SPaneLocation{ELocationKind::Dir, homeDir(), {}, {}, false});
             navigateTo(std::move(prev), false);
         }
     }
@@ -1113,35 +1030,14 @@ namespace loaf {
     }
 
     QString CFilePaneModel::getState() const {
-        QJsonObject obj;
-        obj.insert(QStringLiteral("location"), QString::fromStdString(mLocation.toString()));
-        QJsonArray back;
-        for (const auto& l : mBackHistory)
-            back.append(QString::fromStdString(l.toString()));
-        QJsonArray fwd;
-        for (const auto& l : mForwardHistory)
-            fwd.append(QString::fromStdString(l.toString()));
-        obj.insert(QStringLiteral("back"), back);
-        obj.insert(QStringLiteral("forward"), fwd);
-        return QString::fromUtf8(QJsonDocument(obj).toJson(QJsonDocument::Compact));
+        return mHistory.toStateJson(mLocation);
     }
 
     void CFilePaneModel::restoreState(const QString& json) {
-        const QJsonDocument doc = QJsonDocument::fromJson(json.toUtf8());
-        if (!doc.isObject())
+        std::optional<SPaneLocation> loc;
+        if (!mHistory.restoreStateJson(json, loc))
             return;
-        const QJsonObject obj = doc.object();
-        mBackHistory.clear();
-        for (const QJsonValue& v : obj.value(QStringLiteral("back")).toArray()) {
-            if (const auto l = SPaneLocation::parse(v.toString().toStdString()); l.has_value())
-                mBackHistory.push_back(*l);
-        }
-        mForwardHistory.clear();
-        for (const QJsonValue& v : obj.value(QStringLiteral("forward")).toArray()) {
-            if (const auto l = SPaneLocation::parse(v.toString().toStdString()); l.has_value())
-                mForwardHistory.push_back(*l);
-        }
-        if (const auto loc = SPaneLocation::parse(obj.value(QStringLiteral("location")).toString().toStdString()); loc.has_value())
+        if (loc.has_value())
             navigateTo(*loc, false);
         emit can_go_backChanged();
         emit can_go_forwardChanged();
@@ -1270,11 +1166,7 @@ namespace loaf {
     }
 
     bool CFilePaneModel::is_remote_location() const {
-        if (mLocation.kind == ELocationKind::Mtp)
-            return true;
-        if (mLocation.kind == ELocationKind::Dir)
-            return CNetworkService::isRemotePath(mLocation.path);
-        return false;
+        return mLocation.isRemote();
     }
 
     void CFilePaneModel::applyRowsForTesting(std::vector<EntryPtr> nextRows) {
@@ -1333,10 +1225,7 @@ namespace loaf {
         if (changingLocation && mLocation.kind == ELocationKind::Dir)
             CThumbnailProvider::cancelDirectory(mLocation.path.string());
         if (recordHistory && changingLocation) {
-            mBackHistory.push_back(mLocation);
-            if (mBackHistory.size() > kMaxHistory)
-                mBackHistory.erase(mBackHistory.begin());
-            mForwardHistory.clear();
+            mHistory.push(mLocation);
             emit can_go_backChanged();
             emit can_go_forwardChanged();
         }
@@ -1356,96 +1245,9 @@ namespace loaf {
     }
 
     void CFilePaneModel::updateLocationProperties() {
-        mCurrentPath = QString::fromStdString(mLocation.toString());
-        if (mLocation.kind == ELocationKind::Dir) {
-            const std::string fname = mLocation.path.filename().string();
-            mCurrentDirName         = fname.empty() ? QStringLiteral("/") : QString::fromStdString(fname);
-        } else if (mLocation.kind == ELocationKind::Trash) {
-            mCurrentDirName = QStringLiteral("Trash");
-        } else if (mLocation.kind == ELocationKind::Recent) {
-            mCurrentDirName = QStringLiteral("Recent");
-        } else if (mLocation.kind == ELocationKind::Starred) {
-            mCurrentDirName = QStringLiteral("Starred");
-        } else if (mLocation.kind == ELocationKind::Search) {
-            mCurrentDirName = QStringLiteral("Search");
-        } else if (mLocation.kind == ELocationKind::Archive) {
-            mCurrentDirName = mLocation.inner.empty() ? QString::fromStdString(mLocation.path.filename().string()) :
-                                                        QString::fromStdString(std::filesystem::path(mLocation.inner).filename().string());
-        } else if (mLocation.kind == ELocationKind::Mtp) {
-            const auto parsed = SMtpLocation::parse(mLocation.path.string());
-            mCurrentDirName   = parsed ? QString::fromStdString(parsed->title()) : QStringLiteral("Phone");
-        } else {
-            mCurrentDirName = mCurrentPath;
-        }
-
-        QJsonArray crumbs;
-        if (mLocation.kind == ELocationKind::Dir) {
-            const auto            home = homeDir();
-            std::filesystem::path acc;
-            bool                  first = true;
-            for (const auto& part : mLocation.path) {
-                acc /= part;
-                QJsonObject       c;
-                const std::string name   = part.string();
-                const bool        isHome = (acc == home);
-                c.insert(QStringLiteral("name"), QString::fromStdString(name));
-                c.insert(QStringLiteral("path"), QString::fromStdString(acc.string()));
-                c.insert(QStringLiteral("is_forward"), false);
-                c.insert(QStringLiteral("is_root_place"), first || isHome);
-                c.insert(QStringLiteral("icon"), isHome ? QStringLiteral("house") : (first ? QStringLiteral("hard-drive") : QStringLiteral("folder")));
-                c.insert(QStringLiteral("system_icon"), isHome ? QStringLiteral("user-home") : (first ? QStringLiteral("drive-harddisk") : QStringLiteral("folder")));
-                crumbs.append(c);
-                first = false;
-            }
-        } else if (mLocation.kind == ELocationKind::Archive) {
-            QJsonObject root;
-            root.insert(QStringLiteral("name"), QString::fromStdString(mLocation.path.filename().string()));
-            root.insert(QStringLiteral("path"), QString::fromStdString(std::format("{}{}#", kArchiveScheme, mLocation.path.string())));
-            root.insert(QStringLiteral("is_forward"), false);
-            root.insert(QStringLiteral("is_root_place"), true);
-            root.insert(QStringLiteral("icon"), QStringLiteral("file-zip"));
-            root.insert(QStringLiteral("system_icon"), QStringLiteral("package-x-generic"));
-            crumbs.append(root);
-            if (!mLocation.inner.empty()) {
-                std::string acc;
-                std::size_t pos = 0;
-                while (pos < mLocation.inner.size()) {
-                    const std::size_t slash = mLocation.inner.find('/', pos);
-                    const std::string part  = (slash == std::string::npos) ? mLocation.inner.substr(pos) : mLocation.inner.substr(pos, slash - pos);
-                    if (!part.empty()) {
-                        if (!acc.empty())
-                            acc.push_back('/');
-                        acc += part;
-                        QJsonObject c;
-                        c.insert(QStringLiteral("name"), QString::fromStdString(part));
-                        c.insert(QStringLiteral("path"), QString::fromStdString(std::format("{}{}#{}", kArchiveScheme, mLocation.path.string(), acc)));
-                        c.insert(QStringLiteral("is_forward"), false);
-                        c.insert(QStringLiteral("is_root_place"), false);
-                        c.insert(QStringLiteral("icon"), QStringLiteral("folder"));
-                        c.insert(QStringLiteral("system_icon"), QStringLiteral("folder"));
-                        crumbs.append(c);
-                    }
-                    if (slash == std::string::npos)
-                        break;
-                    pos = slash + 1;
-                }
-            }
-        } else if (mLocation.kind == ELocationKind::Mtp) {
-            if (const auto parsed = SMtpLocation::parse(mLocation.path.string())) {
-                const auto mtpCrumbs = parsed->breadcrumbs();
-                for (std::size_t idx = 0; idx < mtpCrumbs.size(); ++idx) {
-                    QJsonObject c;
-                    c.insert(QStringLiteral("name"), QString::fromStdString(mtpCrumbs[idx].first));
-                    c.insert(QStringLiteral("path"), QString::fromStdString(mtpCrumbs[idx].second));
-                    c.insert(QStringLiteral("is_forward"), false);
-                    c.insert(QStringLiteral("is_root_place"), idx == 0);
-                    c.insert(QStringLiteral("icon"), idx == 0 ? QStringLiteral("device-mobile") : QStringLiteral("folder"));
-                    c.insert(QStringLiteral("system_icon"), idx == 0 ? QStringLiteral("phone-symbolic") : QStringLiteral("folder"));
-                    crumbs.append(c);
-                }
-            }
-        }
-        mBreadcrumbsJson = QString::fromUtf8(QJsonDocument(crumbs).toJson(QJsonDocument::Compact));
+        mCurrentPath     = QString::fromStdString(mLocation.toString());
+        mCurrentDirName  = mLocation.displayName();
+        mBreadcrumbsJson = mLocation.breadcrumbsJson();
 
         emit current_pathChanged();
         emit current_dir_nameChanged();

@@ -8,6 +8,7 @@
 #include "folder_watcher.hpp"
 #include "grouped_rows_model.hpp"
 #include "list_diff.hpp"
+#include "pane_location.hpp"
 #include "size_totals.hpp"
 
 #include "qabstractitemmodel.h"
@@ -31,29 +32,6 @@ class QTimer;
 #include <vector>
 
 namespace loaf {
-
-    enum class ELocationKind {
-        Dir,
-        Trash,
-        Recent,
-        Starred,
-        Search,
-        Archive,
-        Mtp,
-    };
-
-    struct SPaneLocation {
-        ELocationKind                                     kind = ELocationKind::Dir;
-        std::filesystem::path                             path;
-        std::string                                       inner;
-        std::string                                       query;
-        bool                                              searchContents = false;
-
-        [[nodiscard]] static std::optional<SPaneLocation> parse(std::string_view raw);
-        [[nodiscard]] std::string                         toString() const;
-
-        bool                                              operator==(const SPaneLocation&) const = default;
-    };
 
     // Ownership: QML-parented when instantiated in FilePane / PickerWindow, or C++-parented in tests.
     class CFilePaneModel : public QAbstractListModel {
@@ -133,10 +111,10 @@ namespace loaf {
             return mBreadcrumbsJson;
         }
         [[nodiscard]] bool canGoBack() const {
-            return !mBackHistory.empty();
+            return mHistory.canGoBack();
         }
         [[nodiscard]] bool canGoForward() const {
-            return !mForwardHistory.empty();
+            return mHistory.canGoForward();
         }
         [[nodiscard]] bool showHidden() const {
             return mShowHidden;
@@ -360,9 +338,7 @@ namespace loaf {
         void                                                                          releaseRowsIfLarge(std::size_t previousCount);
 
         SPaneLocation                                                                 mLocation;
-        std::optional<SPaneLocation>                                                  mSearchPreviousLocation;
-        std::vector<SPaneLocation>                                                    mBackHistory;
-        std::vector<SPaneLocation>                                                    mForwardHistory;
+        CPaneHistory                                                                  mHistory;
         QString                                                                       mCurrentPath;
         QString                                                                       mCurrentDirName;
         QString                                                                       mBreadcrumbsJson;
