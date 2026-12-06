@@ -53,43 +53,47 @@ namespace loaf::portal {
             return {};
         }
 
+        std::optional<QJsonObject> normalizeFilterEntry(const QJsonValue& entry) {
+            const auto parsed = SFilter::fromJson(entry);
+            if (!parsed || !entry.isObject())
+                return std::nullopt;
+            QJsonObject              obj         = entry.toObject();
+            std::vector<std::string> exts        = parsed->extensions();
+            const QJsonValue         mimeExtsVal = obj.take(QStringLiteral("mime_extensions"));
+            if (mimeExtsVal.isArray()) {
+                for (const QJsonValue& m : mimeExtsVal.toArray()) {
+                    if (!m.isString())
+                        continue;
+                    const std::string ext = toLowerCopy(m.toString().toStdString());
+                    if (ext.starts_with('.') && ext.size() > 1 && ext.find('/') == std::string::npos && ext.find('\0') == std::string::npos &&
+                        std::ranges::find(exts, ext) == exts.end()) {
+                        exts.push_back(ext);
+                    }
+                }
+            }
+            QJsonArray extArr;
+            for (const std::string& e : exts)
+                extArr.append(QString::fromStdString(e));
+            obj.insert(QStringLiteral("extensions"), extArr);
+            return obj;
+        }
+
         QJsonArray normalizeFilterList(const QJsonObject& root) {
             QJsonArray       out;
             const QJsonValue val = root.value(QStringLiteral("filters"));
             if (!val.isArray())
                 return out;
             for (const QJsonValue& entry : val.toArray()) {
-                const auto parsed = SFilter::fromJson(entry);
-                if (!parsed || !entry.isObject())
-                    continue;
-                QJsonObject              obj         = entry.toObject();
-                std::vector<std::string> exts        = parsed->extensions();
-                const QJsonValue         mimeExtsVal = obj.take(QStringLiteral("mime_extensions"));
-                if (mimeExtsVal.isArray()) {
-                    for (const QJsonValue& m : mimeExtsVal.toArray()) {
-                        if (!m.isString())
-                            continue;
-                        const std::string ext = toLowerCopy(m.toString().toStdString());
-                        if (ext.starts_with('.') && ext.size() > 1 && ext.find('/') == std::string::npos && ext.find('\0') == std::string::npos &&
-                            std::ranges::find(exts, ext) == exts.end()) {
-                            exts.push_back(ext);
-                        }
-                    }
-                }
-                QJsonArray extArr;
-                for (const std::string& e : exts)
-                    extArr.append(QString::fromStdString(e));
-                obj.insert(QStringLiteral("extensions"), extArr);
-                out.append(obj);
+                if (auto obj = normalizeFilterEntry(entry))
+                    out.append(*obj);
             }
             return out;
         }
 
         QJsonValue normalizeCurrentFilter(const QJsonObject& root) {
-            const QJsonValue filter = root.value(QStringLiteral("current_filter"));
-            if (!SFilter::fromJson(filter))
-                return QJsonValue::Null;
-            return filter;
+            if (auto obj = normalizeFilterEntry(root.value(QStringLiteral("current_filter"))))
+                return *obj;
+            return QJsonValue::Null;
         }
 
         QJsonArray normalizeChoiceList(const QJsonObject& root) {
@@ -209,8 +213,24 @@ namespace loaf::portal {
             }
         }
 
-        const QJsonArray filters        = normalizeFilterList(value);
-        bool             appHasCatchAll = false;
+        QJsonArray       filters       = normalizeFilterList(value);
+        const QJsonValue currentFilter = normalizeCurrentFilter(value);
+        if (const auto parsedCurrent = SFilter::fromJson(currentFilter); parsedCurrent.has_value()) {
+            bool matched = false;
+            for (const QJsonValue& f : filters) {
+                const auto parsedEntry = SFilter::fromJson(f);
+                if (!parsedEntry.has_value())
+                    continue;
+                if (*parsedEntry == *parsedCurrent || (!parsedCurrent->name.empty() && parsedEntry->name == parsedCurrent->name)) {
+                    matched = true;
+                    break;
+                }
+            }
+            if (!matched)
+                filters.append(currentFilter);
+        }
+
+        bool appHasCatchAll = false;
         for (const QJsonValue& f : filters) {
             if (const auto parsed = SFilter::fromJson(f); parsed && parsed->isCatchAll()) {
                 appHasCatchAll = true;
@@ -234,7 +254,7 @@ namespace loaf::portal {
         spec.insert(QStringLiteral("files"), filesArr);
         spec.insert(QStringLiteral("filters"), filters);
         spec.insert(QStringLiteral("app_has_catch_all"), appHasCatchAll);
-        spec.insert(QStringLiteral("current_filter"), normalizeCurrentFilter(value));
+        spec.insert(QStringLiteral("current_filter"), currentFilter);
         spec.insert(QStringLiteral("choices"), normalizeChoiceList(value));
         return spec;
     }

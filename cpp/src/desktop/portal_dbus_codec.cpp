@@ -102,9 +102,13 @@ namespace loaf {
 
         template <typename T>
         T demarshal(const QVariant& value) {
-            if (value.userType() != qMetaTypeId<QDBusArgument>())
+            if (!value.isValid())
                 return T{};
-            return qdbus_cast<T>(value.value<QDBusArgument>());
+            if (value.userType() == qMetaTypeId<QDBusArgument>())
+                return qdbus_cast<T>(value.value<QDBusArgument>());
+            if (value.canConvert<T>())
+                return value.value<T>();
+            return T{};
         }
 
     } // namespace
@@ -153,14 +157,14 @@ namespace loaf {
 
     QDBusArgument& operator<<(QDBusArgument& argument, const SPortalChoice& choice) {
         argument.beginStructure();
-        argument << choice.label << choice.id << choice.values << choice.selected;
+        argument << choice.id << choice.label << choice.values << choice.selected;
         argument.endStructure();
         return argument;
     }
 
     const QDBusArgument& operator>>(const QDBusArgument& argument, SPortalChoice& choice) {
         argument.beginStructure();
-        argument >> choice.label >> choice.id >> choice.values >> choice.selected;
+        argument >> choice.id >> choice.label >> choice.values >> choice.selected;
         argument.endStructure();
         return argument;
     }
@@ -200,7 +204,7 @@ namespace loaf {
             spec.insert(QStringLiteral("filters"), filtersToJson(filters));
         if (options.contains(QStringLiteral("current_filter"))) {
             const SPortalFilter current = demarshal<SPortalFilter>(options.value(QStringLiteral("current_filter")));
-            if (!current.name.isEmpty())
+            if (!current.name.isEmpty() || !current.patterns.isEmpty())
                 spec.insert(QStringLiteral("current_filter"), filterToJson(current));
         }
         const QList<SPortalChoice> choices = demarshal<QList<SPortalChoice>>(options.value(QStringLiteral("choices")));

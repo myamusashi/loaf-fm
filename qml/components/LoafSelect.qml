@@ -16,7 +16,22 @@ Item {
 
     signal selected(string value)
 
-    readonly property var optionList: Array.isArray(root.options) ? root.options : []
+    readonly property var optionList: {
+        var opts = root.options;
+        if (!opts)
+            return [];
+        if (Array.isArray(opts))
+            return opts;
+        // C++ QVariantList properties arrive as QML V4Sequence objects where
+        // Array.isArray() is false; materialize them as a JS array.
+        if (typeof opts !== "string" && typeof opts.length === "number") {
+            var list = [];
+            for (var i = 0; i < opts.length; i++)
+                list.push(opts[i]);
+            return list;
+        }
+        return [];
+    }
     readonly property var current: {
         var list = optionList;
         for (var i = 0; i < list.length; i++) {

@@ -61,9 +61,26 @@ namespace loaf {
         }
         for (qsizetype i = 0; i < list.size(); ++i) {
             const QVariantMap filter = list.at(i).toMap();
+            QString           label  = filter.value(QStringLiteral("name")).toString();
+            if (label.isEmpty()) {
+                QStringList parts;
+                for (const QVariant& ext : filter.value(QStringLiteral("extensions")).toList()) {
+                    const QString s = ext.toString();
+                    if (!s.isEmpty())
+                        parts.append(QLatin1Char('*') + s);
+                }
+                if (parts.isEmpty()) {
+                    for (const QVariant& pat : filter.value(QStringLiteral("patterns")).toList()) {
+                        const QVariantList pair = pat.toList();
+                        if (pair.size() >= 2 && !pair.at(1).toString().isEmpty())
+                            parts.append(pair.at(1).toString());
+                    }
+                }
+                label = parts.isEmpty() ? tr("Filtered files") : parts.join(QStringLiteral(", "));
+            }
             options.append(QVariantMap{
                 {QStringLiteral("value"), QString::number(i)},
-                {QStringLiteral("label"), filter.value(QStringLiteral("name")).toString()},
+                {QStringLiteral("label"), label},
             });
         }
         return options;
@@ -133,11 +150,21 @@ namespace loaf {
 
         const QVariantMap  currentFilter = mRequest.value(QStringLiteral("current_filter")).toMap();
         if (!currentFilter.isEmpty()) {
-            const QString currentName = currentFilter.value(QStringLiteral("name")).toString();
+            const QString      currentName     = currentFilter.value(QStringLiteral("name")).toString();
+            const QVariantList currentPatterns = currentFilter.value(QStringLiteral("patterns")).toList();
             for (qsizetype i = 0; i < filterList.size(); ++i) {
-                if (filterList.at(i).toMap().value(QStringLiteral("name")).toString() == currentName) {
+                const QVariantMap candidate = filterList.at(i).toMap();
+                if (candidate.value(QStringLiteral("name")).toString() == currentName && candidate.value(QStringLiteral("patterns")).toList() == currentPatterns) {
                     selectedFilter = static_cast<int>(i);
                     break;
+                }
+            }
+            if (selectedFilter == -1 && !currentName.isEmpty()) {
+                for (qsizetype i = 0; i < filterList.size(); ++i) {
+                    if (filterList.at(i).toMap().value(QStringLiteral("name")).toString() == currentName) {
+                        selectedFilter = static_cast<int>(i);
+                        break;
+                    }
                 }
             }
         }

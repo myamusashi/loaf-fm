@@ -9,6 +9,7 @@
 #include "qjsonarray.h"
 #include "qjsondocument.h"
 #include "qjsonobject.h"
+#include "qqmlengine.h"
 #include "qtemporarydir.h"
 #include "qtest.h"
 
@@ -95,10 +96,13 @@ class CPortalServiceTest : public QObject {
     void envelopeReportsOkAndErrors();
     void validatesDbusRequestHandlesAndRejectsNullByteInUri();
 
-    // CPickerController tests
+    // CPickerController & codec tests
     void pickerControllerLabelsAndInitialSelection();
     void pickerControllerUpdateSaveExtension();
     void pickerControllerEvaluateAcceptAndResponse();
+    void currentFilterStandalonePromotedIntoFilters();
+    void dbusCodecDecodesFiltersCurrentFilterAndChoices();
+    void pickerControllerFilterOptionsWorkInQmlSequence();
 };
 
 void CPortalServiceTest::encodesReservedAndNonAsciiBytes() {
@@ -474,6 +478,125 @@ void CPortalServiceTest::pickerControllerEvaluateAcceptAndResponse() {
     const QJsonObject resp = QJsonDocument::fromJson(controller.buildResponseJson(0, QStringList{existsFile}).toUtf8()).object();
     QCOMPARE(resp.value(QStringLiteral("uris")).toArray().at(0).toString(), existsFile);
     QCOMPARE(resp.value(QStringLiteral("choices")).toArray().at(0).toArray().at(1).toString(), QStringLiteral("true"));
+}
+
+void CPortalServiceTest::currentFilterStandalonePromotedIntoFilters() {
+    const auto       spec    = specOf(R"({
+        "kind":"save",
+        "handle":"/org/freedesktop/portal/desktop/request/test/h1",
+        "current_name":"photo.png",
+        "current_filter":{
+            "name":"PNG Images",
+            "patterns":[["glob","*.png"],["mime","image/png"]],
+            "mime_extensions":[".png"]
+        }
+    })");
+    const QJsonArray filters = spec.value(QStringLiteral("filters")).toArray();
+    QCOMPARE(filters.size(), 1);
+    QCOMPARE(filters.at(0).toObject().value(QStringLiteral("name")).toString(), QStringLiteral("PNG Images"));
+    QCOMPARE(filters.at(0).toObject().value(QStringLiteral("extensions")).toArray().at(0).toString(), QStringLiteral(".png"));
+    QVERIFY(!filters.at(0).toObject().contains(QStringLiteral("mime_extensions")));
+    QCOMPARE(spec.value(QStringLiteral("current_filter")).toObject().value(QStringLiteral("extensions")).toArray().at(0).toString(), QStringLiteral(".png"));
+    QCOMPARE(spec.value(QStringLiteral("app_has_catch_all")).toBool(), false);
+
+    loaf::CPickerController controller;
+    controller.setRequest(spec.toVariantMap());
+    controller.initializeFromRequest();
+    QVERIFY(controller.useFooterFileType());
+    QCOMPARE(controller.activeFilter(), 0);
+    QCOMPARE(controller.filterOptions().size(), 2);
+    QCOMPARE(controller.filterOptions().at(1).toMap().value(QStringLiteral("label")).toString(), QStringLiteral("PNG Images"));
+    QVERIFY(!controller.activeFilterRuleJson().isEmpty());
+
+    // Unnamed standalone current_filter should also be preserved with a synthesized dropdown label.
+    const auto unnamed = specOf(R"({
+        "kind":"save",
+        "handle":"/org/freedesktop/portal/desktop/request/test/h2",
+        "current_filter":{"name":"","patterns":[["glob","*.pdf"]]}
+    })");
+    QCOMPARE(unnamed.value(QStringLiteral("filters")).toArray().size(), 1);
+    loaf::CPickerController unnamedCtrl;
+    unnamedCtrl.setRequest(unnamed.toVariantMap());
+    unnamedCtrl.initializeFromRequest();
+    QVERIFY(unnamedCtrl.useFooterFileType());
+    QCOMPARE(unnamedCtrl.activeFilter(), 0);
+    QCOMPARE(unnamedCtrl.filterOptions().at(1).toMap().value(QStringLiteral("label")).toString(), QStringLiteral("*.pdf"));
+}
+
+void CPortalServiceTest::dbusCodecDecodesFiltersCurrentFilterAndChoices() {
+    loaf::CPortalDbusCodec::registerMetaTypes();
+
+    const QList<loaf::SPortalFilter> filters{
+        loaf::SPortalFilter{QStringLiteral("PNG Images"), {loaf::SPortalPattern{0U, QStringLiteral("*.png")}, loaf::SPortalPattern{1U, QStringLiteral("image/png")}}},
+        loaf::SPortalFilter{QStringLiteral("JPEG Images"), {loaf::SPortalPattern{0U, QStringLiteral("*.jpg")}}},
+    };
+    const loaf::SPortalFilter        unnamedCurrent{QString{}, {loaf::SPortalPattern{0U, QStringLiteral("*.webp")}}};
+    const QList<loaf::SPortalChoice> choices{
+        loaf::SPortalChoice{
+            QStringLiteral("encoding"),
+            QStringLiteral("Character Encoding"),
+            {loaf::SPortalChoicePair{QStringLiteral("utf8"), QStringLiteral("UTF-8")}},
+            QStringLiteral("utf8"),
+        },
+    };
+
+    const QVariantMap options{
+        {QStringLiteral("filters"), QVariant::fromValue(filters)},
+        {QStringLiteral("current_filter"), QVariant::fromValue(unnamedCurrent)},
+        {QStringLiteral("choices"), QVariant::fromValue(choices)},
+    };
+    const QJsonObject raw = loaf::CPortalDbusCodec::buildRequestObject(QStringLiteral("save"), QStringLiteral("/org/freedesktop/portal/desktop/request/test/h3"),
+                                                                       QStringLiteral("org.example.app"), QString{}, QStringLiteral("Save"), options);
+    QCOMPARE(raw.value(QStringLiteral("filters")).toArray().size(), 2);
+    QVERIFY(raw.value(QStringLiteral("current_filter")).isObject());
+    QCOMPARE(raw.value(QStringLiteral("current_filter")).toObject().value(QStringLiteral("patterns")).toArray().size(), 1);
+
+    const QJsonArray encodedChoices = raw.value(QStringLiteral("choices")).toArray();
+    QCOMPARE(encodedChoices.size(), 1);
+    QCOMPARE(encodedChoices.at(0).toObject().value(QStringLiteral("id")).toString(), QStringLiteral("encoding"));
+    QCOMPARE(encodedChoices.at(0).toObject().value(QStringLiteral("label")).toString(), QStringLiteral("Character Encoding"));
+}
+
+void CPortalServiceTest::pickerControllerFilterOptionsWorkInQmlSequence() {
+    QQmlEngine              engine;
+    loaf::CPickerController controller;
+    engine.globalObject().setProperty(QStringLiteral("ctrl"), engine.newQObject(&controller));
+
+    const QJSValue result = engine.evaluate(QStringLiteral(R"JS(
+        (function() {
+            ctrl.request = JSON.parse(JSON.stringify({
+                kind: "save",
+                handle: "/org/freedesktop/portal/desktop/request/test/h4",
+                current_name: "diagram.png",
+                app_has_catch_all: false,
+                filters: [
+                    { name: "PNG Images", patterns: [["glob", "*.png"]], extensions: [".png"] },
+                    { name: "SVG Vector", patterns: [["glob", "*.svg"]], extensions: [".svg"] }
+                ],
+                current_filter: { name: "PNG Images", patterns: [["glob", "*.png"]] }
+            }));
+            ctrl.initializeFromRequest();
+            var opts = ctrl.filterOptions;
+            var materialized = [];
+            if (opts && typeof opts !== "string" && typeof opts.length === "number") {
+                for (var i = 0; i < opts.length; i++)
+                    materialized.push(opts[i]);
+            }
+            return JSON.stringify({
+                count: materialized.length,
+                labels: materialized.map(function(o) { return o.label; }),
+                values: materialized.map(function(o) { return o.value; }),
+                active: String(ctrl.activeFilter)
+            });
+        })()
+    )JS"));
+    QVERIFY(!result.isError());
+    const QJsonObject obj = QJsonDocument::fromJson(result.toString().toUtf8()).object();
+    QCOMPARE(obj.value(QStringLiteral("count")).toInt(), 3);
+    QCOMPARE(obj.value(QStringLiteral("active")).toString(), QStringLiteral("0"));
+    QCOMPARE(obj.value(QStringLiteral("labels")).toArray().at(0).toString(), QStringLiteral("All files"));
+    QCOMPARE(obj.value(QStringLiteral("labels")).toArray().at(1).toString(), QStringLiteral("PNG Images"));
+    QCOMPARE(obj.value(QStringLiteral("labels")).toArray().at(2).toString(), QStringLiteral("SVG Vector"));
 }
 
 QTEST_MAIN(CPortalServiceTest)
