@@ -1,4 +1,5 @@
 #include "../src/desktop/desktop_integration.hpp"
+#include "../src/desktop/xdg_collections_store.hpp"
 #include "../src/core/util.hpp"
 
 #include "qprocess.h"
@@ -438,20 +439,20 @@ void CDesktopIntegrationTest::localizedUserDirs() {
 
 void CDesktopIntegrationTest::bookmarksRoundtripKeepsUnknownLines() {
     const std::string src  = "file:///home/a/My%20Stuff Stuff\nsftp://host/x\nfile:///tmp\n";
-    const auto        list = CDesktopIntegration::parseBookmarks(src);
+    const auto        list = CXdgCollectionsStore::parseBookmarks(src);
     QCOMPARE(list.size(), std::size_t{3});
     QCOMPARE(list[0].path(), std::optional<std::filesystem::path>("/home/a/My Stuff"));
     QCOMPARE(list[0].displayName(), std::string("Stuff"));
     QCOMPARE(list[2].displayName(), std::string("tmp"));
     QVERIFY(!list[1].path().has_value());
-    QCOMPARE(CDesktopIntegration::formatBookmarks(list), src);
+    QCOMPARE(CXdgCollectionsStore::formatBookmarks(list), src);
 }
 
 void CDesktopIntegrationTest::recentParseAndUpdate() {
-    const std::string base   = CDesktopIntegration::addRecentIn("", "/a/one.txt", "text/plain", "2026-01-01T00:00:00Z");
-    const std::string two    = CDesktopIntegration::addRecentIn(base, "/a/t&o.txt", "text/plain", "2026-01-02T00:00:00Z");
-    const std::string again  = CDesktopIntegration::addRecentIn(two, "/a/one.txt", "text/plain", "2026-01-03T00:00:00Z");
-    const auto        parsed = CDesktopIntegration::parseRecent(again);
+    const std::string base   = CXdgCollectionsStore::addRecentIn("", "/a/one.txt", "text/plain", "2026-01-01T00:00:00Z");
+    const std::string two    = CXdgCollectionsStore::addRecentIn(base, "/a/t&o.txt", "text/plain", "2026-01-02T00:00:00Z");
+    const std::string again  = CXdgCollectionsStore::addRecentIn(two, "/a/one.txt", "text/plain", "2026-01-03T00:00:00Z");
+    const auto        parsed = CXdgCollectionsStore::parseRecent(again);
     QCOMPARE(parsed.size(), std::size_t{2});
     QCOMPARE(parsed[0].first, std::filesystem::path("/a/one.txt"));
     QCOMPARE(parsed[0].second, std::string("2026-01-03T00:00:00Z"));

@@ -240,6 +240,8 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/desktop/custom_icon_store.cpp
     cpp/src/desktop/icon_resolver.hpp
     cpp/src/desktop/icon_resolver.cpp
+    cpp/src/desktop/xdg_collections_store.hpp
+    cpp/src/desktop/xdg_collections_store.cpp
     cpp/src/desktop/desktop_integration.hpp
     cpp/src/desktop/desktop_integration.cpp
     cpp/src/desktop/drive_manager.hpp
