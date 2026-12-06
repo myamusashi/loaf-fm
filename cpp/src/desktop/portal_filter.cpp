@@ -73,12 +73,19 @@ namespace loaf::portal {
             return "." + suffix;
         }
 
-        bool globMatch(std::string_view pattern, std::string_view text) {
+        [[nodiscard]] constexpr char toAsciiLowerChar(char c) noexcept {
+            const auto uc = static_cast<unsigned char>(c);
+            return (uc >= 'A' && uc <= 'Z') ? static_cast<char>(uc + ('a' - 'A')) : c;
+        }
+
+        // Pattern is pre-lowercased by SFilterPattern::create; lowercase text bytes on the fly.
+        bool globMatchLower(std::string_view pattern, std::string_view text) noexcept {
             std::size_t pi    = 0;
             std::size_t ti    = 0;
             std::size_t starP = std::string_view::npos;
             std::size_t starT = 0;
             while (ti < text.size()) {
+                const char tc = toAsciiLowerChar(text[ti]);
                 if (pi < pattern.size() && pattern[pi] == '*') {
                     starP = pi++;
                     starT = ti;
@@ -88,7 +95,7 @@ namespace loaf::portal {
                 } else if (pi < pattern.size() && pattern[pi] == '[') {
                     const std::size_t close = pattern.find(']', pi + 1);
                     if (close == std::string_view::npos) {
-                        if (pattern[pi] == text[ti]) {
+                        if (pattern[pi] == tc) {
                             ++pi;
                             ++ti;
                         } else if (starP != std::string_view::npos) {
@@ -107,11 +114,11 @@ namespace loaf::portal {
                         bool matched = false;
                         while (idx < close) {
                             if (idx + 2 < close && pattern[idx + 1] == '-') {
-                                if (text[ti] >= pattern[idx] && text[ti] <= pattern[idx + 2])
+                                if (tc >= pattern[idx] && tc <= pattern[idx + 2])
                                     matched = true;
                                 idx += 3;
                             } else {
-                                if (text[ti] == pattern[idx])
+                                if (tc == pattern[idx])
                                     matched = true;
                                 ++idx;
                             }
@@ -128,7 +135,7 @@ namespace loaf::portal {
                             return false;
                         }
                     }
-                } else if (pi < pattern.size() && pattern[pi] == text[ti]) {
+                } else if (pi < pattern.size() && pattern[pi] == tc) {
                     ++pi;
                     ++ti;
                 } else if (starP != std::string_view::npos) {
@@ -190,15 +197,18 @@ namespace loaf::portal {
         return fromJson(doc.object());
     }
 
-    bool SFilter::matches(std::string_view fileName, const std::function<bool(std::string_view, const SFilter&)>& mimeMatches) const {
+    bool SFilter::matches(std::string_view fileName, std::function_ref<bool(std::string_view, const SFilter&)> mimeMatches) const {
         if (patterns.empty())
             return true;
-        const std::string lowered = toLowerCopy(fileName);
+        bool hasMime = false;
         for (const SFilterPattern& p : patterns) {
-            if (p.kind == EFilterKind::Glob && globMatch(p.pattern, lowered))
-                return true;
+            if (p.kind == EFilterKind::Glob) {
+                if (globMatchLower(p.pattern, fileName))
+                    return true;
+            } else if (p.kind == EFilterKind::MimeType) {
+                hasMime = true;
+            }
         }
-        const bool hasMime = std::ranges::any_of(patterns, [](const SFilterPattern& p) { return p.kind == EFilterKind::MimeType; });
         return hasMime && mimeMatches(fileName, *this);
     }
 
