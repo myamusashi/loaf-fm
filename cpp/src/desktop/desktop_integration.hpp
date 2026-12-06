@@ -1,8 +1,8 @@
 #pragma once
 
 #include "../core/error.hpp"
+#include "desktop_app_registry.hpp"
 
-#include <cstddef>
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -12,17 +12,6 @@
 #include <vector>
 
 namespace loaf {
-
-    struct SDesktopApp {
-        std::string              id;
-        std::string              name;
-        std::string              exec;
-        std::string              icon;
-        std::vector<std::string> mimes;
-        bool                     terminal  = false;
-        bool                     noDisplay = false;
-        std::filesystem::path    path;
-    };
 
     enum class EWorkdirStrategyKind {
         FlagSep,
@@ -51,21 +40,6 @@ namespace loaf {
       public:
         using WhichFn = std::function<std::optional<std::filesystem::path>(std::string_view)>;
 
-        // Desktop applications & MIME associations (apps.rs)
-        [[nodiscard]] static std::vector<std::filesystem::path>      appDirs();
-        [[nodiscard]] static std::optional<SDesktopApp>              parseDesktopFile(const std::filesystem::path& path, std::string_view id);
-        [[nodiscard]] static std::vector<SDesktopApp>                allApps();
-        static void                                                  invalidateApps();
-        [[nodiscard]] static std::optional<SDesktopApp>              findApp(std::string_view id);
-        [[nodiscard]] static bool                                    mimeCovers(std::string_view declared, std::string_view mime);
-        [[nodiscard]] static std::optional<SDesktopApp>              defaultFor(std::string_view mime);
-        [[nodiscard]] static std::optional<SDesktopApp>              defaultForIn(const std::vector<SDesktopApp>& apps, std::string_view mime);
-        [[nodiscard]] static std::vector<SDesktopApp>                appsForMime(std::string_view mime);
-        [[nodiscard]] static TResult<void>                           setDefaultApp(std::string_view mime, std::string_view id);
-        [[nodiscard]] static std::optional<std::string>              userDefaultApp(std::string_view mime);
-        [[nodiscard]] static TResult<void>                           clearDefaultApp(std::string_view mime);
-        [[nodiscard]] static std::string                             clearDefaultIn(std::string_view existing, std::string_view mime);
-        [[nodiscard]] static std::string                             setDefaultIn(std::string_view existing, std::string_view mime, std::string_view desktop);
         [[nodiscard]] static std::vector<std::string>                expandExec(const SDesktopApp& app, const std::vector<std::filesystem::path>& files);
         [[nodiscard]] static std::vector<std::string>                tokenize(std::string_view input);
         [[nodiscard]] static std::optional<std::vector<std::string>> tokenizeStrict(std::string_view input);

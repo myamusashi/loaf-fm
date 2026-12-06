@@ -1,3 +1,4 @@
+#include "../src/desktop/desktop_app_registry.hpp"
 #include "../src/desktop/desktop_integration.hpp"
 #include "../src/desktop/xdg_collections_store.hpp"
 #include "../src/desktop/xdg_user_dirs.hpp"
@@ -55,7 +56,7 @@ void CDesktopIntegrationTest::parsesEntriesAndRespectsTryexec() {
                                                 "[Desktop Entry]\nType=Application\nName=Viewer\nExec=viewer %U\n"
                                                                    "MimeType=image/png;image/*;\nNoDisplay=true\nIcon=viewer\n"
                                                                    "[Desktop Action x]\nName=Other\n");
-    const auto                  app = CDesktopIntegration::parseDesktopFile(p, "viewer");
+    const auto                  app = CDesktopAppRegistry::parseDesktopFile(p, "viewer");
     QVERIFY(app.has_value());
     QCOMPARE(app->name, std::string("Viewer"));
     QVERIFY(app->noDisplay);
@@ -63,13 +64,13 @@ void CDesktopIntegrationTest::parsesEntriesAndRespectsTryexec() {
     QCOMPARE(app->mimes, expectedMimes);
 
     const auto gone = writeFile(d, "gone.desktop", "[Desktop Entry]\nType=Application\nName=Gone\nExec=gone\nTryExec=/definitely/not/here\n");
-    QVERIFY(!CDesktopIntegration::parseDesktopFile(gone, "gone").has_value());
+    QVERIFY(!CDesktopAppRegistry::parseDesktopFile(gone, "gone").has_value());
 
     const auto hidden = writeFile(d, "h.desktop", "[Desktop Entry]\nType=Application\nName=H\nExec=h\nHidden=true\n");
-    QVERIFY(!CDesktopIntegration::parseDesktopFile(hidden, "h").has_value());
+    QVERIFY(!CDesktopAppRegistry::parseDesktopFile(hidden, "h").has_value());
 
     const auto link = writeFile(d, "l.desktop", "[Desktop Entry]\nType=Link\nName=L\nURL=x\n");
-    QVERIFY(!CDesktopIntegration::parseDesktopFile(link, "l").has_value());
+    QVERIFY(!CDesktopAppRegistry::parseDesktopFile(link, "l").has_value());
 }
 
 void CDesktopIntegrationTest::execFieldCodes() {
@@ -102,23 +103,23 @@ void CDesktopIntegrationTest::execFieldCodes() {
 }
 
 void CDesktopIntegrationTest::mimeMatching() {
-    QVERIFY(CDesktopIntegration::mimeCovers("image/*", "image/png"));
-    QVERIFY(CDesktopIntegration::mimeCovers("image/jpg", "image/jpeg"));
-    QVERIFY(!CDesktopIntegration::mimeCovers("image/*", "video/mp4"));
-    QVERIFY(!CDesktopIntegration::mimeCovers("", "text/plain"));
+    QVERIFY(CDesktopAppRegistry::mimeCovers("image/*", "image/png"));
+    QVERIFY(CDesktopAppRegistry::mimeCovers("image/jpg", "image/jpeg"));
+    QVERIFY(!CDesktopAppRegistry::mimeCovers("image/*", "video/mp4"));
+    QVERIFY(!CDesktopAppRegistry::mimeCovers("", "text/plain"));
 }
 
 void CDesktopIntegrationTest::mimeappsClearRemovesOnlyThatDefault() {
     const std::string src = "[Default Applications]\ntext/plain=a.desktop\nimage/png=b.desktop\n"
                             "[Added Associations]\ntext/plain=c.desktop\n";
-    const std::string out = CDesktopIntegration::clearDefaultIn(src, "text/plain");
+    const std::string out = CDesktopAppRegistry::clearDefaultIn(src, "text/plain");
     QCOMPARE(out, std::string("[Default Applications]\nimage/png=b.desktop\n[Added Associations]\ntext/plain=c.desktop\n"));
 }
 
 void CDesktopIntegrationTest::mimeappsEditKeepsOtherContent() {
     const std::string src = "# keep me\n[Added Associations]\ntext/plain=a.desktop;\n\n"
                             "[Default Applications]\ntext/plain=old.desktop\nimage/png=v.desktop\ntext/plain=dup.desktop\n";
-    const std::string out = CDesktopIntegration::setDefaultIn(src, "text/plain", "new.desktop");
+    const std::string out = CDesktopAppRegistry::setDefaultIn(src, "text/plain", "new.desktop");
     QVERIFY(out.find("# keep me") != std::string::npos);
     QVERIFY(out.find("text/plain=a.desktop;") != std::string::npos);
     QVERIFY(out.find("text/plain=new.desktop") != std::string::npos);
@@ -126,12 +127,12 @@ void CDesktopIntegrationTest::mimeappsEditKeepsOtherContent() {
     QVERIFY(out.find("dup.desktop") == std::string::npos);
     QVERIFY(out.find("image/png=v.desktop") != std::string::npos);
 
-    const std::string added    = CDesktopIntegration::setDefaultIn(src, "video/mp4", "mpv.desktop");
+    const std::string added    = CDesktopAppRegistry::setDefaultIn(src, "video/mp4", "mpv.desktop");
     const std::size_t idxGroup = added.find("[Default Applications]");
     QVERIFY(idxGroup != std::string::npos);
     QVERIFY(added.find("video/mp4=mpv.desktop") > idxGroup);
 
-    const std::string fresh = CDesktopIntegration::setDefaultIn("", "a/b", "c.desktop");
+    const std::string fresh = CDesktopAppRegistry::setDefaultIn("", "a/b", "c.desktop");
     QCOMPARE(fresh, std::string("[Default Applications]\na/b=c.desktop\n"));
 }
 
