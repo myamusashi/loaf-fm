@@ -227,6 +227,8 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/fs/search_service.cpp
     cpp/src/fs/grouped_rows_model.hpp
     cpp/src/fs/grouped_rows_model.cpp
+    cpp/src/fs/pane_location.hpp
+    cpp/src/fs/pane_location.cpp
     cpp/src/fs/file_pane_model.hpp
     cpp/src/fs/file_pane_model.cpp
     cpp/src/desktop/theme_engine.hpp
