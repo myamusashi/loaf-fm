@@ -332,6 +332,8 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/graphics/qr_code_item.cpp
     cpp/src/graphics/selection_overlay_item.hpp
     cpp/src/graphics/selection_overlay_item.cpp
+    cpp/src/ui/app_preferences.hpp
+    cpp/src/ui/app_preferences.cpp
     cpp/src/ui/batch_rename_model.hpp
     cpp/src/ui/batch_rename_model.cpp
     cpp/src/ui/keymap_registry.hpp
