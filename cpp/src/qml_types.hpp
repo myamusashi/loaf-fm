@@ -5,6 +5,7 @@
 #include "fs/file_pane_model.hpp"
 #include "graphics/qr_code_item.hpp"
 #include "graphics/selection_overlay_item.hpp"
+#include "ui/app_preferences.hpp"
 #include "ui/batch_rename_model.hpp"
 #include "ui/keymap_registry.hpp"
 #include "ui/loaf_format.hpp"
@@ -83,6 +84,12 @@ namespace loaf {
         Q_GADGET
         QML_FOREIGN(CSidebarPreferences)
         QML_NAMED_ELEMENT(SidebarPreferences)
+    };
+
+    struct SAppPreferencesForeign {
+        Q_GADGET
+        QML_FOREIGN(CAppPreferences)
+        QML_NAMED_ELEMENT(AppPreferences)
     };
 
     struct SLoafCoreForeign {
