@@ -127,7 +127,8 @@ namespace loaf {
             dirPrefix.push_back('/');
 
         std::vector<SFileEntry> out;
-        std::size_t             seenCount = 0;
+        out.reserve(256);
+        std::size_t seenCount = 0;
 
         while (const dirent* dent = ::readdir(dirHandle.get())) {
             if ((seenCount++ & 63U) == 0U && cancelled())
@@ -195,7 +196,8 @@ namespace loaf {
     }
 
     void CDirectoryScanner::disambiguate(std::span<SFileEntry> entries) {
-        std::unordered_map<std::string, std::size_t> counts;
+        std::unordered_map<std::string_view, std::size_t> counts;
+        counts.reserve(entries.size());
         for (const auto& e : entries)
             counts[e.name] += 1;
         for (auto& e : entries) {
@@ -207,7 +209,8 @@ namespace loaf {
     }
 
     void CDirectoryScanner::disambiguateShared(std::span<EntryPtr> entries) {
-        std::unordered_map<std::string, std::size_t> counts;
+        std::unordered_map<std::string_view, std::size_t> counts;
+        counts.reserve(entries.size());
         for (const auto& e : entries)
             counts[e->name] += 1;
         for (auto& e : entries) {
