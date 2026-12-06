@@ -68,36 +68,38 @@ namespace loaf {
         [[nodiscard]] bool animate() const {
             return mAnimate;
         }
-        void                    setAnimate(bool value);
+        void                                  setAnimate(bool value);
 
-        Q_INVOKABLE QStringList takePendingOpen();
-        Q_INVOKABLE void        queueOpen(const QStringList& paths, const QString& mode);
+        Q_INVOKABLE QStringList               takePendingOpen();
+        Q_INVOKABLE void                      queueOpen(const QStringList& paths, const QString& mode);
 
-        Q_INVOKABLE void        setClipboardFiles(const QStringList& paths, bool cut);
-        Q_INVOKABLE QVariantMap clipboardFiles();
-        Q_INVOKABLE bool        clipboardHasFiles();
-        Q_INVOKABLE void        setClipboardText(const QString& text);
-        Q_INVOKABLE void        clearClipboardIfOurs();
+        Q_INVOKABLE void                      setClipboardFiles(const QStringList& paths, bool cut);
+        Q_INVOKABLE QVariantMap               clipboardFiles();
+        Q_INVOKABLE bool                      clipboardHasFiles();
+        Q_INVOKABLE void                      setClipboardText(const QString& text);
+        Q_INVOKABLE void                      clearClipboardIfOurs();
 
-        Q_INVOKABLE QString     mimeType(const QString& path) const;
-        Q_INVOKABLE QString     mimeComment(const QString& path) const;
-        Q_INVOKABLE bool        fileExists(const QString& path) const;
-        Q_INVOKABLE bool        isDirectory(const QString& path) const;
-        Q_INVOKABLE bool        isWritable(const QString& path) const;
+        Q_INVOKABLE QString                   mimeType(const QString& path) const;
+        Q_INVOKABLE QString                   mimeComment(const QString& path) const;
+        Q_INVOKABLE bool                      fileExists(const QString& path) const;
+        Q_INVOKABLE bool                      isDirectory(const QString& path) const;
+        Q_INVOKABLE bool                      isWritable(const QString& path) const;
 
-        Q_INVOKABLE QString     systemFontFamily() const;
-        Q_INVOKABLE void        setApplicationFont(const QString& family, int weight = 400);
-        Q_INVOKABLE QStringList systemFontFamilies() const;
-        Q_INVOKABLE QStringList monospaceFontFamilies() const;
+        Q_INVOKABLE QString                   systemFontFamily() const;
+        Q_INVOKABLE void                      setApplicationFont(const QString& family, int weight = 400);
+        Q_INVOKABLE QStringList               systemFontFamilies() const;
+        Q_INVOKABLE QStringList               monospaceFontFamilies() const;
 
-        Q_INVOKABLE void        computeChecksums(const QString& path);
-        Q_INVOKABLE void        cancelScrollAnimation();
-        Q_INVOKABLE int         dropButtons() const;
-        Q_INVOKABLE int         dropModifiers() const;
-        Q_INVOKABLE void        setPickerTransient(QObject* window, const QString& parentWindow, bool modal);
-        Q_INVOKABLE void        respondPicker(const QString& handle, uint code, const QString& resultsJson);
-        Q_INVOKABLE QString     phosphorGlyph(const QString& name) const;
-        Q_INVOKABLE QStringList phosphorGlyphNames() const;
+        Q_INVOKABLE void                      computeChecksums(const QString& path);
+        Q_INVOKABLE void                      cancelScrollAnimation();
+        Q_INVOKABLE int                       dropButtons() const;
+        Q_INVOKABLE int                       dropModifiers() const;
+        Q_INVOKABLE void                      setPickerTransient(QObject* window, const QString& parentWindow, bool modal);
+        Q_INVOKABLE void                      respondPicker(const QString& handle, uint code, const QString& resultsJson);
+        [[nodiscard]] Q_INVOKABLE QString     phosphorGlyph(const QString& name) const;
+        [[nodiscard]] Q_INVOKABLE QStringList phosphorGlyphNames() const;
+        [[nodiscard]] Q_INVOKABLE QString     fileUri(const QString& path) const;
+        [[nodiscard]] Q_INVOKABLE QStringList urlsToPaths(const QVariantList& urls) const;
 
       signals:
         void scrollStrengthChanged();
