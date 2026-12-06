@@ -8,6 +8,7 @@
 #include "ui/batch_rename_model.hpp"
 #include "ui/keymap_registry.hpp"
 #include "ui/loaf_format.hpp"
+#include "ui/properties_controller.hpp"
 #include "ui/theme_palette.hpp"
 
 #include "qqmlengine.h"
@@ -55,6 +56,12 @@ namespace loaf {
         Q_GADGET
         QML_FOREIGN(CBatchRenameModel)
         QML_NAMED_ELEMENT(BatchRenameModel)
+    };
+
+    struct SPropertiesControllerForeign {
+        Q_GADGET
+        QML_FOREIGN(CPropertiesController)
+        QML_NAMED_ELEMENT(PropertiesController)
     };
 
     struct SLoafCoreForeign {

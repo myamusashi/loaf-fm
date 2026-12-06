@@ -72,6 +72,14 @@ namespace loaf {
         return QLocale().toString(QDateTime::fromSecsSinceEpoch(timestampSeconds).date(), QLocale::ShortFormat);
     }
 
+    QString CLoafFormat::absoluteTime(qint64 timestampSeconds) const {
+        if (timestampSeconds <= 0)
+            return QStringLiteral("-");
+        const QLocale   loc;
+        const QDateTime dt = QDateTime::fromSecsSinceEpoch(timestampSeconds);
+        return loc.toString(dt.date(), QLocale::ShortFormat) + QStringLiteral("  ") + loc.toString(dt.time(), QLocale::ShortFormat);
+    }
+
     QString CLoafFormat::categoryName(const QString& key) const {
         if (key == QLatin1StringView("folder"))
             return QCoreApplication::translate("Theme", "Folder");

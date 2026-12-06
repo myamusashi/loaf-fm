@@ -1,6 +1,7 @@
 #include "../src/ui/batch_rename_model.hpp"
 #include "../src/ui/keymap_registry.hpp"
 #include "../src/ui/loaf_format.hpp"
+#include "../src/ui/properties_controller.hpp"
 #include "../src/ui/theme_palette.hpp"
 
 #include "qjsondocument.h"
@@ -26,6 +27,52 @@ namespace loaf {
             QCOMPARE(fmt->plural(1, QStringLiteral("1 item"), QStringLiteral("%1 items")), QStringLiteral("1 item"));
             QCOMPARE(fmt->plural(3, QStringLiteral("1 item"), QStringLiteral("%1 items")), QStringLiteral("3 items"));
             QCOMPARE(fmt->substitute(QStringLiteral("Hello %1 (%2)"), QVariantList{QStringLiteral("Loaf"), 42}), QStringLiteral("Hello Loaf (42)"));
+            QCOMPARE(fmt->absoluteTime(0), QStringLiteral("-"));
+            QVERIFY(fmt->absoluteTime(1700000000).contains(QStringLiteral("  ")));
+        }
+
+        void propertiesControllerStateAndHelpers() {
+            CPropertiesController ctrl;
+            ctrl.applyInfoMap(QVariantMap{
+                {QStringLiteral("mode_bits"), 04755},
+                {QStringLiteral("is_owner"), true},
+                {QStringLiteral("size_str"), QStringLiteral("4.2 MB (4,404,019 bytes)")},
+                {QStringLiteral("device"), QStringLiteral("/dev/nvme0n1p2")},
+                {QStringLiteral("custom_icon_spec"), QStringLiteral(R"({"kind":"glyph","name":"star"})")},
+            });
+            QCOMPARE(ctrl.mode(), 0755);
+            QCOMPARE(ctrl.octalModeText(), QStringLiteral("755"));
+            QVERIFY(!ctrl.permissionsDirty());
+            QCOMPARE(ctrl.effectiveModeForApply(), 04755);
+            QCOMPARE(ctrl.shortFileSize(), QStringLiteral("4.2 MB"));
+            QCOMPARE(ctrl.deviceShortName(), QStringLiteral("nvme0n1p2"));
+            QVERIFY(ctrl.hasIconSpec());
+            QCOMPARE(ctrl.iconSpec().value(QStringLiteral("name")).toString(), QStringLiteral("star"));
+
+            ctrl.togglePermissionBit(0001);
+            QCOMPARE(ctrl.mode(), 0754);
+            QCOMPARE(ctrl.octalModeText(), QStringLiteral("754"));
+            QVERIFY(ctrl.permissionsDirty());
+            QCOMPARE(ctrl.effectiveModeForApply(), 04754);
+
+            ctrl.applyDirSizeText(QStringLiteral("12.5 GB (12,345 bytes), 400 items"));
+            QCOMPARE(ctrl.shortDirSize(), QStringLiteral("12.5 GB"));
+
+            ctrl.applyDetailsJson(QStringLiteral(R"([
+                {"category":"Image","label":"Width","value":"1920"},
+                {"category":"Camera","label":"Model","value":"X100V"},
+                {"category":"Image","label":"Height","value":"1080"}
+            ])"));
+            QCOMPARE(ctrl.detailGroups().size(), 2);
+            QCOMPARE(ctrl.detailGroups().at(0).toMap().value(QStringLiteral("name")).toString(), QStringLiteral("Image"));
+            QCOMPARE(ctrl.detailGroups().at(0).toMap().value(QStringLiteral("rows")).toList().size(), 2);
+
+            ctrl.applyChecksums(QStringLiteral("d41d8cd98f00b204e9800998ecf8427e"), QStringLiteral("e3b0c442"), QString());
+            QVERIFY(!ctrl.checksumMatches());
+            ctrl.setCompareHash(QStringLiteral("  D41D8CD98F00B204E9800998ECF8427E \n"));
+            QVERIFY(ctrl.checksumMatches());
+            ctrl.setCompareHash(QStringLiteral("deadbeef"));
+            QVERIFY(!ctrl.checksumMatches());
         }
 
         void loafFormatQuickLookHtml() {
