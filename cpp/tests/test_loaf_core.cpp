@@ -1,5 +1,6 @@
 #include "../src/core/admin_snapshot.hpp"
 #include "../src/core/core_helpers.hpp"
+#include "../src/core/network_controller.hpp"
 #include "../src/core/operation_tracker.hpp"
 #include "../src/core/undo_stack.hpp"
 #include "../src/core/util.hpp"
@@ -33,6 +34,7 @@ namespace loaf {
         void undoRedoRenameAndCopyCycle();
         void undoRedoEmptyStackCopyTrashCyclicAndPartialFailure();
         void operationTrackerPublishesProgressBusyAndCancellation();
+        void networkControllerSavesUpdatesAndRemovesProfiles();
     };
 
     void CLoafCoreTest::fileOperationsAcceptOnlyLocalPaths() {
@@ -277,6 +279,40 @@ namespace loaf {
         QVERIFY(!tracker.busy());
         QCOMPARE(busySpy.count(), 2);
         QCOMPARE(tracker.operationsJson(), QStringLiteral("[]"));
+    }
+
+    void CLoafCoreTest::networkControllerSavesUpdatesAndRemovesProfiles() {
+        QTemporaryDir cfgDir;
+        QVERIFY(cfgDir.isValid());
+        const QByteArray oldXdg = qgetenv("XDG_CONFIG_HOME");
+        qputenv("XDG_CONFIG_HOME", cfgDir.path().toUtf8());
+
+        CNetworkController net;
+        QSignalSpy         netSpy(&net, &CNetworkController::networkProfilesJsonChanged);
+        QSignalSpy         placesSpy(&net, &CNetworkController::placesRefreshNeeded);
+
+        const QString      id = net.saveProfile(QStringLiteral("p1"), QStringLiteral("smb"), QStringLiteral("NAS"), QStringLiteral("nas.local"), QStringLiteral("media"),
+                                                QStringLiteral("alice"), QString{}, 445, false);
+        QCOMPARE(id, QStringLiteral("p1"));
+        QCOMPARE(net.profiles().size(), std::size_t{1});
+        QVERIFY(netSpy.count() >= 1);
+        QCOMPARE(placesSpy.count(), 1);
+        QVERIFY(net.smbProfilesJson().contains(QStringLiteral("nas.local")));
+
+        (void)net.saveProfile(QStringLiteral("p2"), QStringLiteral("webdav"), QStringLiteral("Cloud"), QStringLiteral("dav.example"), QStringLiteral("files"), QString{}, QString{},
+                              443, true);
+        QCOMPARE(net.profiles().size(), std::size_t{2});
+        QCOMPARE(QJsonDocument::fromJson(net.networkProfilesJson().toUtf8()).array().size(), 2);
+        QCOMPARE(QJsonDocument::fromJson(net.smbProfilesJson().toUtf8()).array().size(), 1);
+
+        net.removeProfile(QStringLiteral("p1"));
+        QCOMPARE(net.profiles().size(), std::size_t{1});
+        QCOMPARE(QJsonDocument::fromJson(net.smbProfilesJson().toUtf8()).array().size(), 0);
+
+        if (oldXdg.isEmpty())
+            qunsetenv("XDG_CONFIG_HOME");
+        else
+            qputenv("XDG_CONFIG_HOME", oldXdg);
     }
 
 } // namespace loaf
