@@ -346,6 +346,8 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/ui/properties_controller.cpp
     cpp/src/ui/quick_look_formatter.hpp
     cpp/src/ui/quick_look_formatter.cpp
+    cpp/src/ui/sidebar_preferences.hpp
+    cpp/src/ui/sidebar_preferences.cpp
     cpp/src/ui/theme_palette.hpp
     cpp/src/ui/theme_palette.cpp
 )
