@@ -4,7 +4,6 @@
 
 #include "qelapsedtimer.h"
 #include "qobject.h"
-#include "qstring.h"
 
 #include <cstdint>
 #include <filesystem>

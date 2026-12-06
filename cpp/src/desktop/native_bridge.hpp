@@ -5,7 +5,6 @@
 #include "qmimedatabase.h"
 #include "qobject.h"
 #include "qpointer.h"
-#include "qqmlintegration.h"
 #include "qstring.h"
 #include "qstringlist.h"
 #include "qvariant.h"

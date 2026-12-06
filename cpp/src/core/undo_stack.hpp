@@ -2,7 +2,6 @@
 
 #include "../fs/trash_service.hpp"
 #include "error.hpp"
-#include "message.hpp"
 
 #include <cstddef>
 #include <filesystem>

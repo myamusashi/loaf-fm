@@ -23,7 +23,6 @@
 #include <fcntl.h>
 #include <filesystem>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -42,11 +41,11 @@ namespace loaf {
     }
 
     bool CFileOperationsController::canUndo() const {
-        return mUndoStack.canUndo();
+        return !mUndoBusy && mUndoStack.canUndo();
     }
 
     bool CFileOperationsController::canRedo() const {
-        return mUndoStack.canRedo();
+        return !mUndoBusy && mUndoStack.canRedo();
     }
 
     bool CFileOperationsController::trashEmpty() const {
@@ -404,6 +403,8 @@ namespace loaf {
         }
         if (const auto res = batchRenamePairs(pairs); !res.has_value())
             return res.error().toQString();
+        for (const auto& [from, to] : pairs)
+            CCustomIconStore::moved(from.string(), to.string());
         mUndoStack.push(SUndoEntry{"Batch Rename", SUndoRename{std::move(pairs)}});
         refreshUndoSignals();
         return {};
@@ -588,11 +589,8 @@ namespace loaf {
         const auto paths = parseLocalPaths(pathsJson.toStdString());
         const auto token = mDispatcher.token();
         runBulk([this, token, key, paths]() {
-            auto isCancelled = [&]() {
-                std::scoped_lock lock(token->mutex);
-                return token->target == nullptr;
-            };
-            const auto  measured = measureDetailed(paths, isCancelled);
+            auto        isCancelled = [&]() { return !CGuiDispatcher::isAlive(token); };
+            const auto  measured    = measureDetailed(paths, isCancelled);
             QJsonObject o;
             o.insert(QStringLiteral("bytes"), static_cast<qint64>(measured.bytes));
             o.insert(QStringLiteral("count"), static_cast<qint64>(measured.count));

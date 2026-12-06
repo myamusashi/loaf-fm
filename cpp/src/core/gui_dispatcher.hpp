@@ -29,8 +29,8 @@ namespace loaf {
             invalidate();
         }
 
-        CGuiDispatcher(const CGuiDispatcher&)            = delete;
-        CGuiDispatcher& operator=(const CGuiDispatcher&) = delete;
+        CGuiDispatcher(const CGuiDispatcher&)            = delete ("CGuiDispatcher owns a unique target token and cannot be copied");
+        CGuiDispatcher& operator=(const CGuiDispatcher&) = delete ("CGuiDispatcher owns a unique target token and cannot be copied");
 
         void            invalidate() noexcept {
             std::scoped_lock lock(mState->mutex);
@@ -39,6 +39,13 @@ namespace loaf {
 
         [[nodiscard]] Token token() const noexcept {
             return mState;
+        }
+
+        [[nodiscard]] static bool isAlive(const Token& token) noexcept {
+            if (!token)
+                return false;
+            std::scoped_lock lock(token->mutex);
+            return token->target != nullptr;
         }
 
         template <typename Fn>

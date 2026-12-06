@@ -23,16 +23,16 @@ namespace loaf {
             return mRevision;
         }
 
-        Q_INVOKABLE QString     defaultShortcut(const QString& action) const;
-        Q_INVOKABLE QString     shortcutFor(const QString& action) const;
-        Q_INVOKABLE void        setShortcut(const QString& action, const QString& seq);
-        Q_INVOKABLE void        resetShortcut(const QString& action);
-        Q_INVOKABLE void        resetAll();
-        Q_INVOKABLE QString     findConflict(const QString& action, const QString& seq) const;
-        Q_INVOKABLE QString     keyEventToSequence(int key, int modifiers, const QString& text) const;
-        Q_INVOKABLE QVariantMap bindingsMap() const;
-        Q_INVOKABLE QVariantMap defaultsMap() const;
-        Q_INVOKABLE void        reload();
+        [[nodiscard]] Q_INVOKABLE QString     defaultShortcut(const QString& action) const;
+        [[nodiscard]] Q_INVOKABLE QString     shortcutFor(const QString& action) const;
+        Q_INVOKABLE void                      setShortcut(const QString& action, const QString& seq);
+        Q_INVOKABLE void                      resetShortcut(const QString& action);
+        Q_INVOKABLE void                      resetAll();
+        [[nodiscard]] Q_INVOKABLE QString     findConflict(const QString& action, const QString& seq) const;
+        [[nodiscard]] Q_INVOKABLE QString     keyEventToSequence(int key, int modifiers, const QString& text) const;
+        [[nodiscard]] Q_INVOKABLE QVariantMap bindingsMap() const;
+        [[nodiscard]] Q_INVOKABLE QVariantMap defaultsMap() const;
+        Q_INVOKABLE void                      reload();
 
       Q_SIGNALS:
         void changed();

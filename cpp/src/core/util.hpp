@@ -53,8 +53,8 @@ namespace loaf {
         [[nodiscard]] bool isValid() const noexcept {
             return mFd >= 0;
         }
-        int  release() noexcept;
-        void reset(int fd = -1) noexcept;
+        [[nodiscard]] int release() noexcept;
+        void              reset(int fd = -1) noexcept;
 
       private:
         int mFd = -1;
