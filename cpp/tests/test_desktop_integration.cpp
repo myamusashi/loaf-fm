@@ -1,5 +1,6 @@
 #include "../src/desktop/desktop_integration.hpp"
 #include "../src/desktop/xdg_collections_store.hpp"
+#include "../src/desktop/xdg_user_dirs.hpp"
 #include "../src/core/util.hpp"
 
 #include "qprocess.h"
@@ -430,7 +431,7 @@ void CDesktopIntegrationTest::localizedUserDirs() {
                                           "XDG_PUBLICSHARE_DIR=\"$HOME/\"\n"
                                           "XDG_VIDEOS_DIR=\"$HOME/Videos\"\n"
                                           "bogus\n";
-    const auto                  dirs    = CDesktopIntegration::parseUserDirs(content, home);
+    const auto                  dirs    = CXdgUserDirs::parseUserDirs(content, home);
     QCOMPARE(dirs.size(), std::size_t{3});
     QVERIFY(std::ranges::find(dirs, std::make_pair(std::string("PICTURES"), std::filesystem::path("/home/anna/Bilder"))) != dirs.end());
     QVERIFY(std::ranges::find(dirs, std::make_pair(std::string("MUSIC"), std::filesystem::path("/data/Musik"))) != dirs.end());

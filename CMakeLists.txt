@@ -242,6 +242,8 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/desktop/icon_resolver.cpp
     cpp/src/desktop/xdg_collections_store.hpp
     cpp/src/desktop/xdg_collections_store.cpp
+    cpp/src/desktop/xdg_user_dirs.hpp
+    cpp/src/desktop/xdg_user_dirs.cpp
     cpp/src/desktop/desktop_integration.hpp
     cpp/src/desktop/desktop_integration.cpp
     cpp/src/desktop/drive_manager.hpp
