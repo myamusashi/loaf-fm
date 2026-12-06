@@ -23,7 +23,6 @@ Item {
     property bool trashEmpty: true
     property string accessibleName: label
     property var entryData: null
-    property var systemIconResolver: null
     property var dropEvaluator: null
 
     readonly property bool containsMouse: mouse.containsMouse
@@ -148,10 +147,11 @@ Item {
             }
         }
 
-        LoafIcon {
-            visible: (btn.appTheme.iconSource === "phosphor" || btn.systemIcon.length === 0) && !btn.showBroom
+        ThemedIcon {
+            visible: !btn.showBroom
             anchors.centerIn: parent
-            name: btn.iconName
+            iconName: btn.iconName
+            systemIconName: btn.systemIcon
             size: 20
             color: btn.selected ? btn.appTheme.primaryContainerFg : (mouse.containsMouse ? btn.appTheme.textMain : btn.appTheme.textMuted)
         }
@@ -168,17 +168,6 @@ Item {
                     duration: btn.appTheme.durationFast
                 }
             }
-        }
-
-        Image {
-            visible: btn.appTheme.iconSource !== "phosphor" && btn.systemIcon.length > 0 && !btn.showBroom
-            anchors.centerIn: parent
-            source: visible && typeof btn.systemIconResolver === "function" ? btn.systemIconResolver(btn.systemIcon) : ""
-            width: 20
-            height: 20
-            sourceSize.width: 40
-            sourceSize.height: 40
-            fillMode: Image.PreserveAspectFit
         }
     }
 

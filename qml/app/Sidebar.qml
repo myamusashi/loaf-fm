@@ -206,7 +206,7 @@ Rectangle {
         z: 0
         acceptedButtons: Qt.RightButton
         onClicked: function (mouse) {
-            var p = mapToItem(window.contentItem, mouse.x, mouse.y);
+            var p = mapToItem(Window.contentItem, mouse.x, mouse.y);
             rail.sidebarMenuRequested(p.x, p.y);
         }
     }
@@ -276,7 +276,7 @@ Rectangle {
             expanded: rail.expanded
             onToggleRequested: rail.expanded = !rail.expanded
             onContextMenuRequested: function (sourceItem, localX, localY) {
-                var p = sourceItem.mapToItem(window.contentItem, localX, localY);
+                var p = sourceItem.mapToItem(Window.contentItem, localX, localY);
                 rail.sidebarMenuRequested(p.x, p.y);
             }
         }
@@ -355,9 +355,6 @@ Rectangle {
                             dimmed: entry.isDevice ? (entry.entryData.drive.provider !== "mtp" && !entry.entryData.drive.is_mounted) : entry.entryData.missing === true || ((entry.entryData.kind === "smb" || entry.entryData.kind === "network") && entry.entryData.connected !== true)
                             dropPath: entry.isDevice ? (entry.entryData.drive.is_mounted ? entry.entryData.path : "") : ((entry.entryData.kind === "place" || entry.entryData.kind === "bookmark" || entry.isCustomPlace || ((entry.entryData.kind === "smb" || entry.entryData.kind === "network") && entry.entryData.connected === true)) ? entry.entryData.path : "")
                             accessibleName: label + (entry.isDevice && entry.entryData.drive.provider !== "mtp" && !entry.entryData.drive.is_mounted ? " (" + qsTr("unmounted") + ")" : "")
-                            systemIconResolver: function (name) {
-                                return window.systemIcon(name);
-                            }
                             dropEvaluator: function (dropEvent) {
                                 return rail.evaluateDrop(dropEvent);
                             }
@@ -382,7 +379,7 @@ Rectangle {
                                     rail.placeClicked(entry.entryData, true);
                             }
                             onContextMenuRequested: function (sourceItem, localX, localY) {
-                                var p = sourceItem.mapToItem(window.contentItem, localX, localY);
+                                var p = sourceItem.mapToItem(Window.contentItem, localX, localY);
                                 if (entry.isDevice)
                                     rail.driveMenuRequested(entry.entryData.drive, p.x, p.y);
                                 else
@@ -391,7 +388,7 @@ Rectangle {
                             onFilesDropped: function (paths, asCopy, d) {
                                 if (dropPath.length > 0) {
                                     if (dragManager.isRmb) {
-                                        var pt = mapToItem(window.contentItem, d.x, d.y);
+                                        var pt = mapToItem(Window.contentItem, d.x, d.y);
                                         window.showRmbDropMenu(pt.x, pt.y, paths, dropPath);
                                     } else {
                                         window.handleDrop(paths, dropPath, asCopy);
@@ -481,9 +478,6 @@ Rectangle {
                 acceptsTrashDrop: true
                 emptyTrashAction: true
                 trashEmpty: typeof core !== "undefined" && core ? core.trash_empty : true
-                systemIconResolver: function (name) {
-                    return window.systemIcon(name);
-                }
                 dropEvaluator: function (dropEvent) {
                     return rail.evaluateDrop(dropEvent);
                 }
@@ -498,12 +492,12 @@ Rectangle {
                 onMiddleClicked: rail.placeClicked(rail.trashPlace, true)
                 onEmptyTrashRequested: window.confirmEmptyTrash()
                 onContextMenuRequested: function (sourceItem, localX, localY) {
-                    var p = sourceItem.mapToItem(window.contentItem, localX, localY);
+                    var p = sourceItem.mapToItem(Window.contentItem, localX, localY);
                     rail.placeMenuRequested(rail.trashPlace, p.x, p.y);
                 }
                 onFilesDropped: function (paths, asCopy, d) {
                     if (dragManager.isRmb) {
-                        var pt = mapToItem(window.contentItem, d.x, d.y);
+                        var pt = mapToItem(Window.contentItem, d.x, d.y);
                         window.showRmbDropMenu(pt.x, pt.y, paths, "trash");
                     } else {
                         core.trash_items(JSON.stringify(paths));
@@ -532,9 +526,6 @@ Rectangle {
             showLabel: rail.expanded
             selected: rail.activeId === "settings"
             accessibleName: qsTr("Settings")
-            systemIconResolver: function (name) {
-                return window.systemIcon(name);
-            }
             onFocusEntered: function (button) {
                 rail.focusedButton = button;
             }
