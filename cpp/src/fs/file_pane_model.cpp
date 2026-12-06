@@ -2003,7 +2003,7 @@ namespace loaf {
     }
 
     void CFilePaneModel::applyVisibleDiff(std::vector<EntryPtr> nextRows, bool forceReset) {
-        const auto changes = forceReset ? std::vector<TListChange<EntryPtr>>{} : CDirectoryScanner::diffShared(mVisibleRows, nextRows);
+        const auto changes = forceReset ? std::vector<TListChange<EntryPtr>>{} : CListDiff::diffShared(mVisibleRows, nextRows);
         if (forceReset || changes.size() > kResetLimit) {
             beginResetModel();
             mVisibleRows = std::move(nextRows);

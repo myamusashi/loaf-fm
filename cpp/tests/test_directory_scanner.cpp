@@ -34,9 +34,9 @@ namespace loaf {
         }
 
         void checkDiff(const std::vector<SFileEntry>& oldList, const std::vector<SFileEntry>& newList) {
-            const auto changes = CDirectoryScanner::diff(oldList, newList);
+            const auto changes = CListDiff::diff(oldList, newList);
             auto       cur     = oldList;
-            CDirectoryScanner::apply(cur, changes);
+            CListDiff::apply(cur, changes);
             QCOMPARE(cur, newList);
         }
 
@@ -323,7 +323,7 @@ namespace loaf {
 
         const std::vector<SFileEntry> oldThree = {a, b, c};
         const std::vector<SFileEntry> newOne   = {d};
-        const auto                    changes  = CDirectoryScanner::diff(oldThree, newOne);
+        const auto                    changes  = CListDiff::diff(oldThree, newOne);
         QVERIFY(changes.size() <= 2);
     }
 
@@ -377,12 +377,12 @@ namespace loaf {
 
         const auto oldShared  = toShared(oldOwned);
         const auto newShared  = toShared(newOwned);
-        const auto ownedDiff  = CDirectoryScanner::diff(oldOwned, newOwned);
-        const auto sharedDiff = CDirectoryScanner::diffShared(oldShared, newShared);
+        const auto ownedDiff  = CListDiff::diff(oldOwned, newOwned);
+        const auto sharedDiff = CListDiff::diffShared(oldShared, newShared);
         QCOMPARE(sharedDiff.size(), ownedDiff.size());
 
         auto cur = oldShared;
-        CDirectoryScanner::applyShared(cur, sharedDiff);
+        CListDiff::applyShared(cur, sharedDiff);
         std::vector<SFileEntry> plain;
         for (const auto& p : cur)
             plain.push_back(*p);
