@@ -15,6 +15,7 @@
 
 namespace loaf {
 
+    class CAppLaunchService;
     class CAppearanceController;
     class CDriveController;
     class COperationTracker;
@@ -262,6 +263,7 @@ namespace loaf {
         CShareController*            mShareController  = nullptr;
         CDriveController*            mDriveController  = nullptr;
         CAppearanceController*       mAppearance       = nullptr;
+        CAppLaunchService*           mAppLaunch        = nullptr;
 
         QString                      mPlacesJson           = QStringLiteral("[]");
         QString                      mFrequentDirsJson     = QStringLiteral("[]");
