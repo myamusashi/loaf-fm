@@ -1,7 +1,6 @@
 #pragma once
 
 #include "qobject.h"
-#include "qqmlintegration.h"
 #include "qstring.h"
 
 #include <cstdint>

@@ -4,7 +4,6 @@
 #include "message.hpp"
 
 #include "qjsonobject.h"
-#include "qstringlist.h"
 
 #include <cstddef>
 #include <cstdint>

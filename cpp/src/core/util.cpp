@@ -11,7 +11,6 @@
 #include <cstring>
 #include <fcntl.h>
 #include <format>
-#include <fstream>
 #include <mutex>
 #ifdef __GLIBC__
 #include <malloc.h>

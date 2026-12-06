@@ -3,7 +3,6 @@
 #include "../core/message.hpp"
 #include "../core/util.hpp"
 
-#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <cstring>

@@ -60,11 +60,11 @@ namespace loaf {
             return mRegexError;
         }
 
-        Q_INVOKABLE void    setPaths(const QStringList& paths);
-        Q_INVOKABLE void    setItems(const QVariantList& items);
-        Q_INVOKABLE void    updatePreview(int mode, const QString& findText, const QString& replaceText, bool useRegex, bool matchCase, const QString& pattern, int startNumber,
-                                          const QString& caseMode);
-        Q_INVOKABLE QString pairsJson() const;
+        Q_INVOKABLE void setPaths(const QStringList& paths);
+        Q_INVOKABLE void setItems(const QVariantList& items);
+        Q_INVOKABLE void updatePreview(int mode, const QString& findText, const QString& replaceText, bool useRegex, bool matchCase, const QString& pattern, int startNumber,
+                                       const QString& caseMode);
+        [[nodiscard]] Q_INVOKABLE QString pairsJson() const;
 
       Q_SIGNALS:
         void previewUpdated();

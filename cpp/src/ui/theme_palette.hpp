@@ -15,12 +15,12 @@ namespace loaf {
         Q_OBJECT
 
       public:
-        static CThemePalette*   instance();
-        static CThemePalette*   create(QQmlEngine* qmlEngine, QJSEngine* jsEngine);
+        static CThemePalette*                 instance();
+        static CThemePalette*                 create(QQmlEngine* qmlEngine, QJSEngine* jsEngine);
 
-        Q_INVOKABLE QVariantMap paletteFor(const QString& accentName, const QString& wallpaperColorsJson) const;
-        Q_INVOKABLE QColor      onColor(const QColor& c) const;
-        Q_INVOKABLE QString     systemIcon(const QString& iconSource, const QString& customTheme, const QString& name) const;
+        [[nodiscard]] Q_INVOKABLE QVariantMap paletteFor(const QString& accentName, const QString& wallpaperColorsJson) const;
+        [[nodiscard]] Q_INVOKABLE QColor      onColor(const QColor& c) const;
+        [[nodiscard]] Q_INVOKABLE QString     systemIcon(const QString& iconSource, const QString& customTheme, const QString& name) const;
 
       private:
         explicit CThemePalette(QObject* parent = nullptr);

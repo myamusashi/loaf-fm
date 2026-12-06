@@ -1,7 +1,6 @@
 #pragma once
 
 #include "qcolor.h"
-#include "qqmlintegration.h"
 #include "qquickitem.h"
 #include "qvariant.h"
 
