@@ -3,12 +3,10 @@
 #include "../core/gui_dispatcher.hpp"
 #include "file_entry.hpp"
 #include "file_sorter.hpp"
-#include "grouped_rows_model.hpp"
 #include "pane_location.hpp"
 #include "pane_selection.hpp"
 
 #include "qabstractitemmodel.h"
-#include "qqmlintegration.h"
 #include "qstring.h"
 #include "qstringlist.h"
 #include "qvariant.h"
@@ -29,6 +27,7 @@ class QTimer;
 namespace loaf {
 
     class CFolderWatcher;
+    class CGroupedRowsModel;
     class CPickerFilter;
 
     // Ownership: QML-parented when instantiated in FilePane / PickerWindow, or C++-parented in tests.
@@ -183,9 +182,7 @@ namespace loaf {
         [[nodiscard]] int selectionRevision() const {
             return mSelection.revision();
         }
-        [[nodiscard]] QObject* groupedRowsModel() const {
-            return mGroupedRowsModel;
-        }
+        [[nodiscard]] QObject* groupedRowsModel() const;
 
         // C++ camelCase API (kept for tests and internal C++ callers)
         Q_INVOKABLE void        setPath(const QString& path);

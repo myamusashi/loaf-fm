@@ -1,9 +1,5 @@
 #pragma once
 
-#include "portal_dbus_codec.hpp"
-#include "portal_filter.hpp"
-#include "portal_request_normalizer.hpp"
-
 #include "qdbusabstractadaptor.h"
 #include "qdbusextratypes.h"
 #include "qdbusmessage.h"

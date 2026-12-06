@@ -9,6 +9,7 @@
 #include "entry_serializer.hpp"
 #include "file_filter.hpp"
 #include "folder_watcher.hpp"
+#include "grouped_rows_model.hpp"
 #include "list_diff.hpp"
 #include "pane_data_loader.hpp"
 #include "picker_filter.hpp"
@@ -241,6 +242,10 @@ namespace loaf {
             }
             default: return {};
         }
+    }
+
+    QObject* CFilePaneModel::groupedRowsModel() const {
+        return mGroupedRowsModel;
     }
 
     QHash<int, QByteArray> CFilePaneModel::roleNames() const {

@@ -1,9 +1,9 @@
 #include "m3shapes/material_shape.h"
 
-#include <QQuickWindow>
-#include <QSGGeometry>
-#include <QSGGeometryNode>
-#include <QSGVertexColorMaterial>
+#include "qquickwindow.h"
+#include "qsggeometry.h"
+#include "qsgnode.h"
+#include "qsgvertexcolormaterial.h"
 #include <algorithm>
 #include <cmath>
 #include <vector>

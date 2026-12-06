@@ -20,6 +20,7 @@
 #include "qjsonobject.h"
 #include "qlocale.h"
 #include "qloggingcategory.h"
+#include "qmimedatabase.h"
 #include "qpointer.h"
 #include "qqmlapplicationengine.h"
 #include "qqmlengine.h"
@@ -272,12 +273,21 @@ namespace loaf {
         mClipboard->clearIfOurs();
     }
 
+    namespace {
+
+        QMimeDatabase& mimeDatabase() {
+            static QMimeDatabase db;
+            return db;
+        }
+
+    } // namespace
+
     QString CNativeBridge::mimeType(const QString& path) const {
-        return mMimeDb.mimeTypeForFile(path).name();
+        return mimeDatabase().mimeTypeForFile(path).name();
     }
 
     QString CNativeBridge::mimeComment(const QString& path) const {
-        return mMimeDb.mimeTypeForFile(path).comment();
+        return mimeDatabase().mimeTypeForFile(path).comment();
     }
 
     bool CNativeBridge::fileExists(const QString& path) const {

@@ -1,7 +1,7 @@
 #pragma once
 
-#include <QPointF>
-#include <QRectF>
+#include "qpoint.h"
+#include "qrect.h"
 #include <array>
 #include <cmath>
 #include <functional>
