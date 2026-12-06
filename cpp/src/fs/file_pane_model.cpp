@@ -8,6 +8,8 @@
 #include "../desktop/xdg_collections_store.hpp"
 #include "entry_serializer.hpp"
 #include "file_filter.hpp"
+#include "folder_watcher.hpp"
+#include "list_diff.hpp"
 #include "pane_data_loader.hpp"
 #include "picker_filter.hpp"
 
@@ -58,8 +60,6 @@ namespace loaf {
         mDispatcher.invalidate();
         mScanGeneration->fetch_add(1, std::memory_order_seq_cst);
         mMetaGeneration->fetch_add(1, std::memory_order_seq_cst);
-        mDirSizeLane.cancel();
-        mSelSizeLane.cancel();
         const std::size_t prevCount = mAllRows.size();
         mAllRows.clear();
         mAllRows.shrink_to_fit();
@@ -565,8 +565,6 @@ namespace loaf {
         mScanGeneration->fetch_add(1, std::memory_order_seq_cst);
         mMetaGeneration->fetch_add(1, std::memory_order_seq_cst);
         mWatcher->unwatch();
-        mDirSizeLane.cancel();
-        mSelSizeLane.cancel();
 
         const std::size_t prevCount = mAllRows.size();
         if (mLoading) {
@@ -699,7 +697,6 @@ namespace loaf {
     }
 
     void CFilePaneModel::updateSelectionSize() {
-        mSelSizeLane.cancel();
         if (mSelection.empty()) {
             if (!mSelectionSizeText.isEmpty() || !mSelectionSizeState.isEmpty()) {
                 mSelectionSizeText.clear();
@@ -773,7 +770,6 @@ namespace loaf {
     }
 
     void CFilePaneModel::setSelectedSizePaths(const QStringList& paths) {
-        mSelSizeLane.cancel();
         if (paths.isEmpty()) {
             mSelectionSizeText.clear();
             mSelectionSizeState.clear();
@@ -947,7 +943,6 @@ namespace loaf {
     void CFilePaneModel::startScan(bool resetModel) {
         const std::uint64_t gen = mScanGeneration->fetch_add(1, std::memory_order_seq_cst) + 1;
 
-        mDirSizeLane.cancel();
         mDirectorySizeText.clear();
         mDirectorySizeState.clear();
         emit directory_size_textChanged();
