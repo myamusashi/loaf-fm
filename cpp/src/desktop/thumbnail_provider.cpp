@@ -5,6 +5,7 @@
 #include "../core/util.hpp"
 #include "ffmpeg_thumbnail_renderer.hpp"
 #include "mupdf_thumbnail_renderer.hpp"
+#include "thumbnail_memory_cache.hpp"
 
 #include "qbrush.h"
 #include "qcryptographichash.h"
@@ -32,7 +33,6 @@
 #include <csetjmp>
 #include <cstdio>
 #include <cstring>
-#include <list>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -190,7 +190,6 @@ namespace loaf {
         constexpr std::int64_t     kStreamingPngPixelThreshold = 4LL * 1024LL * 1024LL;
         constexpr int              kMaxImageDimension          = 16384;
         constexpr auto             kNativeRendererTimeout      = std::chrono::milliseconds(10000);
-        constexpr std::size_t      kMaxMemoryCacheBytes        = 16ULL * 1024ULL * 1024ULL;
         constexpr std::int64_t     kHeapTrimCooldownMs         = 2000;
 
         struct SActiveThumbRequest {
@@ -216,75 +215,6 @@ namespace loaf {
                 std::erase_if(gActiveRequests, [](const SActiveThumbRequest& req) { return req.cancelled.expired(); });
             }
             gActiveRequests.push_back(SActiveThumbRequest{parentDirectoryBytes(rawPath), cancelled});
-        }
-
-        struct SMemoryCacheKey {
-            QByteArray rawPath;
-            qint64     mtime        = 0;
-            int        width        = 0;
-            int        height       = 0;
-            bool       cover        = false;
-            bool       roundCorners = false;
-
-            bool       operator==(const SMemoryCacheKey&) const = default;
-        };
-
-        struct SMemoryCacheKeyHash {
-            std::size_t operator()(const SMemoryCacheKey& key) const noexcept {
-                std::size_t hash = std::hash<std::string_view>{}(std::string_view(key.rawPath.constData(), static_cast<std::size_t>(key.rawPath.size())));
-                hash ^= std::hash<qint64>{}(key.mtime) + 0x9e3779b9U + (hash << 6U) + (hash >> 2U);
-                hash ^= std::hash<int>{}(key.width) + 0x9e3779b9U + (hash << 6U) + (hash >> 2U);
-                hash ^= std::hash<int>{}(key.height) + 0x9e3779b9U + (hash << 6U) + (hash >> 2U);
-                hash ^= static_cast<std::size_t>((key.cover ? 1 : 0) | (key.roundCorners ? 2 : 0)) << 1U;
-                return hash;
-            }
-        };
-
-        struct SMemoryCacheEntry {
-            SMemoryCacheKey key;
-            QImage          image;
-            std::size_t     bytes = 0;
-        };
-
-        using TMemoryLruList = std::list<SMemoryCacheEntry>;
-        QMutex                                                                             gMemoryCacheMutex;
-        TMemoryLruList                                                                     gMemoryCacheLru;
-        std::unordered_map<SMemoryCacheKey, TMemoryLruList::iterator, SMemoryCacheKeyHash> gMemoryCacheIndex;
-        std::size_t                                                                        gMemoryCacheBytes = 0;
-
-        bool                                                                               lookupMemoryCache(const SMemoryCacheKey& key, QImage& outImage) {
-            QMutexLocker lock(&gMemoryCacheMutex);
-            const auto   it = gMemoryCacheIndex.find(key);
-            if (it == gMemoryCacheIndex.end())
-                return false;
-            gMemoryCacheLru.splice(gMemoryCacheLru.begin(), gMemoryCacheLru, it->second);
-            outImage = it->second->image;
-            return true;
-        }
-
-        void insertMemoryCache(const SMemoryCacheKey& key, const QImage& image) {
-            if (image.isNull() || image.width() <= 1 || image.height() <= 1)
-                return;
-            const std::size_t bytes = static_cast<std::size_t>(image.sizeInBytes());
-            if (bytes == 0U || bytes > kMaxMemoryCacheBytes / 4U)
-                return;
-            QMutexLocker lock(&gMemoryCacheMutex);
-            if (const auto it = gMemoryCacheIndex.find(key); it != gMemoryCacheIndex.end()) {
-                gMemoryCacheBytes -= it->second->bytes;
-                it->second->image = image;
-                it->second->bytes = bytes;
-                gMemoryCacheBytes += bytes;
-                gMemoryCacheLru.splice(gMemoryCacheLru.begin(), gMemoryCacheLru, it->second);
-            } else {
-                gMemoryCacheLru.push_front(SMemoryCacheEntry{key, image, bytes});
-                gMemoryCacheIndex.emplace(gMemoryCacheLru.front().key, gMemoryCacheLru.begin());
-                gMemoryCacheBytes += bytes;
-            }
-            while (gMemoryCacheBytes > kMaxMemoryCacheBytes && !gMemoryCacheLru.empty()) {
-                gMemoryCacheBytes -= gMemoryCacheLru.back().bytes;
-                gMemoryCacheIndex.erase(gMemoryCacheLru.back().key);
-                gMemoryCacheLru.pop_back();
-            }
         }
 
         std::int64_t monotonicMillis() {
@@ -711,7 +641,7 @@ namespace loaf {
                     if (stopped() || mImage.isNull() || mImage.width() <= 1 || mImage.height() <= 1)
                         return;
                     const qint64 cacheMtime = mMtimeHint > 0 ? mMtimeHint : mtimeSecs;
-                    insertMemoryCache(SMemoryCacheKey{mRawPath, cacheMtime, mRequested.width(), mRequested.height(), mCover, mRoundCorners}, mImage);
+                    CThumbnailMemoryCache::shared().insert(SThumbnailCacheKey{mRawPath, cacheMtime, mRequested.width(), mRequested.height(), mCover, mRoundCorners}, mImage);
                 };
 
                 if (QImage cachedImg; loadCachedThumbnail(cached, mtime, cachedImg)) {
@@ -803,7 +733,7 @@ namespace loaf {
                 finish(img);
                 if (!stopped() && !mImage.isNull() && mImage.width() > 1 && mImage.height() > 1) {
                     const qint64 cacheMtime = mMtimeHint > 0 ? mMtimeHint : task.mtimeSecs;
-                    insertMemoryCache(SMemoryCacheKey{mRawPath, cacheMtime, mRequested.width(), mRequested.height(), mCover, mRoundCorners}, mImage);
+                    CThumbnailMemoryCache::shared().insert(SThumbnailCacheKey{mRawPath, cacheMtime, mRequested.width(), mRequested.height(), mCover, mRoundCorners}, mImage);
                 }
             }
 
@@ -1092,7 +1022,8 @@ namespace loaf {
         const SParsedThumbId parsed = parseThumbId(id);
         if (parsed.mtime > 0) {
             QImage cached;
-            if (lookupMemoryCache(SMemoryCacheKey{parsed.rawPath, parsed.mtime, requestedSize.width(), requestedSize.height(), parsed.cover, parsed.roundCorners}, cached)) {
+            if (CThumbnailMemoryCache::shared().lookup(
+                    SThumbnailCacheKey{parsed.rawPath, parsed.mtime, requestedSize.width(), requestedSize.height(), parsed.cover, parsed.roundCorners}, cached)) {
                 auto* response = new CThumbnailResponse(std::move(cached));
                 QMetaObject::invokeMethod(response, &CThumbnailResponse::emitFinished, Qt::QueuedConnection);
                 return response;
@@ -1129,15 +1060,11 @@ namespace loaf {
     }
 
     void CThumbnailProvider::clearMemoryCache() {
-        QMutexLocker lock(&gMemoryCacheMutex);
-        gMemoryCacheIndex.clear();
-        gMemoryCacheLru.clear();
-        gMemoryCacheBytes = 0;
+        CThumbnailMemoryCache::shared().clear();
     }
 
     std::size_t CThumbnailProvider::memoryCacheBytes() {
-        QMutexLocker lock(&gMemoryCacheMutex);
-        return gMemoryCacheBytes;
+        return CThumbnailMemoryCache::shared().bytes();
     }
 
     void CThumbnailProvider::evictCache(const QString& root, qint64 maxBytes, qint64 targetBytes) {

@@ -240,6 +240,8 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/desktop/ffmpeg_thumbnail_renderer.cpp
     cpp/src/desktop/mupdf_thumbnail_renderer.hpp
     cpp/src/desktop/mupdf_thumbnail_renderer.cpp
+    cpp/src/desktop/thumbnail_memory_cache.hpp
+    cpp/src/desktop/thumbnail_memory_cache.cpp
     cpp/src/desktop/thumbnail_provider.hpp
     cpp/src/desktop/thumbnail_provider.cpp
     cpp/src/desktop/custom_icon_store.hpp

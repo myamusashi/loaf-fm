@@ -1,6 +1,7 @@
 #include "../src/core/util.hpp"
 #include "../src/desktop/ffmpeg_thumbnail_renderer.hpp"
 #include "../src/desktop/mupdf_thumbnail_renderer.hpp"
+#include "../src/desktop/thumbnail_memory_cache.hpp"
 #include "../src/desktop/thumbnail_provider.hpp"
 
 #include "qdir.h"
@@ -43,6 +44,7 @@ namespace loaf {
         void ffmpegSupportsMediaMimesAndHandlesInvalidInput();
         void thumbnailProviderHitsDiskCacheWithoutRewriting();
         void thumbnailProviderMemoryCacheStripsForeignMetadataAndCancelsDirectory();
+        void memoryCacheEvictsLeastRecentlyUsedWithinByteCap();
     };
 
     void CThumbnailRenderersTest::mupdfRendersValidPdfAndRespectsCancellation() {
@@ -213,6 +215,62 @@ namespace loaf {
             qunsetenv("XDG_CACHE_HOME");
         else
             qputenv("XDG_CACHE_HOME", oldCache);
+    }
+
+    void CThumbnailRenderersTest::memoryCacheEvictsLeastRecentlyUsedWithinByteCap() {
+        // Each 16x16 ARGB32 image is 1024 bytes; cap at 4096 allows 4 entries (max single entry = cap / 4 = 1024).
+        CThumbnailMemoryCache cache(4096U);
+
+        auto                  makeImg = [](int red) {
+            QImage img(16, 16, QImage::Format_ARGB32);
+            img.fill(QColor(red, 0, 0));
+            return img;
+        };
+
+        const SThumbnailCacheKey k1{QByteArrayLiteral("/a.png"), 1, 16, 16, false, false};
+        const SThumbnailCacheKey k2{QByteArrayLiteral("/b.png"), 2, 16, 16, false, false};
+        const SThumbnailCacheKey k3{QByteArrayLiteral("/c.png"), 3, 16, 16, false, false};
+        const SThumbnailCacheKey k4{QByteArrayLiteral("/d.png"), 4, 16, 16, false, false};
+        const SThumbnailCacheKey k5{QByteArrayLiteral("/e.png"), 5, 16, 16, false, false};
+
+        // 1x1 sentinel and oversized images (> maxBytes / 4) are ignored.
+        QImage sentinel(1, 1, QImage::Format_ARGB32);
+        sentinel.fill(Qt::transparent);
+        cache.insert(k1, sentinel);
+        QCOMPARE(cache.bytes(), static_cast<std::size_t>(0));
+
+        QImage oversized(32, 32, QImage::Format_ARGB32);
+        oversized.fill(Qt::red);
+        cache.insert(k1, oversized);
+        QCOMPARE(cache.bytes(), static_cast<std::size_t>(0));
+
+        cache.insert(k1, makeImg(10));
+        cache.insert(k2, makeImg(20));
+        cache.insert(k3, makeImg(30));
+        cache.insert(k4, makeImg(40));
+        QCOMPARE(cache.bytes(), static_cast<std::size_t>(4096));
+
+        // Promote k1 to MRU so k2 becomes the eviction victim when k5 is inserted.
+        QImage out;
+        QVERIFY(cache.lookup(k1, out));
+        QCOMPARE(out.pixelColor(0, 0).red(), 10);
+
+        cache.insert(k5, makeImg(50));
+        QCOMPARE(cache.bytes(), static_cast<std::size_t>(4096));
+        QVERIFY(cache.lookup(k1, out));
+        QVERIFY(!cache.lookup(k2, out));
+        QVERIFY(cache.lookup(k5, out));
+        QCOMPARE(out.pixelColor(0, 0).red(), 50);
+
+        // Updating an existing key refreshes its value without growing byte accounting.
+        cache.insert(k5, makeImg(99));
+        QCOMPARE(cache.bytes(), static_cast<std::size_t>(4096));
+        QVERIFY(cache.lookup(k5, out));
+        QCOMPARE(out.pixelColor(0, 0).red(), 99);
+
+        cache.clear();
+        QCOMPARE(cache.bytes(), static_cast<std::size_t>(0));
+        QVERIFY(!cache.lookup(k1, out));
     }
 
 } // namespace loaf
