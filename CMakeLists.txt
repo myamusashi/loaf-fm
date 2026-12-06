@@ -132,7 +132,6 @@ find_package(Qt6 6.12 REQUIRED COMPONENTS
     QuickControls2
     DBus
     Network
-    Concurrent
     ShaderTools
     LinguistTools
 )
@@ -148,6 +147,12 @@ pkg_check_modules(MUPDF REQUIRED IMPORTED_TARGET mupdf)
 pkg_check_modules(LIBPNG REQUIRED IMPORTED_TARGET libpng)
 
 qt_standard_project_setup(REQUIRES 6.12)
+
+# Explicit -O0 in Debug overrides Nix gcc-wrapper's implicit -O2 from fortify hardening.
+add_compile_options(
+    $<$<CONFIG:Debug>:-O0>
+    $<$<CONFIG:Debug>:-U_FORTIFY_SOURCE>
+)
 
 # Shared compile/link flags for Loaf targets
 add_library(loaf_compile_options INTERFACE)
@@ -403,10 +408,9 @@ target_link_libraries(loaf_core_lib
         Qt6::Qml
         Qt6::Quick
         Qt6::DBus
-        Qt6::Network
-        Qt6::Concurrent
-        PkgConfig::QRENCODE
     PRIVATE
+        Qt6::Network
+        PkgConfig::QRENCODE
         PkgConfig::FFMPEG
         PkgConfig::MUPDF
         PkgConfig::LIBPNG

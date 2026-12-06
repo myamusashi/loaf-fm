@@ -61,8 +61,6 @@ loaf_add_pchset(common
         Qt6::Qml
         Qt6::Quick
         Qt6::DBus
-        Qt6::Network
-        Qt6::Concurrent
     LIBRARIES
         loaf_compile_options
         Qt6::Core
@@ -70,8 +68,6 @@ loaf_add_pchset(common
         Qt6::Qml
         Qt6::Quick
         Qt6::DBus
-        Qt6::Network
-        Qt6::Concurrent
     HEADERS
         "${CMAKE_SOURCE_DIR}/cpp/pch/loaf_pch.hpp"
 )
