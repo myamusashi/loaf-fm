@@ -56,6 +56,13 @@ namespace loaf {
         [[nodiscard]] static TResult<std::string>                                   unlock(std::string_view device, std::string_view passphrase);
         [[nodiscard]] static TResult<void>                                          lock(std::string_view device);
         [[nodiscard]] static TResult<void>                                          setLabel(std::string_view device, std::string_view label);
+
+        static void                                                                 startMount(std::string device, std::move_only_function<void(TResult<std::string>)> onFinished);
+        static void                                                                 startUnmount(std::string device, std::move_only_function<void(TResult<void>)> onFinished);
+        static void startEject(std::string disk, std::vector<SDrive> drives, std::move_only_function<void(TResult<void>)> onFinished);
+        static void startUnlock(std::string device, std::string passphrase, std::move_only_function<void(TResult<std::string>)> onFinished);
+        static void startLock(std::string device, std::move_only_function<void(TResult<void>)> onFinished);
+        static void startSetLabel(std::string device, std::string label, std::move_only_function<void(TResult<void>)> onFinished);
     };
 
 } // namespace loaf

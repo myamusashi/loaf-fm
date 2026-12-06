@@ -1911,7 +1911,92 @@ namespace loaf {
             emit searchingChanged();
         }
 
-        runInteractive([this, token, loc, sortSpec, dateCtx, gen, genPtr, resetModel]() {
+        auto finishAndDeliver = [this, token, sortSpec, dateCtx, gen, genPtr, resetModel](std::vector<EntryPtr> shared, QString errText) mutable {
+            if (genPtr->load(std::memory_order_seq_cst) != gen)
+                return;
+            // Pre-sort on the worker thread so large directories do not block the GUI thread.
+            CDirectoryScanner::sortShared(shared, sortSpec, dateCtx);
+            if (genPtr->load(std::memory_order_seq_cst) != gen)
+                return;
+            CGuiDispatcher::post(token, [this, gen, genPtr, shared = std::move(shared), errText = std::move(errText), resetModel, sortSpec, dateCtx]() mutable {
+                if (genPtr->load(std::memory_order_seq_cst) != gen)
+                    return;
+                const std::size_t prevCount = mAllRows.size();
+                {
+                    auto oldRows = std::move(mAllRows);
+                    mAllRows     = std::move(shared);
+                    if (oldRows.size() > kResetLimit) {
+                        runBulk([rows = std::move(oldRows)]() mutable {
+                            rows.clear();
+                            rows.shrink_to_fit();
+                        });
+                    }
+                }
+                mErrorText = errText;
+                mLoading   = false;
+                emit       error_textChanged();
+                emit       loadingChanged();
+                const bool stillMatchesSort = (mSortSpec == sortSpec);
+                mDateCtx                    = dateCtx;
+                rebuildVisibleRows(resetModel, stillMatchesSort);
+                releaseRowsIfLarge(prevCount);
+                startMetadataExtraction();
+                if (!mSelectedPaths.empty())
+                    updateSelectionSize();
+                emit loaded();
+            });
+        };
+
+        if (loc.kind == ELocationKind::Archive) {
+            auto cancelled = [genPtr, gen]() { return genPtr->load(std::memory_order_seq_cst) != gen; };
+            CArchiveService::startList(loc.path, {}, std::move(cancelled),
+                                       [loc, genPtr, gen, finishAndDeliver = std::move(finishAndDeliver)](TResult<std::vector<SArchiveListEntry>> listed) mutable {
+                                           if (genPtr->load(std::memory_order_seq_cst) != gen)
+                                               return;
+                                           runInteractive([loc, listed = std::move(listed), finishAndDeliver = std::move(finishAndDeliver)]() mutable {
+                                               std::vector<EntryPtr> shared;
+                                               QString               errText;
+                                               if (listed.has_value()) {
+                                                   const auto implied  = withImpliedArchiveDirs(*listed);
+                                                   const auto children = archiveChildren(loc.path, loc.inner, implied);
+                                                   shared.reserve(children.size());
+                                                   for (const auto& e : children)
+                                                       shared.push_back(std::make_shared<const SFileEntry>(e));
+                                               } else {
+                                                   errText = listed.error().toQString();
+                                               }
+                                               finishAndDeliver(std::move(shared), std::move(errText));
+                                           });
+                                       });
+            return;
+        }
+
+        if (loc.kind == ELocationKind::Mtp) {
+            const auto parsed = SMtpLocation::parse(loc.path.string());
+            if (!parsed) {
+                runInteractive([finishAndDeliver = std::move(finishAndDeliver)]() mutable { finishAndDeliver({}, QStringLiteral("Invalid MTP path")); });
+                return;
+            }
+            CMtpService::startListLocation(*parsed, [genPtr, gen, finishAndDeliver = std::move(finishAndDeliver)](TResult<std::vector<SFileEntry>> listed) mutable {
+                if (genPtr->load(std::memory_order_seq_cst) != gen)
+                    return;
+                runInteractive([listed = std::move(listed), finishAndDeliver = std::move(finishAndDeliver)]() mutable {
+                    std::vector<EntryPtr> shared;
+                    QString               errText;
+                    if (listed.has_value()) {
+                        shared.reserve(listed->size());
+                        for (auto& e : *listed)
+                            shared.push_back(std::make_shared<const SFileEntry>(std::move(e)));
+                    } else {
+                        errText = listed.error().toQString();
+                    }
+                    finishAndDeliver(std::move(shared), std::move(errText));
+                });
+            });
+            return;
+        }
+
+        runInteractive([loc, gen, genPtr, finishAndDeliver = std::move(finishAndDeliver)]() mutable {
             auto                  cancelled = [&]() { return genPtr->load(std::memory_order_seq_cst) != gen; };
             const auto            customMap = CCustomIconStore::snapshot();
             std::vector<EntryPtr> shared;
@@ -1956,65 +2041,9 @@ namespace loaf {
                         shared.push_back(std::make_shared<const SFileEntry>(std::move(*entry)));
                     }
                 }
-            } else if (loc.kind == ELocationKind::Archive) {
-                const auto listed = CArchiveService::list(loc.path, {});
-                if (listed.has_value()) {
-                    const auto implied  = withImpliedArchiveDirs(*listed);
-                    const auto children = archiveChildren(loc.path, loc.inner, implied);
-                    shared.reserve(children.size());
-                    for (const auto& e : children)
-                        shared.push_back(std::make_shared<const SFileEntry>(e));
-                } else {
-                    errText = listed.error().toQString();
-                }
-            } else if (loc.kind == ELocationKind::Mtp) {
-                const auto parsed = SMtpLocation::parse(loc.path.string());
-                if (!parsed) {
-                    errText = QStringLiteral("Invalid MTP path");
-                } else if (auto listed = CMtpService::listLocation(*parsed); listed.has_value()) {
-                    shared.reserve(listed->size());
-                    for (auto& e : *listed)
-                        shared.push_back(std::make_shared<const SFileEntry>(std::move(e)));
-                } else {
-                    errText = listed.error().toQString();
-                }
             }
 
-            if (cancelled())
-                return;
-
-            // Pre-sort on the worker thread so large directories do not block the GUI thread.
-            CDirectoryScanner::sortShared(shared, sortSpec, dateCtx);
-            if (cancelled())
-                return;
-
-            CGuiDispatcher::post(token, [this, gen, genPtr, shared = std::move(shared), errText, resetModel, sortSpec, dateCtx]() mutable {
-                if (genPtr->load(std::memory_order_seq_cst) != gen)
-                    return;
-                const std::size_t prevCount = mAllRows.size();
-                {
-                    auto oldRows = std::move(mAllRows);
-                    mAllRows     = std::move(shared);
-                    if (oldRows.size() > kResetLimit) {
-                        runBulk([rows = std::move(oldRows)]() mutable {
-                            rows.clear();
-                            rows.shrink_to_fit();
-                        });
-                    }
-                }
-                mErrorText = errText;
-                mLoading   = false;
-                emit       error_textChanged();
-                emit       loadingChanged();
-                const bool stillMatchesSort = (mSortSpec == sortSpec);
-                mDateCtx                    = dateCtx;
-                rebuildVisibleRows(resetModel, stillMatchesSort);
-                releaseRowsIfLarge(prevCount);
-                startMetadataExtraction();
-                if (!mSelectedPaths.empty())
-                    updateSelectionSize();
-                emit loaded();
-            });
+            finishAndDeliver(std::move(shared), std::move(errText));
         });
     }
 

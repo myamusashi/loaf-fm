@@ -1,5 +1,6 @@
 #include "network_service.hpp"
 
+#include "../core/async_process.hpp"
 #include "../core/util.hpp"
 #include "../fs/trash_service.hpp"
 
@@ -804,6 +805,240 @@ namespace loaf {
             return std::unexpected(SError::io(err.empty() ? "Could not unmount network share" : err));
         }
         return {};
+    }
+
+    namespace {
+
+        struct SDiscoverState {
+            std::map<std::string, SDiscoveredServer>                      found;
+            int                                                           pendingProbes = 0;
+            std::vector<SDiscoveredServer>                                results;
+            std::size_t                                                   shareIdx = 0;
+            QString                                                       smbclientProgram;
+            std::move_only_function<void(std::vector<SDiscoveredServer>)> onFinished;
+        };
+
+        void probeNextSmbShare(std::shared_ptr<SDiscoverState> state) {
+            if (!state)
+                return;
+            if (state->smbclientProgram.isEmpty() || state->shareIdx >= state->results.size() || state->shareIdx >= 12) {
+                if (state->onFinished)
+                    state->onFinished(std::move(state->results));
+                return;
+            }
+            const std::size_t idx    = state->shareIdx++;
+            const auto&       srv    = state->results[idx];
+            const std::string target = srv.address.empty() ? srv.server : srv.address;
+            SAsyncProcessSpec spec;
+            spec.program   = state->smbclientProgram;
+            spec.args      = {QStringLiteral("-g"), QStringLiteral("-N"), QStringLiteral("-L"), QString::fromStdString(target)};
+            spec.timeoutMs = 2500;
+            spec.cLocale   = true;
+            CAsyncProcess::start(std::move(spec), [state = std::move(state), idx](SAsyncProcessResult res) mutable {
+                if (!res.stdoutText.empty())
+                    state->results[idx].shares = CNetworkService::parseSmbclientShares(res.stdoutText);
+                probeNextSmbShare(std::move(state));
+            });
+        }
+
+        void finishDiscoveryStage(std::shared_ptr<SDiscoverState> state) {
+            if (!state || --state->pendingProbes > 0)
+                return;
+            state->results.reserve(state->found.size());
+            for (auto& [key, srv] : state->found)
+                state->results.push_back(std::move(srv));
+            if (const auto smb = which("smbclient"))
+                state->smbclientProgram = QString::fromStdString(smb->string());
+            probeNextSmbShare(std::move(state));
+        }
+
+        void finishAsyncMount(const SNetworkProfile& profile, const std::string& resolvedPw, bool hasExplicitPw, bool remember, const QString& gioProgram,
+                              std::move_only_function<void(SMountResult)> onFinished) {
+            const QString uri = QString::fromStdString(CNetworkService::buildUri(profile));
+            QStringList   args{QStringLiteral("mount")};
+            if (resolvedPw.empty() && trimCopy(profile.username).empty())
+                args.append(QStringLiteral("--anonymous"));
+            args.append(uri);
+
+            SAsyncProcessSpec spec;
+            spec.program   = gioProgram;
+            spec.args      = std::move(args);
+            spec.timeoutMs = 15000;
+            spec.cLocale   = true;
+            if (!resolvedPw.empty()) {
+                QByteArray buf = QByteArray::fromStdString(resolvedPw);
+                buf.append('\n');
+                spec.stdinData = std::move(buf);
+            }
+
+            CAsyncProcess::start(std::move(spec), [profile, resolvedPw, hasExplicitPw, remember, onFinished = std::move(onFinished)](SAsyncProcessResult res) mutable {
+                if (res.ok) {
+                    auto completeMount = [profile, onFinished = std::move(onFinished)]() mutable {
+                        const auto mp = CNetworkService::findMountPoint(profile);
+                        if (onFinished)
+                            onFinished(SMountResult{true, false, mp ? mp->string() : std::string{}, {}});
+                    };
+                    if (remember && hasExplicitPw && !resolvedPw.empty()) {
+                        if (const auto secretBin = which("secret-tool")) {
+                            SAsyncProcessSpec storeSpec;
+                            storeSpec.program = QString::fromStdString(secretBin->string());
+                            storeSpec.args << QStringLiteral("store") << QStringLiteral("--label=Loaf network password (%1)").arg(QString::fromStdString(profile.label()));
+                            for (const auto& a : CNetworkService::keyringAttributes(profile))
+                                storeSpec.args.append(QString::fromStdString(a));
+                            storeSpec.stdinData = QByteArray::fromStdString(resolvedPw);
+                            storeSpec.timeoutMs = 4000;
+                            storeSpec.cLocale   = true;
+                            CAsyncProcess::start(std::move(storeSpec), [completeMount = std::move(completeMount)](SAsyncProcessResult) mutable { completeMount(); });
+                            return;
+                        }
+                    }
+                    completeMount();
+                    return;
+                }
+
+                const std::string errLower = toLowerCopy(res.stderrText + " " + res.stdoutText);
+                const bool        authFail = errLower.find("permission denied") != std::string::npos || errLower.find("authentication") != std::string::npos ||
+                    errLower.find("logon failure") != std::string::npos || errLower.find("unauthorized") != std::string::npos || errLower.find("password") != std::string::npos ||
+                    errLower.find("401") != std::string::npos || errLower.find("mount failed: invalid argument") != std::string::npos;
+                if (authFail) {
+                    if (onFinished)
+                        onFinished(SMountResult{false, true, {}, trimCopy(res.stderrText)});
+                    return;
+                }
+
+                if (const auto mp = CNetworkService::findMountPoint(profile)) {
+                    if (onFinished)
+                        onFinished(SMountResult{true, false, mp->string(), {}});
+                    return;
+                }
+
+                const std::string errMsg = trimCopy(res.stderrText);
+                if (onFinished)
+                    onFinished(SMountResult{false, false, {}, errMsg.empty() ? "Could not mount network share" : errMsg});
+            });
+        }
+
+    } // namespace
+
+    void CNetworkService::startDiscoverSmbServers(std::move_only_function<void(std::vector<SDiscoveredServer>)> onFinished) {
+        auto state        = std::make_shared<SDiscoverState>();
+        state->onFinished = std::move(onFinished);
+
+        const auto avahi = which("avahi-browse");
+        const auto nmb   = which("nmblookup");
+        const auto gio   = which("gio");
+
+        state->pendingProbes = (avahi ? 1 : 0) + (nmb ? 1 : 0) + (gio ? 1 : 0);
+        if (state->pendingProbes == 0) {
+            if (state->onFinished)
+                state->onFinished({});
+            return;
+        }
+
+        if (avahi) {
+            SAsyncProcessSpec spec;
+            spec.program   = QString::fromStdString(avahi->string());
+            spec.args      = {QStringLiteral("-rtpk"), QStringLiteral("_smb._tcp")};
+            spec.timeoutMs = 3500;
+            spec.cLocale   = true;
+            CAsyncProcess::start(std::move(spec), [state](SAsyncProcessResult res) {
+                if (res.ok || !res.stdoutText.empty()) {
+                    std::istringstream ss(res.stdoutText);
+                    std::string        line;
+                    while (std::getline(ss, line))
+                        parseAvahiLine(line, state->found);
+                }
+                finishDiscoveryStage(state);
+            });
+        }
+        if (nmb) {
+            SAsyncProcessSpec spec;
+            spec.program   = QString::fromStdString(nmb->string());
+            spec.args      = {QStringLiteral("-S"), QStringLiteral("*")};
+            spec.timeoutMs = 2500;
+            spec.cLocale   = true;
+            CAsyncProcess::start(std::move(spec), [state](SAsyncProcessResult res) {
+                if (res.ok || !res.stdoutText.empty())
+                    parseNmblookup(res.stdoutText, state->found);
+                finishDiscoveryStage(state);
+            });
+        }
+        if (gio) {
+            SAsyncProcessSpec spec;
+            spec.program   = QString::fromStdString(gio->string());
+            spec.args      = {QStringLiteral("list"), QStringLiteral("network:///")};
+            spec.timeoutMs = 3500;
+            spec.cLocale   = true;
+            CAsyncProcess::start(std::move(spec), [state](SAsyncProcessResult res) {
+                if (res.ok || !res.stdoutText.empty())
+                    parseGioNetwork(res.stdoutText, state->found);
+                finishDiscoveryStage(state);
+            });
+        }
+    }
+
+    void CNetworkService::startMountProfile(SNetworkProfile profile, std::optional<std::string> password, bool remember, std::move_only_function<void(SMountResult)> onFinished) {
+        if (const auto existing = findMountPoint(profile)) {
+            if (onFinished)
+                onFinished(SMountResult{true, false, existing->string(), {}});
+            return;
+        }
+        const auto gio = which("gio");
+        if (!gio) {
+            if (onFinished)
+                onFinished(SMountResult{false, false, {}, "gio is not installed"});
+            return;
+        }
+        const QString gioProgram    = QString::fromStdString(gio->string());
+        const bool    hasExplicitPw = password.has_value() && !password->empty();
+        if (hasExplicitPw) {
+            finishAsyncMount(profile, *password, true, remember, gioProgram, std::move(onFinished));
+            return;
+        }
+        if (const auto secretBin = which("secret-tool")) {
+            SAsyncProcessSpec spec;
+            spec.program = QString::fromStdString(secretBin->string());
+            spec.args << QStringLiteral("lookup");
+            for (const auto& a : keyringAttributes(profile))
+                spec.args.append(QString::fromStdString(a));
+            spec.timeoutMs = 4000;
+            spec.cLocale   = true;
+            CAsyncProcess::start(std::move(spec), [profile = std::move(profile), remember, gioProgram, onFinished = std::move(onFinished)](SAsyncProcessResult res) mutable {
+                std::string cachedPw;
+                if (res.ok) {
+                    cachedPw = res.stdoutText;
+                    while (!cachedPw.empty() && (cachedPw.back() == '\n' || cachedPw.back() == '\r'))
+                        cachedPw.pop_back();
+                }
+                finishAsyncMount(profile, cachedPw, false, remember, gioProgram, std::move(onFinished));
+            });
+            return;
+        }
+        finishAsyncMount(profile, {}, false, remember, gioProgram, std::move(onFinished));
+    }
+
+    void CNetworkService::startUnmountProfile(SNetworkProfile profile, std::move_only_function<void(TResult<void>)> onFinished) {
+        const auto gio = which("gio");
+        if (!gio) {
+            if (onFinished)
+                onFinished(std::unexpected(SError::notFound("gio is not installed")));
+            return;
+        }
+        SAsyncProcessSpec spec;
+        spec.program   = QString::fromStdString(gio->string());
+        spec.args      = {QStringLiteral("mount"), QStringLiteral("-u"), QString::fromStdString(buildUri(profile))};
+        spec.timeoutMs = 8000;
+        spec.cLocale   = true;
+        CAsyncProcess::start(std::move(spec), [onFinished = std::move(onFinished)](SAsyncProcessResult res) mutable {
+            if (!onFinished)
+                return;
+            if (!res.ok) {
+                const std::string err = trimCopy(res.stderrText);
+                onFinished(std::unexpected(SError::io(err.empty() ? "Could not unmount network share" : err)));
+                return;
+            }
+            onFinished({});
+        });
     }
 
 } // namespace loaf
