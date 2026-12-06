@@ -24,7 +24,6 @@
 #include "qset.h"
 #include "qstandardpaths.h"
 #include "qtemporarydir.h"
-#include "qthread.h"
 
 #include <png.h>
 
@@ -1081,19 +1080,12 @@ namespace loaf {
 
     } // namespace
 
-    CThumbnailProvider::CThumbnailProvider() : mShutdown(std::make_shared<std::atomic<bool>>(false)) {
-        mPool.setMaxThreadCount(qBound(1, QThread::idealThreadCount() / 2, 2));
-        mPool.setExpiryTimeout(30000);
-    }
+    CThumbnailProvider::CThumbnailProvider() : mShutdown(std::make_shared<std::atomic<bool>>(false)) {}
 
     CThumbnailProvider::~CThumbnailProvider() {
         mShutdown->store(true, std::memory_order_seq_cst);
-        {
-            QMutexLocker lock(&gInflightMutex);
-            gInflightWaiters.clear();
-        }
-        mPool.clear();
-        mPool.waitForDone();
+        QMutexLocker lock(&gInflightMutex);
+        gInflightWaiters.clear();
     }
 
     QQuickImageResponse* CThumbnailProvider::requestImageResponse(const QString& id, const QSize& requestedSize) {

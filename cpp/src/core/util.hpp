@@ -18,8 +18,6 @@
 #include <string_view>
 #include <vector>
 
-class QThreadPool;
-
 namespace loaf {
 
     // Small RAII wrapper for POSIX file descriptors.
@@ -76,9 +74,7 @@ namespace loaf {
 
     [[nodiscard]] std::string                        formatSize(std::uint64_t bytes);
 
-    // Separate pools prevent multi-GiB transfers/archives/lsblk from starving interactive scans.
-    [[nodiscard]] QThreadPool*    interactiveThreadPool();
-    [[nodiscard]] QThreadPool*    bulkThreadPool();
+    // Dispatches background tasks onto the single shared CWorkerThread (interactive ahead of bulk).
     void                          runInteractive(std::move_only_function<void()> task);
     void                          runInteractive(std::move_only_function<void(std::stop_token)> task);
     void                          runBulk(std::move_only_function<void()> task);
@@ -87,7 +83,6 @@ namespace loaf {
     void                          yieldToInteractive();
     [[nodiscard]] std::stop_token workerStopToken() noexcept;
     [[nodiscard]] bool            workerStopRequested() noexcept;
-    void                          shutdownThreadPools(int timeoutMs = 5000);
 
     // Return freed heap arenas back to the OS on glibc (no-op elsewhere).
     void releaseUnusedHeap();

@@ -2,10 +2,7 @@
 
 #include "worker_thread.hpp"
 
-#include "qcoreapplication.h"
 #include "qprocess.h"
-#include "qthread.h"
-#include "qthreadpool.h"
 
 #include <algorithm>
 #include <atomic>
@@ -303,36 +300,6 @@ namespace loaf {
         return std::format("{:.1f} {}", value, kUnits[idx]);
     }
 
-    QThreadPool* interactiveThreadPool() {
-        static QThreadPool pool;
-        static const bool  configured = [&]() {
-            pool.setMaxThreadCount(std::clamp(QThread::idealThreadCount(), 2, 6));
-            pool.setExpiryTimeout(30000);
-            qAddPostRoutine([]() {
-                pool.clear();
-                (void)pool.waitForDone(5000);
-            });
-            return true;
-        }();
-        (void)configured;
-        return &pool;
-    }
-
-    QThreadPool* bulkThreadPool() {
-        static QThreadPool pool;
-        static const bool  configured = [&]() {
-            pool.setMaxThreadCount(std::clamp(QThread::idealThreadCount() / 2, 2, 4));
-            pool.setExpiryTimeout(30000);
-            qAddPostRoutine([]() {
-                pool.clear();
-                (void)pool.waitForDone(5000);
-            });
-            return true;
-        }();
-        (void)configured;
-        return &pool;
-    }
-
     void runInteractive(std::move_only_function<void()> task) {
         if (task)
             CWorkerThread::shared().postInteractive(std::move(task));
@@ -367,16 +334,6 @@ namespace loaf {
 
     bool workerStopRequested() noexcept {
         return CWorkerThread::currentStopToken().stop_requested();
-    }
-
-    void shutdownThreadPools(int timeoutMs) {
-        CWorkerThread::shared().shutdown();
-        interactiveThreadPool()->clear();
-        bulkThreadPool()->clear();
-        QThreadPool::globalInstance()->clear();
-        (void)interactiveThreadPool()->waitForDone(timeoutMs);
-        (void)bulkThreadPool()->waitForDone(timeoutMs);
-        (void)QThreadPool::globalInstance()->waitForDone(timeoutMs);
     }
 
     void releaseUnusedHeap() {
