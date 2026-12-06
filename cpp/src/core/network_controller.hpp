@@ -6,6 +6,9 @@
 #include "qobject.h"
 #include "qstring.h"
 
+#include <atomic>
+#include <cstdint>
+#include <memory>
 #include <vector>
 
 namespace loaf {
@@ -58,15 +61,17 @@ namespace loaf {
         void smbMounted(const QString& profileId, const QString& path);
 
       private:
-        void                         saveProfiles() const;
+        void                                        saveProfiles() const;
+        void                                        probeMountStatusAsync();
 
-        std::vector<SNetworkProfile> mProfiles;
-        QString                      mNetworkProfilesJson  = QStringLiteral("[]");
-        QString                      mSmbProfilesJson      = QStringLiteral("[]");
-        QString                      mSmbDiscoveredJson    = QStringLiteral("[]");
-        bool                         mSmbDiscoveryScanning = false;
-        bool                         mSmbDiscoveryEnabled  = true;
-        CGuiDispatcher               mDispatcher;
+        std::vector<SNetworkProfile>                mProfiles;
+        QString                                     mNetworkProfilesJson  = QStringLiteral("[]");
+        QString                                     mSmbProfilesJson      = QStringLiteral("[]");
+        QString                                     mSmbDiscoveredJson    = QStringLiteral("[]");
+        bool                                        mSmbDiscoveryScanning = false;
+        bool                                        mSmbDiscoveryEnabled  = true;
+        std::shared_ptr<std::atomic<std::uint64_t>> mProbeGeneration;
+        CGuiDispatcher                              mDispatcher;
     };
 
 } // namespace loaf
