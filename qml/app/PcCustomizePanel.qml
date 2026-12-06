@@ -70,7 +70,7 @@ Item {
     }
 
     function sectionHasViews(key: string): bool {
-        return key === "places" || key === "frequent" || key === "games";
+        return key === "places" || key === "frequent";
     }
 
     function sync(): void {
