@@ -1,5 +1,6 @@
 #include "../src/desktop/file_info_provider.hpp"
 #include "../src/desktop/metadata_extractor.hpp"
+#include "../src/desktop/quick_look_provider.hpp"
 
 #include "qjsondocument.h"
 #include "qjsonobject.h"
@@ -60,10 +61,10 @@ void CFileInfoProviderTest::headIsBounded() {
             out.write("\xC3\xA9", 2);
     }
 
-    const auto res = CFileInfoProvider::readHead(p);
+    const auto res = CQuickLookProvider::readHead(p);
     QVERIFY(res.truncated);
     QVERIFY(!res.looksBinary);
-    QVERIFY(res.text.size() <= CFileInfoProvider::kPreviewBytes);
+    QVERIFY(res.text.size() <= CQuickLookProvider::kPreviewBytes);
     // Verify valid UTF-8 (no replacement character when decoded by Qt).
     const QString decoded = QString::fromUtf8(res.text.data(), static_cast<qsizetype>(res.text.size()));
     QVERIFY(!decoded.contains(QChar(0xFFFD)));

@@ -6,6 +6,7 @@
 #include "../desktop/icon_resolver.hpp"
 #include "../desktop/metadata_extractor.hpp"
 #include "../desktop/native_bridge.hpp"
+#include "../desktop/quick_look_provider.hpp"
 #include "../desktop/theme_engine.hpp"
 #include "../desktop/thumbnail_provider.hpp"
 #include "../fs/archive_service.hpp"
@@ -1332,7 +1333,7 @@ namespace loaf {
     }
 
     QString CLoafCore::quick_look(const QString& path) const {
-        const SQuickLook ql = CFileInfoProvider::quickLook(std::filesystem::path(path.toStdString()));
+        const SQuickLook ql = CQuickLookProvider::quickLook(std::filesystem::path(path.toStdString()));
         QJsonObject      o;
         o.insert(QStringLiteral("name"), QString::fromStdString(ql.name));
         o.insert(QStringLiteral("path"), QString::fromStdString(ql.path));
