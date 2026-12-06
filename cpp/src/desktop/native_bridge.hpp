@@ -2,8 +2,6 @@
 
 #include "../core/gui_dispatcher.hpp"
 
-#include "qjsonarray.h"
-#include "qjsonobject.h"
 #include "qmimedatabase.h"
 #include "qobject.h"
 #include "qpointer.h"
@@ -13,7 +11,6 @@
 #include "qvariant.h"
 
 #include <deque>
-#include <memory>
 
 class QJSEngine;
 class QQmlApplicationEngine;
@@ -22,6 +19,7 @@ class QTranslator;
 
 namespace loaf {
 
+    class CAppDbusService;
     class CClipboardService;
     class CInputEventFilter;
     class CPortalService;
@@ -134,6 +132,7 @@ namespace loaf {
         std::deque<SPendingOpen>        mPendingQueue;
         QMimeDatabase                   mMimeDb;
         QPointer<QQmlApplicationEngine> mEngine;
+        CAppDbusService*                mDbusService = nullptr;
         CClipboardService*              mClipboard   = nullptr;
         CPortalService*                 mPortal      = nullptr;
         CInputEventFilter*              mInputFilter = nullptr;

@@ -2,21 +2,20 @@
 
 #include "../core/settings_store.hpp"
 #include "../core/util.hpp"
+#include "app_dbus_service.hpp"
 #include "clipboard_service.hpp"
 #include "input_event_filter.hpp"
 #include "portal_service.hpp"
 
 #include "qcoreapplication.h"
 #include "qcryptographichash.h"
-#include "qdbusabstractadaptor.h"
-#include "qdbusconnection.h"
-#include "qdbusmessage.h"
 #include "qfile.h"
 #include "qfileinfo.h"
 #include "qfont.h"
 #include "qfontdatabase.h"
 #include "qguiapplication.h"
 #include "qhash.h"
+#include "qjsonarray.h"
 #include "qjsondocument.h"
 #include "qjsonobject.h"
 #include "qlocale.h"
@@ -42,74 +41,13 @@ namespace loaf {
 
         Q_LOGGING_CATEGORY(lcNative, "loaf.native")
 
-        constexpr const char* kServiceName     = "io.github.m_uvex.Loaf";
-        constexpr const char* kObjectPath      = "/io/github/m_uvex/Loaf";
-        constexpr const char* kInterfaceName   = "io.github.m_uvex.Loaf";
-        constexpr const char* kFileManagerSvc  = "org.freedesktop.FileManager1";
-        constexpr const char* kFileManagerObj  = "/org/freedesktop/FileManager1";
         constexpr std::size_t kMaxPendingOpens = 64;
 
         QString               gPendingLanguage;
         QTranslator*          gTranslator  = nullptr;
         bool                  gAlphaBuffer = false;
 
-        QString               sanitizeOpenMode(const QString& mode) {
-            if (mode == QLatin1StringView("tab") || mode == QLatin1StringView("window") || mode == QLatin1StringView("select") || mode == QLatin1StringView("properties") ||
-                mode == QLatin1StringView("portal") || mode == QLatin1StringView("mini"))
-                return mode;
-            return QStringLiteral("tab");
-        }
-
-        class CLoafAppAdaptor : public QDBusAbstractAdaptor {
-            Q_OBJECT
-            Q_CLASSINFO("D-Bus Interface", "io.github.m_uvex.Loaf")
-
-          public:
-            explicit CLoafAppAdaptor(QObject* host, CNativeBridge* bridge) : QDBusAbstractAdaptor(host), mBridge(bridge) {}
-
-          public slots:
-            void Open(const QStringList& paths, const QString& mode) {
-                mBridge->queueOpen(CNativeBridge::decodeOpenPaths(paths), mode);
-            }
-
-          private:
-            CNativeBridge* mBridge = nullptr;
-        };
-
-        class CFileManager1Adaptor : public QDBusAbstractAdaptor {
-            Q_OBJECT
-            Q_CLASSINFO("D-Bus Interface", "org.freedesktop.FileManager1")
-
-          public:
-            explicit CFileManager1Adaptor(QObject* host, CNativeBridge* bridge) : QDBusAbstractAdaptor(host), mBridge(bridge) {}
-
-          public slots:
-            void ShowFolders(const QStringList& uris, const QString& startupId) {
-                (void)startupId;
-                const QStringList decoded = CNativeBridge::decodeOpenPaths(uris);
-                if (!decoded.isEmpty())
-                    mBridge->queueOpen(decoded, QStringLiteral("tab"));
-            }
-
-            void ShowItems(const QStringList& uris, const QString& startupId) {
-                (void)startupId;
-                const QStringList decoded = CNativeBridge::decodeOpenPaths(uris);
-                if (!decoded.isEmpty())
-                    mBridge->queueOpen(decoded, QStringLiteral("select"));
-            }
-
-            void ShowItemProperties(const QStringList& uris, const QString& startupId) {
-                (void)startupId;
-                const QStringList decoded = CNativeBridge::decodeOpenPaths(uris);
-                if (!decoded.isEmpty())
-                    mBridge->queueOpen(decoded, QStringLiteral("properties"));
-            }
-
-          private:
-            CNativeBridge* mBridge = nullptr;
-        };
-
-        bool loadTranslatorForLanguage(const QString& language) {
+        bool                  loadTranslatorForLanguage(const QString& language) {
             if (!QCoreApplication::instance())
                 return false;
             if (gTranslator) {
@@ -146,8 +84,11 @@ namespace loaf {
     } // namespace
 
     CNativeBridge::CNativeBridge(QObject* parent) :
-        QObject(parent), mIsAdmin(::geteuid() == 0), mAlphaBuffer(gAlphaBuffer), mClipboard(new CClipboardService(this)), mDispatcher(this) {
+        QObject(parent), mIsAdmin(::geteuid() == 0), mAlphaBuffer(gAlphaBuffer), mDbusService(new CAppDbusService(this)), mClipboard(new CClipboardService(this)),
+        mDispatcher(this) {
         connect(mClipboard, &CClipboardService::changed, this, &CNativeBridge::clipboardChanged);
+        connect(mDbusService, &CAppDbusService::openRequested, this, &CNativeBridge::queueOpen);
+        connect(mDbusService, &CAppDbusService::mtpDevicesChanged, this, &CNativeBridge::mtpDevicesChanged);
     }
 
     CNativeBridge::~CNativeBridge() {
@@ -178,24 +119,12 @@ namespace loaf {
     }
 
     QStringList CNativeBridge::decodeOpenPaths(const QStringList& rawPaths) {
-        QStringList out;
-        out.reserve(rawPaths.size());
-        for (const QString& item : rawPaths) {
-            if (item.isEmpty() || item.contains(QLatin1Char('\0')))
-                continue;
-            if (item.startsWith(QLatin1StringView("file://"))) {
-                if (const auto decoded = portal::fileUriToPath(item.toStdString()))
-                    out.append(QString::fromStdString(decoded->string()));
-                continue;
-            }
-            out.append(item);
-        }
-        return out;
+        return CAppDbusService::decodeOpenPaths(rawPaths);
     }
 
     void CNativeBridge::configureStartup(const QStringList& initialPaths, const QString& startupMode, bool noDbusService, bool portalOnly, QQmlApplicationEngine* engine) {
         mEngine          = engine;
-        mStartupMode     = sanitizeOpenMode(startupMode);
+        mStartupMode     = CAppDbusService::sanitizeOpenMode(startupMode);
         mPortalOnly      = portalOnly;
         mStartupConsumed = false;
         mPendingQueue.clear();
@@ -219,18 +148,8 @@ namespace loaf {
             QCoreApplication::instance()->installEventFilter(mInputFilter);
         }
 
-        QDBusConnection bus = QDBusConnection::sessionBus();
-        if (!noDbusService && bus.isConnected()) {
-            auto* appHost = new QObject(this);
-            new CLoafAppAdaptor(appHost, this);
-            bus.registerObject(QString::fromLatin1(kObjectPath), appHost, QDBusConnection::ExportAdaptors);
-            bus.registerService(QString::fromLatin1(kServiceName));
-
-            auto* fmHost = new QObject(this);
-            new CFileManager1Adaptor(fmHost, this);
-            bus.registerObject(QString::fromLatin1(kFileManagerObj), fmHost, QDBusConnection::ExportAdaptors);
-            bus.registerService(QString::fromLatin1(kFileManagerSvc));
-
+        if (!noDbusService) {
+            mDbusService->registerServices();
             if (mPortal == nullptr) {
                 mPortal = new CPortalService(this);
                 mPortal->setPortalOnly(mPortalOnly);
@@ -241,21 +160,11 @@ namespace loaf {
             }
         }
 
-        if (bus.isConnected()) {
-            bus.connect(QStringLiteral("org.kde.kmtpd5"), QStringLiteral("/modules/kmtpd"), QStringLiteral("org.kde.kmtp.Daemon"), QStringLiteral("devicesChanged"), this,
-                        SIGNAL(mtpDevicesChanged()));
-        }
+        mDbusService->connectMtpSignals();
     }
 
     bool CNativeBridge::forwardToRunningInstance(const QStringList& paths, const QString& mode) {
-        QDBusConnection bus = QDBusConnection::sessionBus();
-        if (!bus.isConnected())
-            return false;
-        QDBusMessage call =
-            QDBusMessage::createMethodCall(QString::fromLatin1(kServiceName), QString::fromLatin1(kObjectPath), QString::fromLatin1(kInterfaceName), QStringLiteral("Open"));
-        call << paths << sanitizeOpenMode(mode);
-        const QDBusMessage reply = bus.call(call, QDBus::Block, 1500);
-        return reply.type() == QDBusMessage::ReplyMessage;
+        return CAppDbusService::forwardToRunningInstance(paths, mode);
     }
 
     void CNativeBridge::setApplicationIdentity(const QString& version, const QString& windowClass) {
@@ -334,7 +243,7 @@ namespace loaf {
 
     void CNativeBridge::queueOpen(const QStringList& paths, const QString& mode) {
         const QStringList decoded  = decodeOpenPaths(paths);
-        const QString     safeMode = sanitizeOpenMode(mode);
+        const QString     safeMode = CAppDbusService::sanitizeOpenMode(mode);
         if (!mStartupConsumed) {
             if (mPendingQueue.size() < kMaxPendingOpens)
                 mPendingQueue.push_back(SPendingOpen{decoded, safeMode});
@@ -542,5 +451,3 @@ namespace loaf {
     }
 
 } // namespace loaf
-
-#include "native_bridge.moc"
