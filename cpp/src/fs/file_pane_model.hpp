@@ -2,7 +2,7 @@
 
 #include "../core/gui_dispatcher.hpp"
 #include "../desktop/mime_matcher.hpp"
-#include "../desktop/portal_service.hpp"
+#include "../desktop/portal_filter.hpp"
 #include "directory_scanner.hpp"
 #include "folder_watcher.hpp"
 #include "size_totals.hpp"

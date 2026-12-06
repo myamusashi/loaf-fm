@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../core/error.hpp"
+#include "portal_filter.hpp"
 
 #include "qdbusabstractadaptor.h"
 #include "qdbusargument.h"
@@ -27,37 +28,10 @@ namespace loaf {
 
     namespace portal {
 
-        enum class EFilterKind {
-            Glob,
-            MimeType,
-        };
+        [[nodiscard]] bool                 isValidDbusRequestHandle(std::string_view handle);
 
-        struct SFilterPattern {
-            EFilterKind                         kind = EFilterKind::Glob;
-            std::string                         pattern;
-
-            [[nodiscard]] static SFilterPattern create(EFilterKind kind, std::string_view pattern);
-            bool                                operator==(const SFilterPattern&) const = default;
-        };
-
-        struct SFilter {
-            std::string                                 name;
-            std::vector<SFilterPattern>                 patterns;
-
-            [[nodiscard]] static std::optional<SFilter> fromJson(const QJsonValue& value);
-            [[nodiscard]] static std::optional<SFilter> parse(std::string_view json);
-            [[nodiscard]] bool                          matches(std::string_view fileName, const std::function<bool(std::string_view, const SFilter&)>& mimeMatches) const;
-            [[nodiscard]] bool                          isCatchAll() const;
-            [[nodiscard]] std::vector<std::string>      extensions() const;
-            bool                                        operator==(const SFilter&) const = default;
-        };
-
-        [[nodiscard]] std::string                          pathToFileUri(const std::filesystem::path& path);
-        [[nodiscard]] std::optional<std::filesystem::path> fileUriToPath(std::string_view uri);
-        [[nodiscard]] bool                                 isValidDbusRequestHandle(std::string_view handle);
-
-        [[nodiscard]] TResult<QJsonObject>                 normalizeRequest(std::string_view rawJson);
-        [[nodiscard]] std::string                          normalizeRequestJson(std::string_view rawJson);
+        [[nodiscard]] TResult<QJsonObject> normalizeRequest(std::string_view rawJson);
+        [[nodiscard]] std::string          normalizeRequestJson(std::string_view rawJson);
 
     } // namespace portal
 
