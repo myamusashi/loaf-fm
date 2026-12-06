@@ -1,6 +1,5 @@
 #pragma once
 
-#include "../network/network_service.hpp"
 #include "gui_dispatcher.hpp"
 #include "undo_stack.hpp"
 
@@ -9,15 +8,13 @@
 #include "qstring.h"
 
 #include <cstdint>
-#include <memory>
-#include <string>
-#include <vector>
 
 namespace loaf {
 
     class CAppLaunchService;
     class CAppearanceController;
     class CDriveController;
+    class CNetworkController;
     class COperationTracker;
     class CShareController;
 
@@ -70,20 +67,12 @@ namespace loaf {
         [[nodiscard]] QString frequentDirsJson() const {
             return mFrequentDirsJson;
         }
-        [[nodiscard]] QString networkProfilesJson() const {
-            return mNetworkProfilesJson;
-        }
-        [[nodiscard]] QString smbProfilesJson() const {
-            return mSmbProfilesJson;
-        }
-        [[nodiscard]] QString smbDiscoveredJson() const {
-            return mSmbDiscoveredJson;
-        }
-        [[nodiscard]] bool smbDiscoveryScanning() const {
-            return mSmbDiscoveryScanning;
-        }
-        [[nodiscard]] bool busy() const;
-        [[nodiscard]] bool canUndo() const {
+        [[nodiscard]] QString networkProfilesJson() const;
+        [[nodiscard]] QString smbProfilesJson() const;
+        [[nodiscard]] QString smbDiscoveredJson() const;
+        [[nodiscard]] bool    smbDiscoveryScanning() const;
+        [[nodiscard]] bool    busy() const;
+        [[nodiscard]] bool    canUndo() const {
             return mUndoStack.canUndo();
         }
         [[nodiscard]] bool canRedo() const {
@@ -254,30 +243,23 @@ namespace loaf {
         void template_created(const QString& destDir, const QString& createdPath, const QString& error);
 
       private:
-        void                         refreshTrashEmpty();
-        void                         refreshUndoSignals();
-        void                         loadNetworkProfiles();
-        void                         saveNetworkProfiles() const;
+        void                   refreshTrashEmpty();
+        void                   refreshUndoSignals();
 
-        COperationTracker*           mOperationTracker = nullptr;
-        CShareController*            mShareController  = nullptr;
-        CDriveController*            mDriveController  = nullptr;
-        CAppearanceController*       mAppearance       = nullptr;
-        CAppLaunchService*           mAppLaunch        = nullptr;
+        COperationTracker*     mOperationTracker = nullptr;
+        CShareController*      mShareController  = nullptr;
+        CDriveController*      mDriveController  = nullptr;
+        CAppearanceController* mAppearance       = nullptr;
+        CAppLaunchService*     mAppLaunch        = nullptr;
+        CNetworkController*    mNetwork          = nullptr;
 
-        QString                      mPlacesJson           = QStringLiteral("[]");
-        QString                      mFrequentDirsJson     = QStringLiteral("[]");
-        QString                      mNetworkProfilesJson  = QStringLiteral("[]");
-        QString                      mSmbProfilesJson      = QStringLiteral("[]");
-        QString                      mSmbDiscoveredJson    = QStringLiteral("[]");
-        bool                         mSmbDiscoveryScanning = false;
-        bool                         mTrashEmpty           = true;
-        bool                         mSmbDiscoveryEnabled  = true;
+        QString                mPlacesJson       = QStringLiteral("[]");
+        QString                mFrequentDirsJson = QStringLiteral("[]");
+        bool                   mTrashEmpty       = true;
 
-        std::vector<SNetworkProfile> mNetworkProfiles;
-        CUndoStack                   mUndoStack;
-        bool                         mUndoBusy = false;
-        CGuiDispatcher               mDispatcher;
+        CUndoStack             mUndoStack;
+        bool                   mUndoBusy = false;
+        CGuiDispatcher         mDispatcher;
     };
 
 } // namespace loaf

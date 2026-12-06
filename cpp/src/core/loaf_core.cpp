@@ -1,7 +1,6 @@
 #include "loaf_core.hpp"
 
 #include "../desktop/custom_icon_store.hpp"
-#include "../desktop/drive_manager.hpp"
 #include "../desktop/file_info_provider.hpp"
 #include "../desktop/metadata_extractor.hpp"
 #include "../desktop/native_bridge.hpp"
@@ -13,12 +12,13 @@
 #include "../fs/file_operation_runner.hpp"
 #include "../fs/size_totals.hpp"
 #include "../fs/trash_service.hpp"
-#include "../network/smb_discovery.hpp"
+#include "../network/network_service.hpp"
 #include "app_launch_service.hpp"
 #include "appearance_controller.hpp"
 #include "core_helpers.hpp"
 #include "drive_controller.hpp"
 #include "message.hpp"
+#include "network_controller.hpp"
 #include "operation_tracker.hpp"
 #include "settings_store.hpp"
 #include "share_controller.hpp"
@@ -41,44 +41,9 @@
 
 namespace loaf {
 
-    namespace {
-
-        QJsonObject profileToJson(const SNetworkProfile& p) {
-            const auto  mp        = CNetworkService::findMountPoint(p);
-            const bool  connected = mp.has_value();
-            QJsonObject o;
-            o.insert(QStringLiteral("id"), QString::fromStdString(p.id));
-            o.insert(QStringLiteral("protocol"), QString::fromLatin1(p.protocolStr()));
-            o.insert(QStringLiteral("protocol_name"), QString::fromLatin1(p.protocolDisplayName()));
-            o.insert(QStringLiteral("icon"), QString::fromLatin1(p.protocolIcon()));
-            o.insert(QStringLiteral("name"), QString::fromStdString(p.name));
-            o.insert(QStringLiteral("label"), QString::fromStdString(p.label()));
-            o.insert(QStringLiteral("server"), QString::fromStdString(p.server));
-            o.insert(QStringLiteral("share"), QString::fromStdString(p.share));
-            o.insert(QStringLiteral("username"), QString::fromStdString(p.username));
-            o.insert(QStringLiteral("domain"), QString::fromStdString(p.domain));
-            o.insert(QStringLiteral("port"), p.port ? static_cast<int>(*p.port) : 0);
-            o.insert(QStringLiteral("ssl"), p.ssl);
-            o.insert(QStringLiteral("uri"), QString::fromStdString(CNetworkService::buildUri(p)));
-            o.insert(QStringLiteral("connected"), connected);
-            o.insert(QStringLiteral("mount_point"), connected ? QString::fromStdString(mp->string()) : QString{});
-            if (connected) {
-                if (const auto usage = CDriveManager::statvfsMount(mp->string())) {
-                    const auto [total, used, free, pct] = CNetworkService::computeUsage(usage->first, usage->second);
-                    o.insert(QStringLiteral("total_bytes"), static_cast<double>(total));
-                    o.insert(QStringLiteral("used_bytes"), static_cast<double>(used));
-                    o.insert(QStringLiteral("free_bytes"), static_cast<double>(free));
-                    o.insert(QStringLiteral("percent"), pct);
-                }
-            }
-            return o;
-        }
-
-    } // namespace
-
     CLoafCore::CLoafCore(QObject* parent) :
         QObject(parent), mOperationTracker(new COperationTracker(this)), mShareController(new CShareController(this)), mDriveController(new CDriveController(this)),
-        mAppearance(new CAppearanceController(this)), mAppLaunch(new CAppLaunchService(this)), mDispatcher(this) {
+        mAppearance(new CAppearanceController(this)), mAppLaunch(new CAppLaunchService(this)), mNetwork(new CNetworkController(this)), mDispatcher(this) {
         connect(mOperationTracker, &COperationTracker::operationsJsonChanged, this, &CLoafCore::operations_jsonChanged);
         connect(mOperationTracker, &COperationTracker::busyChanged, this, &CLoafCore::busyChanged);
         connect(mShareController, &CShareController::cloudflaredReadyChanged, this, &CLoafCore::cloudflared_readyChanged);
@@ -98,8 +63,15 @@ namespace loaf {
         });
         connect(mAppLaunch, &CAppLaunchService::notify, this, &CLoafCore::notify);
         connect(mAppLaunch, &CAppLaunchService::mtpPreviewReady, this, &CLoafCore::mtp_preview_ready);
+        connect(mNetwork, &CNetworkController::networkProfilesJsonChanged, this, &CLoafCore::network_profiles_jsonChanged);
+        connect(mNetwork, &CNetworkController::smbProfilesJsonChanged, this, &CLoafCore::smb_profiles_jsonChanged);
+        connect(mNetwork, &CNetworkController::smbDiscoveredJsonChanged, this, &CLoafCore::smb_discovered_jsonChanged);
+        connect(mNetwork, &CNetworkController::smbDiscoveryScanningChanged, this, &CLoafCore::smb_discovery_scanningChanged);
+        connect(mNetwork, &CNetworkController::placesRefreshNeeded, this, &CLoafCore::load_places);
+        connect(mNetwork, &CNetworkController::notify, this, &CLoafCore::notify);
+        connect(mNetwork, &CNetworkController::passwordRequired, this, &CLoafCore::password_required);
+        connect(mNetwork, &CNetworkController::smbMounted, this, &CLoafCore::smb_mounted);
 
-        loadNetworkProfiles();
         load_places();
         refresh_frequent_dirs();
         refreshTrashEmpty();
@@ -144,6 +116,22 @@ namespace loaf {
 
     QString CLoafCore::operationsJson() const {
         return mOperationTracker->operationsJson();
+    }
+
+    QString CLoafCore::networkProfilesJson() const {
+        return mNetwork->networkProfilesJson();
+    }
+
+    QString CLoafCore::smbProfilesJson() const {
+        return mNetwork->smbProfilesJson();
+    }
+
+    QString CLoafCore::smbDiscoveredJson() const {
+        return mNetwork->smbDiscoveredJson();
+    }
+
+    bool CLoafCore::smbDiscoveryScanning() const {
+        return mNetwork->smbDiscoveryScanning();
     }
 
     bool CLoafCore::busy() const {
@@ -377,7 +365,7 @@ namespace loaf {
         const QString pcName     = mAppearance->pcName();
         const QString hostname   = mAppearance->hostname();
         const QString deviceType = mAppearance->deviceType();
-        const auto    profiles   = mNetworkProfiles;
+        const auto    profiles   = mNetwork->profiles();
         const auto    token      = mDispatcher.token();
 
         runInteractive([this, token, hiddenIds, pcName, hostname, deviceType, profiles]() {
@@ -1238,195 +1226,39 @@ namespace loaf {
 
     QString CLoafCore::save_network_profile(const QString& id, const QString& protocol, const QString& name, const QString& server, const QString& share, const QString& username,
                                             const QString& domain, int port, bool ssl) {
-        const std::string srv = server.trimmed().toStdString();
-        if (srv.empty())
-            return {};
-        SNetworkProfile prof;
-        prof.id       = id.isEmpty() ? std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) : id.toStdString();
-        prof.protocol = (protocol == QLatin1StringView("webdav")) ? ENetworkProtocol::Webdav : ENetworkProtocol::Smb;
-        prof.name     = name.trimmed().toStdString();
-        prof.server   = srv;
-        prof.share    = share.trimmed().toStdString();
-        prof.username = username.trimmed().toStdString();
-        prof.domain   = domain.trimmed().toStdString();
-        if (port > 0 && port <= 65535)
-            prof.port = static_cast<std::uint16_t>(port);
-        prof.ssl = ssl;
-
-        bool replaced = false;
-        for (auto& existing : mNetworkProfiles) {
-            if (existing.id == prof.id) {
-                existing = prof;
-                replaced = true;
-                break;
-            }
-        }
-        if (!replaced)
-            mNetworkProfiles.push_back(prof);
-
-        saveNetworkProfiles();
-        loadNetworkProfiles();
-        load_places();
-        return QString::fromStdString(prof.id);
+        return mNetwork->saveProfile(id, protocol, name, server, share, username, domain, port, ssl);
     }
 
     void CLoafCore::remove_network_profile(const QString& id) {
-        const std::string target = id.toStdString();
-        std::erase_if(mNetworkProfiles, [&](const SNetworkProfile& p) { return p.id == target; });
-        saveNetworkProfiles();
-        loadNetworkProfiles();
-        load_places();
+        mNetwork->removeProfile(id);
     }
 
     void CLoafCore::connect_network(const QString& id, const QString& password, bool remember) {
-        const std::string target = id.toStdString();
-        for (const auto& p : mNetworkProfiles) {
-            if (p.id != target)
-                continue;
-            const SNetworkProfile prof  = p;
-            const std::string     pw    = password.toStdString();
-            const auto            token = mDispatcher.token();
-            emit                  notify(QStringLiteral("info"), QStringLiteral("Connecting to ") + QString::fromStdString(prof.label()));
-            CNetworkService::startMountProfile(prof, pw.empty() ? std::nullopt : std::optional<std::string>(pw), remember, [this, token, prof, pw](SMountResult res) mutable {
-                CGuiDispatcher::post(token, [this, prof, pw, res = std::move(res)]() {
-                    if (res.ok) {
-                        loadNetworkProfiles();
-                        load_places();
-                        emit smb_mounted(QString::fromStdString(prof.id), QString::fromStdString(res.mountPoint));
-                        return;
-                    }
-                    if (res.authRequired) {
-                        QJsonObject req;
-                        req.insert(QStringLiteral("kind"), prof.protocol == ENetworkProtocol::Smb ? QStringLiteral("smb") : QStringLiteral("network"));
-                        req.insert(QStringLiteral("id"), QString::fromStdString(prof.id));
-                        req.insert(QStringLiteral("server"), QString::fromStdString(prof.server));
-                        req.insert(QStringLiteral("username"), QString::fromStdString(prof.username));
-                        req.insert(QStringLiteral("error"), !pw.empty());
-                        emit password_required(QString::fromUtf8(QJsonDocument(req).toJson(QJsonDocument::Compact)));
-                        return;
-                    }
-                    emit notify(QStringLiteral("error"), QString::fromStdString(res.error));
-                });
-            });
-            return;
-        }
+        mNetwork->connectProfile(id, password, remember);
     }
 
     void CLoafCore::disconnect_network(const QString& id) {
-        const std::string target = id.toStdString();
-        for (const auto& p : mNetworkProfiles) {
-            if (p.id != target)
-                continue;
-            const SNetworkProfile prof  = p;
-            const auto            token = mDispatcher.token();
-            CNetworkService::startUnmountProfile(prof, [this, token](TResult<void> res) mutable {
-                CGuiDispatcher::post(token, [this, res = std::move(res)]() {
-                    loadNetworkProfiles();
-                    load_places();
-                    if (!res.has_value())
-                        emit notify(QStringLiteral("error"), res.error().toQString());
-                });
-            });
-            return;
-        }
+        mNetwork->disconnectProfile(id);
     }
 
     void CLoafCore::refresh_smb_discovery() {
-        if (!mSmbDiscoveryEnabled || mSmbDiscoveryScanning)
-            return;
-        mSmbDiscoveryScanning = true;
-        emit       smb_discovery_scanningChanged();
-        const auto token = mDispatcher.token();
-        CSmbDiscovery::startDiscoverSmbServers([this, token](std::vector<SDiscoveredServer> discovered) mutable {
-            runInteractive([this, token, discovered = std::move(discovered)]() {
-                std::set<std::string> ignored;
-                if (const auto raw = CSettingsStore::get("ignoredSmbServers")) {
-                    const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromStdString(*raw));
-                    if (doc.isArray()) {
-                        for (const QJsonValue& v : doc.array()) {
-                            if (v.isString())
-                                ignored.insert(CNetworkService::normalizedServer(v.toString().toStdString()));
-                        }
-                    }
-                }
-                QJsonArray arr;
-                for (const auto& srv : discovered) {
-                    if (ignored.contains(CNetworkService::normalizedServer(srv.server)))
-                        continue;
-                    QJsonObject o;
-                    o.insert(QStringLiteral("server"), QString::fromStdString(srv.server));
-                    o.insert(QStringLiteral("name"), QString::fromStdString(srv.name));
-                    o.insert(QStringLiteral("address"), QString::fromStdString(srv.address));
-                    o.insert(QStringLiteral("source"), QString::fromStdString(srv.source));
-                    QJsonArray shares;
-                    for (const auto& sh : srv.shares)
-                        shares.append(QString::fromStdString(sh));
-                    o.insert(QStringLiteral("shares"), shares);
-                    arr.append(o);
-                }
-                const QString json = QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact));
-                CGuiDispatcher::post(token, [this, json]() {
-                    mSmbDiscoveryScanning = false;
-                    emit smb_discovery_scanningChanged();
-                    if (mSmbDiscoveredJson != json) {
-                        mSmbDiscoveredJson = json;
-                        emit smb_discovered_jsonChanged();
-                    }
-                });
-            });
-        });
+        mNetwork->refreshSmbDiscovery();
     }
 
     void CLoafCore::set_smb_discovery_enabled(bool enabled) {
-        mSmbDiscoveryEnabled = enabled;
+        mNetwork->setSmbDiscoveryEnabled(enabled);
     }
 
     void CLoafCore::add_smb_discovered(const QString& server, const QString& share) {
-        (void)save_network_profile({}, QStringLiteral("smb"), share.isEmpty() ? server : share, server, share, {}, {}, 0, false);
+        mNetwork->addSmbDiscovered(server, share);
     }
 
     void CLoafCore::ignore_smb_server(const QString& server) {
-        const std::string norm = CNetworkService::normalizedServer(server.toStdString());
-        if (norm.empty())
-            return;
-        std::set<std::string> ignored;
-        if (const auto raw = CSettingsStore::get("ignoredSmbServers")) {
-            const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromStdString(*raw));
-            if (doc.isArray()) {
-                for (const QJsonValue& v : doc.array()) {
-                    if (v.isString())
-                        ignored.insert(CNetworkService::normalizedServer(v.toString().toStdString()));
-                }
-            }
-        }
-        ignored.insert(norm);
-        QJsonArray arr;
-        for (const auto& s : ignored)
-            arr.append(QString::fromStdString(s));
-        CSettingsStore::set("ignoredSmbServers", QJsonDocument(arr).toJson(QJsonDocument::Compact).toStdString());
-        refresh_smb_discovery();
+        mNetwork->ignoreSmbServer(server);
     }
 
     void CLoafCore::unignore_smb_server(const QString& server) {
-        const std::string norm = CNetworkService::normalizedServer(server.toStdString());
-        if (norm.empty())
-            return;
-        std::set<std::string> ignored;
-        if (const auto raw = CSettingsStore::get("ignoredSmbServers")) {
-            const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromStdString(*raw));
-            if (doc.isArray()) {
-                for (const QJsonValue& v : doc.array()) {
-                    if (v.isString())
-                        ignored.insert(CNetworkService::normalizedServer(v.toString().toStdString()));
-                }
-            }
-        }
-        ignored.erase(norm);
-        QJsonArray arr;
-        for (const auto& s : ignored)
-            arr.append(QString::fromStdString(s));
-        CSettingsStore::set("ignoredSmbServers", QJsonDocument(arr).toJson(QJsonDocument::Compact).toStdString());
-        refresh_smb_discovery();
+        mNetwork->unignoreSmbServer(server);
     }
 
     void CLoafCore::start_share(const QString& pathsJson) {
@@ -1469,61 +1301,6 @@ namespace loaf {
     void CLoafCore::refreshUndoSignals() {
         emit can_undoChanged();
         emit can_redoChanged();
-    }
-
-    void CLoafCore::loadNetworkProfiles() {
-        mNetworkProfiles.clear();
-        auto raw             = CSettingsStore::get("networkProfiles");
-        bool migratedFromSmb = false;
-        if (!raw.has_value() || raw->empty() || *raw == "[]") {
-            if (const auto legacy = CSettingsStore::get("smbProfiles"); legacy.has_value() && !legacy->empty() && *legacy != "[]") {
-                raw             = legacy;
-                migratedFromSmb = true;
-            }
-        }
-        if (raw.has_value()) {
-            const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromStdString(*raw));
-            if (doc.isArray()) {
-                for (const QJsonValue& v : doc.array()) {
-                    const QJsonObject o = v.toObject();
-                    SNetworkProfile   p;
-                    p.id         = o.value(QStringLiteral("id")).toString().toStdString();
-                    p.protocol   = o.value(QStringLiteral("protocol")).toString() == QLatin1StringView("webdav") ? ENetworkProtocol::Webdav : ENetworkProtocol::Smb;
-                    p.name       = o.value(QStringLiteral("name")).toString().toStdString();
-                    p.server     = o.value(QStringLiteral("server")).toString().toStdString();
-                    p.share      = o.value(QStringLiteral("share")).toString().toStdString();
-                    p.username   = o.value(QStringLiteral("username")).toString().toStdString();
-                    p.domain     = o.value(QStringLiteral("domain")).toString().toStdString();
-                    const int pt = o.value(QStringLiteral("port")).toInt();
-                    if (pt > 0 && pt <= 65535)
-                        p.port = static_cast<std::uint16_t>(pt);
-                    p.ssl = o.value(QStringLiteral("ssl")).toBool(true);
-                    if (!p.id.empty() && !p.server.empty())
-                        mNetworkProfiles.push_back(std::move(p));
-                }
-            }
-        }
-        if (migratedFromSmb && !mNetworkProfiles.empty())
-            saveNetworkProfiles();
-        QJsonArray allArr;
-        QJsonArray smbArr;
-        for (const auto& p : mNetworkProfiles) {
-            const QJsonObject o = profileToJson(p);
-            allArr.append(o);
-            if (p.protocol == ENetworkProtocol::Smb)
-                smbArr.append(o);
-        }
-        mNetworkProfilesJson = QString::fromUtf8(QJsonDocument(allArr).toJson(QJsonDocument::Compact));
-        mSmbProfilesJson     = QString::fromUtf8(QJsonDocument(smbArr).toJson(QJsonDocument::Compact));
-        emit network_profiles_jsonChanged();
-        emit smb_profiles_jsonChanged();
-    }
-
-    void CLoafCore::saveNetworkProfiles() const {
-        QJsonArray arr;
-        for (const auto& p : mNetworkProfiles)
-            arr.append(profileToJson(p));
-        CSettingsStore::set("networkProfiles", QJsonDocument(arr).toJson(QJsonDocument::Compact).toStdString());
     }
 
     void CLoafCore::release_heap() const {
