@@ -538,6 +538,7 @@ qt_add_qml_module(loaf_qml_dialogs
         qml/dialogs/CustomizeContextMenuDialog.qml
         qml/dialogs/CustomizeSidebarDialog.qml
         qml/dialogs/IconPickerDialog.qml
+        qml/dialogs/MainTextPrompts.qml
         qml/dialogs/NetworkDriveDialog.qml
         qml/dialogs/PasswordDialog.qml
         qml/dialogs/PlaceEditDialog.qml

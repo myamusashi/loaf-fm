@@ -411,7 +411,7 @@ ApplicationWindow {
     readonly property var propsDialog: propsDialogLoader.item
     readonly property var batchRename: batchRenameLoader.item
     readonly property var conflictDialog: conflictDialogLoader.item
-    readonly property var inputModal: inputModalLoader.item
+    readonly property var inputModal: textPrompts.currentPrompt
     readonly property var passwordModal: passwordModalLoader.item
     readonly property var confirmDialog: confirmDialogLoader.item
     readonly property var rmbDropMenu: rmbDropMenuLoader.item
@@ -518,7 +518,7 @@ ApplicationWindow {
     }
 
     readonly property bool isAuxView: activeView === "settings" || activeView === "pc"
-    readonly property bool anyModalOpen: !!(inputModalLoader.item && inputModalLoader.item.visible) || !!(propsDialog && propsDialog.visible) || !!(conflictDialog && conflictDialog.visible) || !!(passwordModalLoader.item && passwordModalLoader.item.visible) || !!(commandModalLoader.item && commandModalLoader.item.visible) || !!(batchRename && batchRename.visible) || !!(confirmDialogLoader.item && confirmDialogLoader.item.visible) || !!(patternModalLoader.item && patternModalLoader.item.visible) || !!(placeEditLoader.item && placeEditLoader.item.visible) || !!(customizePlacesLoader.item && customizePlacesLoader.item.visible) || !!(networkDialogLoader.item && networkDialogLoader.item.visible) || !!(symlinkModalLoader.item && symlinkModalLoader.item.visible) || !!(addPlacePromptLoader.item && addPlacePromptLoader.item.visible) || !!(newCustomTabPromptLoader.item && newCustomTabPromptLoader.item.visible) || !!(renameCustomTabPromptLoader.item && renameCustomTabPromptLoader.item.visible) || !!(addFolderToTabPromptLoader.item && addFolderToTabPromptLoader.item.visible) || !!(customizeContextMenuDialogLoader.item && customizeContextMenuDialogLoader.item.visible) || window.isEditingPath
+    readonly property bool anyModalOpen: textPrompts.standardPromptVisible || !!(propsDialog && propsDialog.visible) || !!(conflictDialog && conflictDialog.visible) || !!(passwordModalLoader.item && passwordModalLoader.item.visible) || !!(batchRename && batchRename.visible) || !!(confirmDialogLoader.item && confirmDialogLoader.item.visible) || !!(placeEditLoader.item && placeEditLoader.item.visible) || !!(customizePlacesLoader.item && customizePlacesLoader.item.visible) || !!(networkDialogLoader.item && networkDialogLoader.item.visible) || !!(symlinkModalLoader.item && symlinkModalLoader.item.visible) || !!(customizeContextMenuDialogLoader.item && customizeContextMenuDialogLoader.item.visible) || window.isEditingPath
     readonly property bool gridKeyboardReady: activeView === "files" && !searchInput.activeFocus && !sidebar.keyboardHasFocus && !newTabToolbarButton.activeFocus && !newWindowToolbarButton.activeFocus && !refreshToolbarButton.activeFocus && !pathInput.activeFocus && !anyModalOpen && !!activePane && activePane.renamingPath === ""
     // helpers used by the panes and dialogs
 
@@ -916,7 +916,7 @@ ApplicationWindow {
     function startNewFolder() {
         if (engine.location_kind !== "dir" && !(engine.location_kind === "mtp" && !engine.read_only))
             return;
-        window.openLazy(inputModalLoader, "showNewFolder", []);
+        textPrompts.openNewFolder();
     }
 
     function previewItem(path) {
@@ -1533,7 +1533,7 @@ ApplicationWindow {
     Shortcut {
         sequence: theme.shortcutFor("selectPattern")
         enabled: window.gridKeyboardReady
-        onActivated: window.openLazy(patternModalLoader, "openFor", [])
+        onActivated: textPrompts.openSelectPattern()
     }
     Shortcut {
         sequence: theme.shortcutFor("toggleHidden")
@@ -3876,7 +3876,7 @@ ApplicationWindow {
             icon: "terminal",
             separatorBefore: sub.length > 0,
             action: function () {
-                window.openLazy(commandModalLoader, "showFor", [paths[0]]);
+                textPrompts.openCustomCommand(paths[0]);
             }
         });
         return sub;
@@ -4498,14 +4498,14 @@ ApplicationWindow {
                     icon: "folder-plus",
                     shortcut: "Ctrl+Shift+N",
                     action: function () {
-                        window.openLazy(inputModalLoader, "showNewFolder", []);
+                        textPrompts.openNewFolder();
                     }
                 },
                 {
                     text: qsTr("Empty File"),
                     icon: "file-plus",
                     action: function () {
-                        window.openLazy(inputModalLoader, "showNewFile", []);
+                        textPrompts.openNewFile();
                     }
                 },
                 {
@@ -4565,7 +4565,7 @@ ApplicationWindow {
                 shortcut: "Ctrl+S",
                 itemKey: "select_pattern",
                 action: function () {
-                    window.openLazy(patternModalLoader, "openFor", []);
+                    textPrompts.openSelectPattern();
                 }
             });
         }
@@ -4746,7 +4746,7 @@ ApplicationWindow {
                             icon: "plus",
                             separatorBefore: true,
                             action: function () {
-                                window.openLazy(newCustomTabPromptLoader, "open", []);
+                                textPrompts.openNewCustomTab();
                             }
                         },
                         {
@@ -5029,7 +5029,7 @@ ApplicationWindow {
                             text: qsTr("Rename This PC…"),
                             icon: "pencil-simple",
                             action: function () {
-                                window.openLazy(pcRenamePromptLoader, "openWith", [core.pc_name || core.hostname || qsTr("This PC")]);
+                                textPrompts.openPcRename(core.pc_name || core.hostname || qsTr("This PC"));
                             }
                         });
                     if (place.kind === "trash")
@@ -5109,47 +5109,6 @@ ApplicationWindow {
             }
         }
     }
-    LazyOverlayLoader {
-        id: pcRenamePromptLoader
-        sourceComponent: Component {
-            LoafTextPrompt {
-                title: qsTr("Rename This PC")
-                label: qsTr("Enter a custom name (leave empty to reset to hostname)")
-                placeholder: core.hostname || qsTr("This PC")
-                confirmText: qsTr("Save")
-                selectBasename: false
-                function openWith(current) {
-                    initialText = current || "";
-                    open();
-                }
-                onAccepted: function (name) {
-                    core.set_pc_custom_name(name.trim());
-                }
-            }
-        }
-    }
-    LazyOverlayLoader {
-        id: driveRenamePromptLoader
-        sourceComponent: Component {
-            LoafTextPrompt {
-                property string targetDevice: ""
-                title: qsTr("Rename Drive")
-                label: qsTr("Enter a new label for this drive")
-                placeholder: qsTr("Drive label")
-                confirmText: qsTr("Rename")
-                selectBasename: false
-                function openFor(d) {
-                    targetDevice = d.device || "";
-                    initialText = d.name || "";
-                    open();
-                }
-                onAccepted: function (name) {
-                    if (targetDevice.length > 0)
-                        core.rename_drive(targetDevice, name.trim());
-                }
-            }
-        }
-    }
     function openDriveContextMenu(d, x, y) {
         if (!d)
             return;
@@ -5218,7 +5177,7 @@ ApplicationWindow {
                 icon: "pencil-simple",
                 separatorBefore: true,
                 action: function () {
-                    window.openLazy(driveRenamePromptLoader, "openFor", [d]);
+                    textPrompts.openDriveRename(d);
                 }
             });
         }
@@ -5512,94 +5471,19 @@ ApplicationWindow {
         sourceComponent: ConflictDialog {}
     }
 
-    LazyOverlayLoader {
-        id: inputModalLoader
-        sourceComponent: Component {
-            LoafTextPrompt {
-                id: inputModal
-                property string mode: "new_folder"
-
-                function showNewFolder() {
-                    mode = "new_folder";
-                    title = qsTr("New Folder");
-                    label = qsTr("Enter a name for the new folder");
-                    placeholder = qsTr("Folder name");
-                    initialText = qsTr("New Folder");
-                    confirmText = qsTr("Create");
-                    selectBasename = false;
-                    open();
-                }
-
-                function showNewFile() {
-                    mode = "new_file";
-                    title = qsTr("New File");
-                    label = qsTr("Enter a name for the new file");
-                    placeholder = qsTr("File name");
-                    initialText = qsTr("Untitled.txt");
-                    confirmText = qsTr("Create");
-                    selectBasename = false;
-                    open();
-                }
-
-                onAccepted: function (text) {
-                    var val = (text || "").trim();
-                    if (val.length === 0)
-                        return;
-                    var created = mode === "new_folder" ? core.create_folder(engine.current_path, val) : core.create_file(engine.current_path, val);
-                    if (created.length > 0)
-                        window.activePane.pendingSelect = [created];
-                }
-            }
+    MainTextPrompts {
+        id: textPrompts
+        appTheme: theme
+        coreBackend: core
+        currentDirectoryPath: engine.current_path
+        onItemCreated: function (createdPath) {
+            window.activePane.pendingSelect = [createdPath];
+        }
+        onSelectPatternRequested: function (pattern) {
+            window.activePane.selectPattern(pattern);
         }
     }
 
-    LazyOverlayLoader {
-        id: commandModalLoader
-        sourceComponent: Component {
-            LoafTextPrompt {
-                id: commandModal
-                property string targetPath: ""
-                function showFor(path) {
-                    targetPath = path;
-                    title = qsTr("Run Custom Command");
-                    label = qsTr("Command to open “%1”. Use %f where the file should go (it is appended if omitted).").arg(path.split("/").pop());
-                    placeholder = "mpv %f";
-                    initialText = core.get_setting("openWithCustomCommand") || "";
-                    confirmText = qsTr("Run");
-                    selectBasename = false;
-                    open();
-                }
-                onAccepted: function (text) {
-                    var cmd = (text || "").trim();
-                    if (cmd.length === 0)
-                        return;
-                    core.set_setting("openWithCustomCommand", cmd);
-                    core.run_custom_command(cmd, targetPath);
-                }
-            }
-        }
-    }
-
-    LazyOverlayLoader {
-        id: patternModalLoader
-        sourceComponent: Component {
-            LoafTextPrompt {
-                id: patternModal
-                title: qsTr("Select by Pattern")
-                label: qsTr("Wildcards: * matches anything, ? one character (e.g. *.jpg)")
-                placeholder: "*.jpg"
-                confirmText: qsTr("Select")
-                function openFor() {
-                    initialText = "*";
-                    open();
-                }
-                onAccepted: function (text) {
-                    if (text.trim().length > 0)
-                        window.activePane.selectPattern(text.trim());
-                }
-            }
-        }
-    }
     LazyOverlayLoader {
         id: passwordModalLoader
         sourceComponent: Component {
@@ -5633,13 +5517,13 @@ ApplicationWindow {
                 coreBackend: core
                 hostWidth: window.width
                 hostHeight: window.height
-                onAddPlaceRequested: window.openLazy(addPlacePromptLoader, "open", [])
-                onNewCustomTabRequested: window.openLazy(newCustomTabPromptLoader, "open", [])
+                onAddPlaceRequested: textPrompts.openAddPlace()
+                onNewCustomTabRequested: textPrompts.openNewCustomTab()
                 onAddFolderToTabRequested: function (tabId) {
-                    window.openLazy(addFolderToTabPromptLoader, "openFor", [tabId]);
+                    textPrompts.openAddFolderToTab(tabId);
                 }
                 onRenameCustomTabRequested: function (tabId) {
-                    window.openLazy(renameCustomTabPromptLoader, "openFor", [tabId]);
+                    textPrompts.openRenameCustomTab(tabId);
                 }
                 onRemoveNetworkDriveRequested: function (profileId, name) {
                     window.removeNetworkDrive(profileId, name);
@@ -5649,93 +5533,6 @@ ApplicationWindow {
         }
     }
 
-    LazyOverlayLoader {
-        id: newCustomTabPromptLoader
-        sourceComponent: Component {
-            LoafTextPrompt {
-                id: newCustomTabPrompt
-                title: qsTr("New Sidebar Tab")
-                label: qsTr("Enter the name for your custom sidebar tab:")
-                placeholder: qsTr("e.g. Work, Projects, Media")
-                confirmText: qsTr("Create Tab")
-                onAccepted: function (text) {
-                    var n = (text || "").trim();
-                    if (n.length > 0)
-                        theme.addCustomTab(n);
-                }
-            }
-        }
-    }
-
-    LazyOverlayLoader {
-        id: renameCustomTabPromptLoader
-        sourceComponent: Component {
-            LoafTextPrompt {
-                id: renameCustomTabPrompt
-                property string tabId: ""
-                title: qsTr("Rename Sidebar Tab")
-                label: qsTr("Enter the new name for this tab:")
-                confirmText: qsTr("Rename")
-                function openFor(id) {
-                    tabId = id;
-                    open();
-                }
-                onAccepted: function (text) {
-                    var n = (text || "").trim();
-                    if (n.length > 0 && tabId.length > 0) {
-                        theme.renameCustomTab(tabId, n);
-                    }
-                }
-            }
-        }
-    }
-
-    LazyOverlayLoader {
-        id: addFolderToTabPromptLoader
-        sourceComponent: Component {
-            LoafTextPrompt {
-                id: addFolderToTabPrompt
-                property string tabId: ""
-                title: qsTr("Add Folder to Tab")
-                label: qsTr("Enter the full path of the folder to add:")
-                placeholder: "/home/user/folder"
-                confirmText: qsTr("Add")
-                selectBasename: false
-                function openFor(id) {
-                    tabId = id;
-                    open();
-                }
-                onAccepted: function (pathText) {
-                    var p = (pathText || "").trim();
-                    if (p.length > 0 && tabId.length > 0) {
-                        theme.addCustomTabItem(tabId, {
-                            path: p
-                        });
-                    }
-                }
-            }
-        }
-    }
-
-    LazyOverlayLoader {
-        id: addPlacePromptLoader
-        sourceComponent: Component {
-            LoafTextPrompt {
-                id: addPlacePrompt
-                title: qsTr("Add Place to Sidebar")
-                label: qsTr("Enter the full path of the folder to add:")
-                placeholder: "/home/user/my-folder"
-                confirmText: qsTr("Add")
-                selectBasename: false
-                onAccepted: function (pathText) {
-                    var p = (pathText || "").trim();
-                    if (p.length > 0) {
-                        core.add_bookmark(p);
-                    }
-                }
-            }
-        }
-    }
     LazyOverlayLoader {
         id: customizeContextMenuDialogLoader
         sourceComponent: Component {
