@@ -10,6 +10,7 @@
 #include "../desktop/theme_engine.hpp"
 #include "../desktop/thumbnail_provider.hpp"
 #include "../desktop/xdg_collections_store.hpp"
+#include "../desktop/xdg_user_dirs.hpp"
 #include "../fs/archive_service.hpp"
 #include "../fs/file_operation_runner.hpp"
 #include "../fs/folder_watcher.hpp"
@@ -501,7 +502,7 @@ namespace loaf {
                 push(std::move(o));
             }
 
-            for (const auto& p : CDesktopIntegration::defaultPlaces()) {
+            for (const auto& p : CXdgUserDirs::defaultPlaces()) {
                 QJsonObject o;
                 o.insert(QStringLiteral("id"), QString::fromStdString(p.id));
                 o.insert(QStringLiteral("name"), QString::fromStdString(p.name));
@@ -681,7 +682,7 @@ namespace loaf {
     QString CLoafCore::user_dir(const QString& key) const {
         if (key == QLatin1StringView("HOME"))
             return QString::fromStdString(homeDir().string());
-        if (const auto p = CDesktopIntegration::userDir(key.toStdString()))
+        if (const auto p = CXdgUserDirs::userDir(key.toStdString()))
             return QString::fromStdString(p->string());
         return QString::fromStdString(homeDir().string());
     }
@@ -1608,17 +1609,16 @@ namespace loaf {
     }
 
     QString CLoafCore::templates_json() const {
-        return QString::fromUtf8(QJsonDocument(menuFilesToJson(CDesktopIntegration::templates())).toJson(QJsonDocument::Compact));
+        return QString::fromUtf8(QJsonDocument(menuFilesToJson(CXdgUserDirs::templates())).toJson(QJsonDocument::Compact));
     }
 
     QString CLoafCore::scripts_json() const {
-        return QString::fromUtf8(QJsonDocument(menuFilesToJson(CDesktopIntegration::scripts())).toJson(QJsonDocument::Compact));
+        return QString::fromUtf8(QJsonDocument(menuFilesToJson(CXdgUserDirs::scripts())).toJson(QJsonDocument::Compact));
     }
 
     void CLoafCore::run_script(const QString& scriptPath, const QString& currentDir, const QString& selectedJson) {
         const auto selected = parseLocalPaths(selectedJson.toStdString());
-        if (const auto res = CDesktopIntegration::runScript(std::filesystem::path(scriptPath.toStdString()), std::filesystem::path(currentDir.toStdString()), selected);
-            !res.has_value())
+        if (const auto res = CXdgUserDirs::runScript(std::filesystem::path(scriptPath.toStdString()), std::filesystem::path(currentDir.toStdString()), selected); !res.has_value())
             emit notify(QStringLiteral("error"), res.error().toQString());
     }
 
