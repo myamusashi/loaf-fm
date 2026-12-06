@@ -40,6 +40,8 @@
     ];
 in
     (mkShell.override {stdenv = gcc16Stdenv;}) {
+        hardeningDisable = ["fortify"];
+
         nativeBuildInputs = [
             cmake
             ninja

@@ -160,7 +160,7 @@ qt_standard_project_setup(REQUIRES 6.12)
 # Explicit -O0 in Debug overrides Nix gcc-wrapper's implicit -O2 from fortify hardening.
 add_compile_options(
     $<$<CONFIG:Debug>:-O0>
-    $<$<CONFIG:Debug>:-U_FORTIFY_SOURCE>
+    $<$<CONFIG:Debug>:-Wp,-U_FORTIFY_SOURCE>
 )
 
 # Shared compile/link flags for Loaf targets
