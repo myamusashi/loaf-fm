@@ -168,6 +168,16 @@ LoafDialog {
                 dlg.detailsLoaded = true;
             }
         }
+        function onPermissions_changed(path, err) {
+            if (!dlg.opened || dlg.paths.length === 0 || path !== dlg.paths[0])
+                return;
+            if (err.length > 0) {
+                window.toast("error", err);
+            } else {
+                window.toast("info", qsTr("Permissions updated"));
+                dlg.reloadInfo();
+            }
+        }
     }
 
     Connections {
@@ -285,10 +295,7 @@ LoafDialog {
         PropertiesPermissionsTab {
             width: body.availableWidth
             appTheme: theme
-            appCore: core
             info: dlg.info
-            paths: dlg.paths
-            dialogOpened: dlg.opened
             mode: controller.mode
             octalModeText: controller.octalModeText
             recursive: controller.recursive
@@ -302,10 +309,6 @@ LoafDialog {
             onApplyRequested: {
                 core.start_set_permissions(dlg.paths[0], controller.effectiveModeForApply(), controller.recursive);
             }
-            onToastRequested: function (kind, text) {
-                window.toast(kind, text);
-            }
-            onInfoReloadRequested: dlg.reloadInfo()
         }
     }
 
