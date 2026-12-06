@@ -1,6 +1,8 @@
 #include "../src/fs/directory_scanner.hpp"
 #include "../src/fs/file_classifier.hpp"
 #include "../src/fs/file_filter.hpp"
+#include "../src/fs/file_sorter.hpp"
+#include "../src/fs/list_diff.hpp"
 
 #include "../src/core/util.hpp"
 
@@ -68,7 +70,7 @@ namespace loaf {
 
     void CDirectoryScannerTest::naturalOrder() {
         std::vector<std::string_view> v = {"file10", "File2", "file1", "a", "B", "file02b"};
-        std::ranges::sort(v, [](std::string_view a, std::string_view b) { return CDirectoryScanner::naturalCmp(a, b) < 0; });
+        std::ranges::sort(v, [](std::string_view a, std::string_view b) { return CFileSorter::naturalCmp(a, b) < 0; });
         const std::vector<std::string_view> expected = {"a", "B", "file1", "File2", "file02b", "file10"};
         QCOMPARE(v, expected);
     }
@@ -80,7 +82,7 @@ namespace loaf {
             makeEntry("a.txt", false, 9),
             makeEntry("adir", true, 0),
         };
-        CDirectoryScanner::sort(v, SSortSpec{});
+        CFileSorter::sort(v, SSortSpec{});
         QCOMPARE(v[0].name, std::string("adir"));
         QCOMPARE(v[1].name, std::string("Zdir"));
         QCOMPARE(v[2].name, std::string("a.txt"));
@@ -90,7 +92,7 @@ namespace loaf {
         spec.key       = "size";
         spec.ascending = false;
         spec.folders   = "last";
-        CDirectoryScanner::sort(v, spec);
+        CFileSorter::sort(v, spec);
         QCOMPARE(v[0].name, std::string("a.txt"));
         QCOMPARE(v[1].name, std::string("b.txt"));
         QCOMPARE(v[2].name, std::string("Zdir"));
@@ -101,45 +103,45 @@ namespace loaf {
         constexpr std::int64_t kNowUtc = 1794484800LL;
         const auto             ctx     = SDateGroupContext::create(kNowUtc);
 
-        QCOMPARE(CDirectoryScanner::dateBucketKey(kNowUtc, ctx).order, 0LL);
-        QCOMPARE(CDirectoryScanner::dateGroupLabel(kNowUtc, ctx), std::string("Today"));
+        QCOMPARE(CFileSorter::dateBucketKey(kNowUtc, ctx).order, 0LL);
+        QCOMPARE(CFileSorter::dateGroupLabel(kNowUtc, ctx), std::string("Today"));
 
-        QCOMPARE(CDirectoryScanner::dateBucketKey(kNowUtc - 86400, ctx).order, 1LL);
-        QCOMPARE(CDirectoryScanner::dateGroupLabel(kNowUtc - 86400, ctx), std::string("Yesterday"));
+        QCOMPARE(CFileSorter::dateBucketKey(kNowUtc - 86400, ctx).order, 1LL);
+        QCOMPARE(CFileSorter::dateGroupLabel(kNowUtc - 86400, ctx), std::string("Yesterday"));
 
-        QCOMPARE(CDirectoryScanner::dateBucketKey(kNowUtc - 86400 * 2, ctx).order, 2LL);
-        QCOMPARE(CDirectoryScanner::dateGroupLabel(kNowUtc - 86400 * 2, ctx), std::string("Earlier this week"));
+        QCOMPARE(CFileSorter::dateBucketKey(kNowUtc - 86400 * 2, ctx).order, 2LL);
+        QCOMPARE(CFileSorter::dateGroupLabel(kNowUtc - 86400 * 2, ctx), std::string("Earlier this week"));
 
-        QCOMPARE(CDirectoryScanner::dateBucketKey(kNowUtc - 86400 * 5, ctx).order, 3LL);
-        QCOMPARE(CDirectoryScanner::dateGroupLabel(kNowUtc - 86400 * 5, ctx), std::string("Last week"));
+        QCOMPARE(CFileSorter::dateBucketKey(kNowUtc - 86400 * 5, ctx).order, 3LL);
+        QCOMPARE(CFileSorter::dateGroupLabel(kNowUtc - 86400 * 5, ctx), std::string("Last week"));
 
-        QCOMPARE(CDirectoryScanner::dateBucketKey(kNowUtc + 86400 * 2, ctx).order, -1LL);
-        QCOMPARE(CDirectoryScanner::dateGroupLabel(kNowUtc + 86400 * 2, ctx), std::string("Future"));
+        QCOMPARE(CFileSorter::dateBucketKey(kNowUtc + 86400 * 2, ctx).order, -1LL);
+        QCOMPARE(CFileSorter::dateGroupLabel(kNowUtc + 86400 * 2, ctx), std::string("Future"));
 
         constexpr std::int64_t kHistTs = -315604800LL;
-        const auto             histKey = CDirectoryScanner::dateBucketKey(kHistTs, ctx);
+        const auto             histKey = CFileSorter::dateBucketKey(kHistTs, ctx);
         QVERIFY(!histKey.isUnknown);
         QVERIFY(histKey.order >= 10);
-        QVERIFY(CDirectoryScanner::dateGroupLabel(kHistTs, ctx).find("1960") != std::string::npos);
+        QVERIFY(CFileSorter::dateGroupLabel(kHistTs, ctx).find("1960") != std::string::npos);
 
-        QVERIFY(CDirectoryScanner::dateBucketKey(0, ctx).isUnknown);
-        QCOMPARE(CDirectoryScanner::dateGroupLabel(0, ctx), std::string("Unknown date"));
+        QVERIFY(CFileSorter::dateBucketKey(0, ctx).isUnknown);
+        QCOMPARE(CFileSorter::dateGroupLabel(0, ctx), std::string("Unknown date"));
 
-        QVERIFY(CDirectoryScanner::dateBucketKey(std::numeric_limits<std::int64_t>::max(), ctx).isUnknown);
-        QCOMPARE(CDirectoryScanner::dateGroupLabel(std::numeric_limits<std::int64_t>::max(), ctx), std::string("Unknown date"));
+        QVERIFY(CFileSorter::dateBucketKey(std::numeric_limits<std::int64_t>::max(), ctx).isUnknown);
+        QCOMPARE(CFileSorter::dateGroupLabel(std::numeric_limits<std::int64_t>::max(), ctx), std::string("Unknown date"));
 
-        QVERIFY(CDirectoryScanner::dateBucketKey(std::numeric_limits<std::int64_t>::min(), ctx).isUnknown);
-        QCOMPARE(CDirectoryScanner::dateGroupLabel(std::numeric_limits<std::int64_t>::min(), ctx), std::string("Unknown date"));
+        QVERIFY(CFileSorter::dateBucketKey(std::numeric_limits<std::int64_t>::min(), ctx).isUnknown);
+        QCOMPARE(CFileSorter::dateGroupLabel(std::numeric_limits<std::int64_t>::min(), ctx), std::string("Unknown date"));
 
         constexpr std::int64_t kNov1   = 1793534400LL;
         const auto             nov1Ctx = SDateGroupContext::create(kNov1);
-        QCOMPARE(CDirectoryScanner::dateBucketKey(kNov1 - 86400, nov1Ctx).order, 1LL);
-        QCOMPARE(CDirectoryScanner::dateGroupLabel(kNov1 - 86400, nov1Ctx), std::string("Yesterday"));
+        QCOMPARE(CFileSorter::dateBucketKey(kNov1 - 86400, nov1Ctx).order, 1LL);
+        QCOMPARE(CFileSorter::dateGroupLabel(kNov1 - 86400, nov1Ctx), std::string("Yesterday"));
 
         constexpr std::int64_t kMar1   = 1709294400LL;
         const auto             leapCtx = SDateGroupContext::create(kMar1);
-        QCOMPARE(CDirectoryScanner::dateBucketKey(kMar1 - 86400, leapCtx).order, 1LL);
-        QCOMPARE(CDirectoryScanner::dateGroupLabel(kMar1 - 86400, leapCtx), std::string("Yesterday"));
+        QCOMPARE(CFileSorter::dateBucketKey(kMar1 - 86400, leapCtx).order, 1LL);
+        QCOMPARE(CFileSorter::dateGroupLabel(kMar1 - 86400, leapCtx), std::string("Yesterday"));
     }
 
     void CDirectoryScannerTest::dateGroupUnknownLastInBothSortDirections() {
@@ -154,7 +156,7 @@ namespace loaf {
         };
 
         auto asc = items;
-        CDirectoryScanner::sortWithCtx(asc, SSortSpec{"modified", true, "modified", true, "first"}, ctx);
+        CFileSorter::sortWithCtx(asc, SSortSpec{"modified", true, "modified", true, "first"}, ctx);
         QCOMPARE(asc[0].name, std::string("future.txt"));
         QCOMPARE(asc[1].name, std::string("today.txt"));
         QCOMPARE(asc[2].name, std::string("yesterday.txt"));
@@ -162,7 +164,7 @@ namespace loaf {
         QCOMPARE(asc[4].name, std::string("unknown2.txt"));
 
         auto desc = items;
-        CDirectoryScanner::sortWithCtx(desc, SSortSpec{"modified", false, "modified", false, "first"}, ctx);
+        CFileSorter::sortWithCtx(desc, SSortSpec{"modified", false, "modified", false, "first"}, ctx);
         QCOMPARE(desc[0].name, std::string("yesterday.txt"));
         QCOMPARE(desc[1].name, std::string("today.txt"));
         QCOMPARE(desc[2].name, std::string("future.txt"));
@@ -179,12 +181,12 @@ namespace loaf {
         };
 
         auto asc = items;
-        CDirectoryScanner::sortWithCtx(asc, SSortSpec{"modified", true, "modified", true, "first"}, ctx);
+        CFileSorter::sortWithCtx(asc, SSortSpec{"modified", true, "modified", true, "first"}, ctx);
         QCOMPARE(asc[0].name, std::string("later.txt"));
         QCOMPARE(asc[1].name, std::string("earlier.txt"));
 
         auto desc = items;
-        CDirectoryScanner::sortWithCtx(desc, SSortSpec{"modified", true, "modified", false, "first"}, ctx);
+        CFileSorter::sortWithCtx(desc, SSortSpec{"modified", true, "modified", false, "first"}, ctx);
         QCOMPARE(desc[0].name, std::string("earlier.txt"));
         QCOMPARE(desc[1].name, std::string("later.txt"));
     }
@@ -200,14 +202,14 @@ namespace loaf {
         };
 
         auto first = items;
-        CDirectoryScanner::sortWithCtx(first, SSortSpec{"modified", true, "modified", true, "first"}, ctx);
+        CFileSorter::sortWithCtx(first, SSortSpec{"modified", true, "modified", true, "first"}, ctx);
         QCOMPARE(first[0].name, std::string("dir_today"));
         QCOMPARE(first[1].name, std::string("file_today.txt"));
         QCOMPARE(first[2].name, std::string("dir_yest"));
         QCOMPARE(first[3].name, std::string("file_yest.txt"));
 
         auto last = items;
-        CDirectoryScanner::sortWithCtx(last, SSortSpec{"modified", true, "modified", true, "last"}, ctx);
+        CFileSorter::sortWithCtx(last, SSortSpec{"modified", true, "modified", true, "last"}, ctx);
         QCOMPARE(last[0].name, std::string("file_today.txt"));
         QCOMPARE(last[1].name, std::string("dir_today"));
         QCOMPARE(last[2].name, std::string("file_yest.txt"));
@@ -215,26 +217,26 @@ namespace loaf {
     }
 
     void CDirectoryScannerTest::nameGroupUnicodeAndDotsAndDigits() {
-        QCOMPARE(CDirectoryScanner::nameGroupLabel("apple"), std::string("A"));
-        QCOMPARE(CDirectoryScanner::nameGroupLabel(".bashrc"), std::string("B"));
-        QCOMPARE(CDirectoryScanner::nameGroupLabel(".config"), std::string("C"));
-        QCOMPARE(CDirectoryScanner::nameGroupLabel("..hidden"), std::string("H"));
-        QCOMPARE(CDirectoryScanner::nameGroupLabel("."), std::string("Other"));
-        QCOMPARE(CDirectoryScanner::nameGroupLabel(".."), std::string("Other"));
-        QCOMPARE(CDirectoryScanner::nameGroupLabel("123"),
+        QCOMPARE(CFileSorter::nameGroupLabel("apple"), std::string("A"));
+        QCOMPARE(CFileSorter::nameGroupLabel(".bashrc"), std::string("B"));
+        QCOMPARE(CFileSorter::nameGroupLabel(".config"), std::string("C"));
+        QCOMPARE(CFileSorter::nameGroupLabel("..hidden"), std::string("H"));
+        QCOMPARE(CFileSorter::nameGroupLabel("."), std::string("Other"));
+        QCOMPARE(CFileSorter::nameGroupLabel(".."), std::string("Other"));
+        QCOMPARE(CFileSorter::nameGroupLabel("123"),
                  std::string("0\xE2\x80\x93"
                              "9"));
-        QCOMPARE(CDirectoryScanner::nameGroupLabel("#tag"), std::string("Other"));
-        QCOMPARE(CDirectoryScanner::nameGroupLabel("Zebra"), std::string("Z"));
+        QCOMPARE(CFileSorter::nameGroupLabel("#tag"), std::string("Other"));
+        QCOMPARE(CFileSorter::nameGroupLabel("Zebra"), std::string("Z"));
     }
 
     void CDirectoryScannerTest::sizeGroupBoundaries() {
-        QCOMPARE(CDirectoryScanner::sizeGroupLabel(makeEntry("mydir", true, 0)), std::string("Folders"));
-        QCOMPARE(CDirectoryScanner::sizeGroupLabel(makeEntry("zero.txt", false, 0)), std::string("Empty (0 B)"));
-        QCOMPARE(CDirectoryScanner::sizeGroupLabel(makeEntry("small.txt", false, 512)), std::string("Small (< 1 MiB)"));
-        QCOMPARE(CDirectoryScanner::sizeGroupLabel(makeEntry("med.bin", false, 10ULL * 1024 * 1024)), std::string("Medium (1 MiB \xE2\x80\x93 <100 MiB)"));
-        QCOMPARE(CDirectoryScanner::sizeGroupLabel(makeEntry("big.iso", false, 500ULL * 1024 * 1024)), std::string("Large (100 MiB \xE2\x80\x93 <1 GiB)"));
-        QCOMPARE(CDirectoryScanner::sizeGroupLabel(makeEntry("huge.tar", false, 2ULL * 1024 * 1024 * 1024)), std::string("Huge (\xE2\x89\xA5 1 GiB)"));
+        QCOMPARE(CFileSorter::sizeGroupLabel(makeEntry("mydir", true, 0)), std::string("Folders"));
+        QCOMPARE(CFileSorter::sizeGroupLabel(makeEntry("zero.txt", false, 0)), std::string("Empty (0 B)"));
+        QCOMPARE(CFileSorter::sizeGroupLabel(makeEntry("small.txt", false, 512)), std::string("Small (< 1 MiB)"));
+        QCOMPARE(CFileSorter::sizeGroupLabel(makeEntry("med.bin", false, 10ULL * 1024 * 1024)), std::string("Medium (1 MiB \xE2\x80\x93 <100 MiB)"));
+        QCOMPARE(CFileSorter::sizeGroupLabel(makeEntry("big.iso", false, 500ULL * 1024 * 1024)), std::string("Large (100 MiB \xE2\x80\x93 <1 GiB)"));
+        QCOMPARE(CFileSorter::sizeGroupLabel(makeEntry("huge.tar", false, 2ULL * 1024 * 1024 * 1024)), std::string("Huge (\xE2\x89\xA5 1 GiB)"));
     }
 
     void CDirectoryScannerTest::independentGroupingAndSortingMatrix() {
@@ -255,19 +257,19 @@ namespace loaf {
                         for (const char* folders : {"first", "last", "mixed"}) {
                             const SSortSpec spec{groupBy, groupAsc, sortBy, sortAsc, folders};
                             auto            items = baseItems;
-                            CDirectoryScanner::sortWithCtx(items, spec, ctx);
+                            CFileSorter::sortWithCtx(items, spec, ctx);
                             QCOMPARE(items.size(), baseItems.size());
 
                             for (std::size_t i = 0; i < items.size(); ++i) {
                                 for (std::size_t j = i + 1; j < items.size(); ++j)
-                                    QVERIFY(CDirectoryScanner::compareWithCtx(items[i], items[j], spec, ctx) <= 0);
+                                    QVERIFY(CFileSorter::compareWithCtx(items[i], items[j], spec, ctx) <= 0);
                             }
 
                             if (std::string_view(groupBy) != "none") {
                                 std::vector<std::string> seenLabels;
                                 std::string              currentLabel;
                                 for (const auto& item : items) {
-                                    const std::string lbl = CDirectoryScanner::groupLabel(item, groupBy, ctx);
+                                    const std::string lbl = CFileSorter::groupLabel(item, groupBy, ctx);
                                     if (lbl != currentLabel) {
                                         QVERIFY(std::ranges::find(seenLabels, lbl) == seenLabels.end());
                                         seenLabels.push_back(lbl);
@@ -277,7 +279,7 @@ namespace loaf {
                             }
 
                             if (std::string_view(groupBy) == "modified")
-                                QCOMPARE(CDirectoryScanner::groupLabel(items.back(), "modified", ctx), std::string("Unknown date"));
+                                QCOMPARE(CFileSorter::groupLabel(items.back(), "modified", ctx), std::string("Unknown date"));
                         }
                     }
                 }

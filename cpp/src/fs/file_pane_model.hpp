@@ -4,7 +4,9 @@
 #include "../desktop/mime_matcher.hpp"
 #include "../desktop/portal_filter.hpp"
 #include "directory_scanner.hpp"
+#include "file_sorter.hpp"
 #include "folder_watcher.hpp"
+#include "list_diff.hpp"
 #include "size_totals.hpp"
 
 #include "qabstractitemmodel.h"

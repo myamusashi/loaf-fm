@@ -117,8 +117,8 @@ namespace loaf {
             obj.insert(QStringLiteral("display_name"), QString::fromStdString(e.displayName));
             obj.insert(QStringLiteral("starred"), starred);
             obj.insert(QStringLiteral("parent_path"), QString::fromStdString(std::filesystem::path(e.path).parent_path().string()));
-            obj.insert(QStringLiteral("date_group"), QString::fromStdString(CDirectoryScanner::dateGroupLabel(e.modified, dateCtx)));
-            obj.insert(QStringLiteral("group_label"), QString::fromStdString(CDirectoryScanner::groupLabel(e, groupBy, dateCtx)));
+            obj.insert(QStringLiteral("date_group"), QString::fromStdString(CFileSorter::dateGroupLabel(e.modified, dateCtx)));
+            obj.insert(QStringLiteral("group_label"), QString::fromStdString(CFileSorter::groupLabel(e, groupBy, dateCtx)));
             obj.insert(QStringLiteral("custom_icon"), e.customIconSpec.empty() ? QString{} : QString::fromStdString(e.customIconSpec));
             return obj;
         }
@@ -147,8 +147,8 @@ namespace loaf {
             map.insert(QStringLiteral("display_name"), QString::fromStdString(e.displayName));
             map.insert(QStringLiteral("starred"), starred);
             map.insert(QStringLiteral("parent_path"), QString::fromStdString(std::filesystem::path(e.path).parent_path().string()));
-            map.insert(QStringLiteral("date_group"), QString::fromStdString(CDirectoryScanner::dateGroupLabel(e.modified, dateCtx)));
-            map.insert(QStringLiteral("group_label"), QString::fromStdString(CDirectoryScanner::groupLabel(e, groupBy, dateCtx)));
+            map.insert(QStringLiteral("date_group"), QString::fromStdString(CFileSorter::dateGroupLabel(e.modified, dateCtx)));
+            map.insert(QStringLiteral("group_label"), QString::fromStdString(CFileSorter::groupLabel(e, groupBy, dateCtx)));
             map.insert(QStringLiteral("custom_icon"), e.customIconSpec.empty() ? QString{} : QString::fromStdString(e.customIconSpec));
             return map;
         }
@@ -269,7 +269,7 @@ namespace loaf {
         std::string curTitle;
         std::size_t curStart = 0;
         for (std::size_t i = 0; i < visibleRows.size(); ++i) {
-            const std::string title = CDirectoryScanner::groupLabel(*visibleRows[i], sortSpec.groupBy, dateCtx);
+            const std::string title = CFileSorter::groupLabel(*visibleRows[i], sortSpec.groupBy, dateCtx);
             if (i == 0) {
                 curTitle = title;
                 curStart = 0;
@@ -508,8 +508,8 @@ namespace loaf {
             case DisplayNameRole: return QString::fromStdString(e.displayName);
             case StarredRole: return mStarredPaths.contains(e.path);
             case ParentPathRole: return QString::fromStdString(std::filesystem::path(e.path).parent_path().string());
-            case DateGroupRole: return QString::fromStdString(CDirectoryScanner::dateGroupLabel(e.modified, mDateCtx));
-            case GroupLabelRole: return QString::fromStdString(CDirectoryScanner::groupLabel(e, mSortSpec.groupBy, mDateCtx));
+            case DateGroupRole: return QString::fromStdString(CFileSorter::dateGroupLabel(e.modified, mDateCtx));
+            case GroupLabelRole: return QString::fromStdString(CFileSorter::groupLabel(e, mSortSpec.groupBy, mDateCtx));
             case CustomIconRole: return e.customIconSpec.empty() ? QString{} : QString::fromStdString(e.customIconSpec);
             case SelectedRole: return mSelectedPaths.contains(e.path);
             default: return {};
@@ -1331,7 +1331,7 @@ namespace loaf {
         std::string curTitle;
         std::size_t curStart = 0;
         for (std::size_t i = 0; i < mVisibleRows.size(); ++i) {
-            const std::string title = CDirectoryScanner::groupLabel(*mVisibleRows[i], mSortSpec.groupBy, mDateCtx);
+            const std::string title = CFileSorter::groupLabel(*mVisibleRows[i], mSortSpec.groupBy, mDateCtx);
             if (i == 0) {
                 curTitle = title;
                 curStart = 0;
@@ -1765,7 +1765,7 @@ namespace loaf {
             if (genPtr->load(std::memory_order_seq_cst) != gen)
                 return;
             // Pre-sort on the worker thread so large directories do not block the GUI thread.
-            CDirectoryScanner::sortShared(shared, sortSpec, dateCtx);
+            CFileSorter::sortShared(shared, sortSpec, dateCtx);
             if (genPtr->load(std::memory_order_seq_cst) != gen)
                 return;
             CGuiDispatcher::post(token, [this, gen, genPtr, shared = std::move(shared), errText = std::move(errText), resetModel, sortSpec, dateCtx]() mutable {
@@ -1917,7 +1917,7 @@ namespace loaf {
             next.push_back(entry);
         }
         if (!preSorted)
-            CDirectoryScanner::sortShared(next, mSortSpec, mDateCtx);
+            CFileSorter::sortShared(next, mSortSpec, mDateCtx);
         applyVisibleDiff(std::move(next), forceReset);
         updateDirectorySizeSummary();
     }

@@ -1,0 +1,397 @@
+#include "file_sorter.hpp"
+
+#include "file_classifier.hpp"
+
+#include "qstring.h"
+
+#include <algorithm>
+#include <array>
+#include <ctime>
+#include <format>
+#include <optional>
+
+namespace loaf {
+
+    namespace {
+
+        [[nodiscard]] constexpr bool isAsciiDigit(unsigned char c) noexcept {
+            return c >= '0' && c <= '9';
+        }
+
+        [[nodiscard]] constexpr unsigned char toAsciiLower(unsigned char c) noexcept {
+            return (c >= 'A' && c <= 'Z') ? static_cast<unsigned char>(c + ('a' - 'A')) : c;
+        }
+
+        std::optional<std::tm> checkedLocaltime(std::int64_t ts) {
+            if (ts == 0)
+                return std::nullopt;
+            const auto t = static_cast<std::time_t>(ts);
+            std::tm    tm{};
+            if (::localtime_r(&t, &tm) == nullptr)
+                return std::nullopt;
+            return tm;
+        }
+
+        std::string formatMonthYear(const std::tm& tm) {
+            std::array<char, 64> buf{};
+            const std::size_t    len = std::strftime(buf.data(), buf.size(), "%B %Y", &tm);
+            if (len > 0)
+                return std::string(buf.data(), len);
+            static constexpr std::array<const char*, 12> kMonths = {
+                "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December",
+            };
+            const int idx = std::clamp(tm.tm_mon, 0, 11);
+            return std::format("{} {}", kMonths[static_cast<std::size_t>(idx)], tm.tm_year + 1900);
+        }
+
+        std::strong_ordering reverseOrder(std::strong_ordering ord) {
+            if (ord < 0)
+                return std::strong_ordering::greater;
+            if (ord > 0)
+                return std::strong_ordering::less;
+            return std::strong_ordering::equal;
+        }
+
+        std::uint8_t sizeBucketRank(const SFileEntry& entry) {
+            if (entry.isDir)
+                return 0;
+            if (entry.size == 0)
+                return 1;
+            if (entry.size < 1024ULL * 1024ULL)
+                return 2;
+            if (entry.size < 100ULL * 1024ULL * 1024ULL)
+                return 3;
+            if (entry.size < 1024ULL * 1024ULL * 1024ULL)
+                return 4;
+            return 5;
+        }
+
+        std::strong_ordering compareNameGroup(std::string_view la, std::string_view lb, bool ascending) {
+            auto rank = [](std::string_view l) -> std::uint8_t {
+                if (l ==
+                        "0\xE2\x80\x93"
+                        "9" ||
+                    l == "0-9")
+                    return 1;
+                if (l == "Other")
+                    return 2;
+                return 0;
+            };
+            auto ord = rank(la) <=> rank(lb);
+            if (ord == 0)
+                ord = CFileSorter::naturalCmp(la, lb);
+            return ascending ? ord : reverseOrder(ord);
+        }
+
+        std::strong_ordering compareSizeGroup(const SFileEntry& a, const SFileEntry& b, const SSortSpec& spec) {
+            if (a.isDir && b.isDir)
+                return std::strong_ordering::equal;
+            if (a.isDir != b.isDir) {
+                if (spec.folders == "last")
+                    return a.isDir ? std::strong_ordering::greater : std::strong_ordering::less;
+                if (spec.folders == "mixed") {
+                    const auto ord = a.isDir ? std::strong_ordering::less : std::strong_ordering::greater;
+                    return spec.groupAscending ? ord : reverseOrder(ord);
+                }
+                return a.isDir ? std::strong_ordering::less : std::strong_ordering::greater;
+            }
+            const auto ord = sizeBucketRank(a) <=> sizeBucketRank(b);
+            return spec.groupAscending ? ord : reverseOrder(ord);
+        }
+
+        std::strong_ordering compareGroupBuckets(const SFileEntry& a, const SFileEntry& b, const SSortSpec& spec, const SDateGroupContext& ctx) {
+            if (spec.groupBy == "name")
+                return compareNameGroup(CFileSorter::nameGroupLabel(a.name), CFileSorter::nameGroupLabel(b.name), spec.groupAscending);
+            if (spec.groupBy == "modified")
+                return CFileSorter::compareDateGroupKeys(CFileSorter::dateBucketKey(a.modified, ctx), CFileSorter::dateBucketKey(b.modified, ctx), spec.groupAscending);
+            if (spec.groupBy == "size")
+                return compareSizeGroup(a, b, spec);
+            if (spec.groupBy == "type") {
+                const auto ord = CFileSorter::naturalCmp(CFileSorter::typeGroupLabel(a.category, a.isDir), CFileSorter::typeGroupLabel(b.category, b.isDir));
+                return spec.groupAscending ? ord : reverseOrder(ord);
+            }
+            return std::strong_ordering::equal;
+        }
+
+        std::strong_ordering compareIntraBucket(const SFileEntry& a, const SFileEntry& b, const SSortSpec& spec) {
+            if (spec.folders != "mixed" && a.isDir != b.isDir) {
+                if (spec.folders == "last")
+                    return a.isDir ? std::strong_ordering::greater : std::strong_ordering::less;
+                return a.isDir ? std::strong_ordering::less : std::strong_ordering::greater;
+            }
+
+            auto                 byName = [&]() { return CFileSorter::naturalCmp(a.name, b.name); };
+
+            std::strong_ordering ord = std::strong_ordering::equal;
+            if (spec.key == "name") {
+                ord = byName();
+                if (!spec.ascending)
+                    ord = reverseOrder(ord);
+            } else if (spec.key == "modified") {
+                const bool aUnk = !checkedLocaltime(a.modified).has_value();
+                const bool bUnk = !checkedLocaltime(b.modified).has_value();
+                if (aUnk && bUnk)
+                    ord = std::strong_ordering::equal;
+                else if (aUnk)
+                    ord = std::strong_ordering::greater;
+                else if (bUnk)
+                    ord = std::strong_ordering::less;
+                else {
+                    ord = b.modified <=> a.modified;
+                    if (!spec.ascending)
+                        ord = reverseOrder(ord);
+                }
+            } else if (spec.key == "size") {
+                ord = a.size <=> b.size;
+                if (ord == 0)
+                    ord = byName();
+                if (!spec.ascending)
+                    ord = reverseOrder(ord);
+            } else if (spec.key == "type") {
+                ord = std::string_view(a.category) <=> std::string_view(b.category);
+                if (ord == 0)
+                    ord = CFileClassifier::extension(a.name) <=> CFileClassifier::extension(b.name);
+                if (ord == 0)
+                    ord = byName();
+                if (!spec.ascending)
+                    ord = reverseOrder(ord);
+            } else {
+                ord = byName();
+            }
+
+            if (ord == 0)
+                ord = byName();
+            if (ord == 0)
+                ord = a.path <=> b.path;
+            return ord;
+        }
+
+    } // namespace
+
+    SDateGroupContext SDateGroupContext::create(std::int64_t nowTs) {
+        const std::int64_t now  = (nowTs != 0) ? nowTs : static_cast<std::int64_t>(std::time(nullptr));
+        const auto         tNow = static_cast<std::time_t>(now);
+        std::tm            tmNow{};
+        if (::localtime_r(&tNow, &tmNow) == nullptr)
+            return fromCivil(1970, 1, 1, 4, now);
+        const std::int32_t year    = tmNow.tm_year + 1900;
+        const std::int32_t mon     = tmNow.tm_mon + 1;
+        const std::int32_t mday    = tmNow.tm_mday;
+        const std::int32_t isoWday = (tmNow.tm_wday == 0) ? 7 : tmNow.tm_wday;
+        return fromCivil(year, mon, mday, isoWday, now);
+    }
+
+    SDateGroupContext SDateGroupContext::fromCivil(std::int32_t year, std::int32_t mon, std::int32_t mday, std::int32_t isoWday, std::int64_t nowTs) {
+        return SDateGroupContext{
+            nowTs, year, mon, mday, isoWday, CFileSorter::daysFromCivil(year, static_cast<std::uint32_t>(mon), static_cast<std::uint32_t>(mday)),
+        };
+    }
+
+    std::strong_ordering CFileSorter::naturalCmp(std::string_view a, std::string_view b) {
+        std::size_t ai = 0;
+        std::size_t bi = 0;
+        while (ai < a.size() && bi < b.size()) {
+            const unsigned char ca = static_cast<unsigned char>(a[ai]);
+            const unsigned char cb = static_cast<unsigned char>(b[bi]);
+            if (isAsciiDigit(ca) && isAsciiDigit(cb)) {
+                const std::size_t sa = ai;
+                const std::size_t sb = bi;
+                while (ai < a.size() && isAsciiDigit(static_cast<unsigned char>(a[ai])))
+                    ++ai;
+                while (bi < b.size() && isAsciiDigit(static_cast<unsigned char>(b[bi])))
+                    ++bi;
+                std::string_view ta = a.substr(sa, ai - sa);
+                std::string_view tb = b.substr(sb, bi - sb);
+                while (!ta.empty() && ta.front() == '0')
+                    ta.remove_prefix(1);
+                while (!tb.empty() && tb.front() == '0')
+                    tb.remove_prefix(1);
+                if (ta.size() != tb.size())
+                    return ta.size() <=> tb.size();
+                if (const auto ord = ta <=> tb; ord != 0)
+                    return ord;
+            } else {
+                const unsigned char la = toAsciiLower(ca);
+                const unsigned char lb = toAsciiLower(cb);
+                if (la != lb)
+                    return la <=> lb;
+                ++ai;
+                ++bi;
+            }
+        }
+        if (ai == a.size() && bi == b.size())
+            return a <=> b;
+        return (ai == a.size()) ? std::strong_ordering::less : std::strong_ordering::greater;
+    }
+
+    std::int64_t CFileSorter::daysFromCivil(std::int32_t y, std::uint32_t m, std::uint32_t d) {
+        y -= (m <= 2U) ? 1 : 0;
+        const std::int32_t  era = (y >= 0 ? y : y - 399) / 400;
+        const std::uint32_t yoe = static_cast<std::uint32_t>(y - era * 400);
+        const std::uint32_t doy = (153U * (m > 2U ? m - 3U : m + 9U) + 2U) / 5U + d - 1U;
+        const std::uint32_t doe = yoe * 365U + yoe / 4U - yoe / 100U + doy;
+        return static_cast<std::int64_t>(era) * 146097LL + static_cast<std::int64_t>(doe) - 719468LL;
+    }
+
+    SDateBucketKey CFileSorter::dateBucketKey(std::int64_t ts, const SDateGroupContext& ctx) {
+        const auto tm = checkedLocaltime(ts);
+        if (!tm.has_value())
+            return SDateBucketKey{};
+
+        const std::int32_t year      = tm->tm_year + 1900;
+        const std::int32_t mon       = tm->tm_mon + 1;
+        const std::int32_t mday      = tm->tm_mday;
+        const std::int64_t civilDays = daysFromCivil(year, static_cast<std::uint32_t>(mon), static_cast<std::uint32_t>(mday));
+        const std::int64_t daysDiff  = ctx.civilDays - civilDays;
+
+        if (daysDiff < 0)
+            return {-1, false};
+        if (daysDiff == 0)
+            return {0, false};
+        if (daysDiff == 1)
+            return {1, false};
+        if (daysDiff < ctx.isoWday)
+            return {2, false};
+        if (daysDiff < ctx.isoWday + 7)
+            return {3, false};
+        if (year == ctx.year && mon == ctx.mon)
+            return {4, false};
+        const std::int64_t monthsAgo = (static_cast<std::int64_t>(ctx.year) * 12 + ctx.mon) - (static_cast<std::int64_t>(year) * 12 + mon);
+        return {10 + std::max<std::int64_t>(0, monthsAgo), false};
+    }
+
+    std::string CFileSorter::dateGroupLabel(std::int64_t ts, const SDateGroupContext& ctx) {
+        const auto tm = checkedLocaltime(ts);
+        if (!tm.has_value())
+            return "Unknown date";
+
+        const std::int32_t year      = tm->tm_year + 1900;
+        const std::int32_t mon       = tm->tm_mon + 1;
+        const std::int32_t mday      = tm->tm_mday;
+        const std::int64_t civilDays = daysFromCivil(year, static_cast<std::uint32_t>(mon), static_cast<std::uint32_t>(mday));
+        const std::int64_t daysDiff  = ctx.civilDays - civilDays;
+
+        if (daysDiff < 0)
+            return "Future";
+        if (daysDiff == 0)
+            return "Today";
+        if (daysDiff == 1)
+            return "Yesterday";
+        if (daysDiff < ctx.isoWday)
+            return "Earlier this week";
+        if (daysDiff < ctx.isoWday + 7)
+            return "Last week";
+        if (year == ctx.year && mon == ctx.mon)
+            return "Earlier this month";
+        return formatMonthYear(*tm);
+    }
+
+    SDateGroupInfo CFileSorter::dateGroupInfo(std::int64_t ts, std::int64_t nowTs) {
+        const auto ctx = SDateGroupContext::create(nowTs);
+        const auto key = dateBucketKey(ts, ctx);
+        return {dateGroupLabel(ts, ctx), key.order};
+    }
+
+    std::strong_ordering CFileSorter::compareDateGroupKeys(SDateBucketKey a, SDateBucketKey b, bool ascending) {
+        if (a.isUnknown && b.isUnknown)
+            return std::strong_ordering::equal;
+        if (a.isUnknown)
+            return std::strong_ordering::greater;
+        if (b.isUnknown)
+            return std::strong_ordering::less;
+        const auto cmp = a.order <=> b.order;
+        return ascending ? cmp : reverseOrder(cmp);
+    }
+
+    std::string CFileSorter::nameGroupLabel(std::string_view name) {
+        while (!name.empty() && name.front() == '.')
+            name.remove_prefix(1);
+        if (name.empty())
+            return "Other";
+        const QString q = QString::fromUtf8(name.data(), static_cast<qsizetype>(name.size()));
+        if (q.isEmpty())
+            return "Other";
+        const QChar first = q.at(0);
+        if (first.isDigit() && first.unicode() < 128)
+            return "0\xE2\x80\x93"
+                   "9";
+        if (first.isLetter())
+            return QString(first).toUpper().toStdString();
+        return "Other";
+    }
+
+    std::string CFileSorter::sizeGroupLabel(const SFileEntry& entry) {
+        if (entry.isDir)
+            return "Folders";
+        if (entry.size == 0)
+            return "Empty (0 B)";
+        if (entry.size < 1024ULL * 1024ULL)
+            return "Small (< 1 MiB)";
+        if (entry.size < 100ULL * 1024ULL * 1024ULL)
+            return "Medium (1 MiB \xE2\x80\x93 <100 MiB)";
+        if (entry.size < 1024ULL * 1024ULL * 1024ULL)
+            return "Large (100 MiB \xE2\x80\x93 <1 GiB)";
+        return "Huge (\xE2\x89\xA5 1 GiB)";
+    }
+
+    std::string CFileSorter::typeGroupLabel(std::string_view category, bool isDir) {
+        if (isDir || category == "folder")
+            return "Folders";
+        if (category == "document")
+            return "Documents";
+        if (category == "image")
+            return "Images";
+        if (category == "video")
+            return "Videos";
+        if (category == "audio")
+            return "Audio";
+        if (category == "code")
+            return "Code & Scripts";
+        if (category == "archive")
+            return "Archives";
+        if (category == "text")
+            return "Plain Text";
+        if (category == "font")
+            return "Fonts";
+        if (category == "application")
+            return "Applications";
+        return "Other Files";
+    }
+
+    std::string CFileSorter::groupLabel(const SFileEntry& entry, std::string_view groupBy, const SDateGroupContext& ctx) {
+        if (groupBy == "name")
+            return nameGroupLabel(entry.name);
+        if (groupBy == "modified")
+            return dateGroupLabel(entry.modified, ctx);
+        if (groupBy == "size")
+            return sizeGroupLabel(entry);
+        if (groupBy == "type")
+            return typeGroupLabel(entry.category, entry.isDir);
+        return {};
+    }
+
+    std::strong_ordering CFileSorter::compare(const SFileEntry& a, const SFileEntry& b, const SSortSpec& spec) {
+        return compareWithCtx(a, b, spec, SDateGroupContext::create(0));
+    }
+
+    std::strong_ordering CFileSorter::compareWithCtx(const SFileEntry& a, const SFileEntry& b, const SSortSpec& spec, const SDateGroupContext& ctx) {
+        if (!spec.groupBy.empty() && spec.groupBy != "none") {
+            if (const auto g = compareGroupBuckets(a, b, spec, ctx); g != 0)
+                return g;
+        }
+        return compareIntraBucket(a, b, spec);
+    }
+
+    void CFileSorter::sort(std::span<SFileEntry> entries, const SSortSpec& spec) {
+        sortWithCtx(entries, spec, SDateGroupContext::create(0));
+    }
+
+    void CFileSorter::sortWithCtx(std::span<SFileEntry> entries, const SSortSpec& spec, const SDateGroupContext& ctx) {
+        std::ranges::sort(entries, [&](const SFileEntry& a, const SFileEntry& b) { return compareWithCtx(a, b, spec, ctx) < 0; });
+    }
+
+    void CFileSorter::sortShared(std::span<EntryPtr> entries, const SSortSpec& spec, const SDateGroupContext& ctx) {
+        std::ranges::sort(entries, [&](const EntryPtr& a, const EntryPtr& b) { return compareWithCtx(*a, *b, spec, ctx) < 0; });
+    }
+
+} // namespace loaf
