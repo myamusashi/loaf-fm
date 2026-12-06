@@ -116,14 +116,14 @@ Timer { interval: 200; running: true; onTriggered: {
         until(function() { return placeList.count >= beforeBookmarks + 10; }, "Bookmarks did not populate");
         sidebarTest.wait(120);
         var lastIdx = placeList.count - 1;
-        while (lastIdx >= 0 && placeList.model[lastIdx].kind === "section") --lastIdx;
+        while (lastIdx >= 0 && sidebar.entries[lastIdx].kind === "section") --lastIdx;
         check(lastIdx >= 0, "No non-section row found");
         placeList.positionViewAtIndex(lastIdx, ListView.Contain);
         placeList.forceLayout();
         sidebarTest.wait(100);
         var lastItem = placeList.itemAtIndex(lastIdx);
         check(lastItem && lastItem.button, "Last row delegate missing at " + lastIdx);
-        var lastId = placeList.model[lastIdx].id;
+        var lastId = sidebar.entries[lastIdx].id;
         sidebar.activeId = lastId;
         sidebarTest.wait(60);
         waitSettled();

@@ -611,6 +611,10 @@ qt_add_qml_module(loaf_qml_app
         qml/app/PickerWindow.qml
         qml/app/RemoteCard.qml
         qml/app/Sidebar.qml
+        qml/app/SidebarHeaderToggle.qml
+        qml/app/SidebarRailButton.qml
+        qml/app/SidebarResizeHandle.qml
+        qml/app/SidebarSectionDivider.qml
         qml/app/Toast.qml
 )
 
