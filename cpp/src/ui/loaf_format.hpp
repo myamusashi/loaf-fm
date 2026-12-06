@@ -21,6 +21,7 @@ namespace loaf {
         [[nodiscard]] Q_INVOKABLE QString number(double value) const;
         [[nodiscard]] Q_INVOKABLE QString plural(int count, const QString& one, const QString& many) const;
         [[nodiscard]] Q_INVOKABLE QString relativeTime(qint64 timestampSeconds) const;
+        [[nodiscard]] Q_INVOKABLE QString absoluteTime(qint64 timestampSeconds) const;
         [[nodiscard]] Q_INVOKABLE QString categoryName(const QString& key) const;
         [[nodiscard]] Q_INVOKABLE QString substitute(const QString& tmpl, const QVariantList& values) const;
         [[nodiscard]] Q_INVOKABLE QString formatQuickLookHtml(const QString& text, const QString& kind, const QString& language, bool lowPower, const QVariantMap& colors) const;
