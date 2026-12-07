@@ -25,6 +25,7 @@
 #include "qqmlapplicationengine.h"
 #include "qqmlengine.h"
 #include "qquickwindow.h"
+#include "qtimer.h"
 #include "qtranslator.h"
 #include "qurl.h"
 
@@ -157,8 +158,15 @@ namespace loaf {
                 mPortal->setPortalOnly(mPortalOnly);
                 QObject::connect(mPortal, &CPortalService::pickerRequested, this, &CNativeBridge::pickerRequested);
                 QObject::connect(mPortal, &CPortalService::pickerDismissed, this, &CNativeBridge::pickerDismissed);
-                if (!mPortal->registerService() && mPortalOnly)
-                    qCWarning(lcNative) << "could not register org.freedesktop.impl.portal.desktop.loaf on session D-Bus";
+                if (!mPortal->registerService()) {
+                    if (mPortalOnly) {
+                        qCWarning(lcNative) << "could not register org.freedesktop.impl.portal.desktop.loaf on session D-Bus";
+                        if (QCoreApplication::instance() != nullptr)
+                            QTimer::singleShot(0, QCoreApplication::instance(), &QCoreApplication::quit);
+                    } else {
+                        qCWarning(lcNative) << "another backend already owns org.freedesktop.impl.portal.desktop.loaf";
+                    }
+                }
             }
         }
 

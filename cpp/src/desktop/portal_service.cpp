@@ -40,10 +40,10 @@ namespace loaf {
         auto* host = new QObject(this);
         new CPortalFileChooserAdaptor(host, this);
         QDBusConnection bus = QDBusConnection::sessionBus();
-        if (bus.registerService(QStringLiteral("org.freedesktop.impl.portal.desktop.loaf"))) {
-            if (bus.registerObject(QStringLiteral("/org/freedesktop/portal/desktop"), host, QDBusConnection::ExportAdaptors))
+        if (bus.registerObject(QStringLiteral("/org/freedesktop/portal/desktop"), host, QDBusConnection::ExportAdaptors)) {
+            if (bus.registerService(QStringLiteral("org.freedesktop.impl.portal.desktop.loaf")))
                 return true;
-            bus.unregisterService(QStringLiteral("org.freedesktop.impl.portal.desktop.loaf"));
+            bus.unregisterObject(QStringLiteral("/org/freedesktop/portal/desktop"), QDBusConnection::UnregisterNode);
         }
         host->deleteLater();
         return false;
