@@ -39,10 +39,12 @@ namespace loaf {
         }
 
         void    loadProfiles();
+        void    refreshMountStatus();
         QString saveProfile(const QString& id, const QString& protocol, const QString& name, const QString& server, const QString& share, const QString& username,
                             const QString& domain, int port, bool ssl);
         void    removeProfile(const QString& id);
         void    connectProfile(const QString& id, const QString& password, bool remember);
+        void    connectProfileWithAuth(const QString& id, const QString& password, bool remember, bool asGuest);
         void    disconnectProfile(const QString& id);
         void    refreshSmbDiscovery();
         void    setSmbDiscoveryEnabled(bool enabled);
@@ -61,15 +63,16 @@ namespace loaf {
         void smbMounted(const QString& profileId, const QString& path);
 
       private:
-        void                                        saveProfiles() const;
-        void                                        probeMountStatusAsync();
+        void                         connectProfileImpl(const QString& id, std::optional<std::string> password, bool remember, EMountAuthMode mode, bool isExplicitSubmit);
+        void                         saveProfiles() const;
+        void                         probeMountStatusAsync();
 
-        std::vector<SNetworkProfile>                mProfiles;
-        QString                                     mNetworkProfilesJson  = QStringLiteral("[]");
-        QString                                     mSmbProfilesJson      = QStringLiteral("[]");
-        QString                                     mSmbDiscoveredJson    = QStringLiteral("[]");
-        bool                                        mSmbDiscoveryScanning = false;
-        bool                                        mSmbDiscoveryEnabled  = true;
+        std::vector<SNetworkProfile> mProfiles;
+        QString                      mNetworkProfilesJson  = QStringLiteral("[]");
+        QString                      mSmbProfilesJson      = QStringLiteral("[]");
+        QString                      mSmbDiscoveredJson    = QStringLiteral("[]");
+        bool                         mSmbDiscoveryScanning = false;
+        bool                         mSmbDiscoveryEnabled  = true;
         std::shared_ptr<std::atomic<std::uint64_t>> mProbeGeneration;
         CGuiDispatcher                              mDispatcher;
     };

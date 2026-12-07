@@ -14,7 +14,7 @@ LoafDialog {
     property string inDir: ""
 
     signal symlinkCreated(string fullLink)
-    signal symlinkFailed
+    signal symlinkFailed(string errorMessage)
 
     title: qsTr("Create Symlink")
     dialogWidth: 420
@@ -89,10 +89,11 @@ LoafDialog {
                     var linkName = linkNameField.text.trim();
                     var fullLink = symlinkModal.inDir + "/" + linkName;
                     symlinkModal.close();
-                    if (symlinkModal.coreBackend.create_symlink(target, fullLink))
+                    var err = symlinkModal.coreBackend.create_symlink(target, fullLink);
+                    if (err.length === 0)
                         symlinkModal.symlinkCreated(fullLink);
                     else
-                        symlinkModal.symlinkFailed();
+                        symlinkModal.symlinkFailed(err);
                 }
             }
         }

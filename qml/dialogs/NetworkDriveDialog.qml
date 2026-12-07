@@ -52,7 +52,7 @@ LoafDialog {
         wrapMode: Text.Wrap
         color: theme.textMuted
         font.pixelSize: theme.fs(12)
-        text: networkDialog.editingProtocol === "webdav" ? qsTr("Connect to a WebDAV cloud storage (Nextcloud, ownCloud, Apache) with your credentials.") : qsTr("Connect to a Windows, Samba or NAS share with your username and password.")
+        text: networkDialog.editingProtocol === "webdav" ? qsTr("Connect to a WebDAV cloud storage (Nextcloud, ownCloud, Apache) with your credentials.") : qsTr("Connect to a Windows, Samba or NAS share. Leave username empty for guest or passwordless shares.")
     }
 
     Text {

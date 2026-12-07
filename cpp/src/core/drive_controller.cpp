@@ -40,7 +40,10 @@ namespace loaf {
     } // namespace
 
     CDriveController::CDriveController(QObject* parent) : QObject(parent), mDeviceWatcher(new CDeviceWatcher(this)), mDispatcher(this) {
-        connect(mDeviceWatcher, &CDeviceWatcher::devicesChanged, this, &CDriveController::loadDrives);
+        connect(mDeviceWatcher, &CDeviceWatcher::devicesChanged, this, [this]() {
+            loadDrives();
+            emit mountTableChanged();
+        });
         loadDrives();
     }
 

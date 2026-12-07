@@ -272,7 +272,9 @@ Item {
                     overlays.activePane.engine.refresh();
                     overlays.toastRequested("info", qsTr("Symlink created"));
                 }
-                onSymlinkFailed: overlays.toastRequested("error", qsTr("Could not create symlink"))
+                onSymlinkFailed: function (err) {
+                    overlays.toastRequested("error", err && err.length > 0 ? err : qsTr("Could not create symlink"));
+                }
             }
         }
     }
@@ -325,6 +327,9 @@ Item {
         }
         onSelectPatternRequested: function (pattern) {
             overlays.selectPatternRequested(pattern);
+        }
+        onToastRequested: function (kind, message) {
+            overlays.toastRequested(kind, message);
         }
     }
 

@@ -19,6 +19,19 @@ namespace loaf {
         Webdav,
     };
 
+    enum class EGioPrompt {
+        None,
+        Username,
+        Domain,
+        Password,
+    };
+
+    enum class EMountAuthMode {
+        Auto,
+        ExplicitPassword,
+        Guest,
+    };
+
     struct SNetworkProfile {
         std::string                    id;
         ENetworkProtocol               protocol = ENetworkProtocol::Smb;
@@ -65,6 +78,11 @@ namespace loaf {
         [[nodiscard]] static std::pair<std::string_view, std::optional<std::uint16_t>> splitServer(std::string_view value);
         [[nodiscard]] static std::string                                               normalizedServer(std::string_view server);
         [[nodiscard]] static std::string                                               buildUri(const SNetworkProfile& profile);
+        [[nodiscard]] static std::string                                               percentDecode(std::string_view value);
+        [[nodiscard]] static EGioPrompt                                                matchGioPrompt(std::string_view tail);
+        [[nodiscard]] static bool                                                      isMountAuthError(std::string_view combinedOutput);
+        [[nodiscard]] static SNetworkProfile                                           buildGuestProfile(const SNetworkProfile& profile);
+        [[nodiscard]] static std::string                                               unmountTarget(const SNetworkProfile& profile);
 
         [[nodiscard]] static std::optional<SSmbMountEntry>                             parseSmbMountEntry(std::string_view name);
         [[nodiscard]] static std::optional<SDavMountEntry>                             parseDavMountEntry(std::string_view name);
@@ -77,10 +95,12 @@ namespace loaf {
 
         // Live SMB/WebDAV mount/unmount
         [[nodiscard]] static std::optional<std::filesystem::path> findMountPoint(const SNetworkProfile& profile);
-        [[nodiscard]] static SMountResult                         mountProfile(const SNetworkProfile& profile, std::optional<std::string_view> password, bool remember);
+        [[nodiscard]] static SMountResult                         mountProfile(const SNetworkProfile& profile, std::optional<std::string_view> password, bool remember,
+                                                                               EMountAuthMode mode = EMountAuthMode::Auto);
         [[nodiscard]] static TResult<void>                        unmountProfile(const SNetworkProfile& profile);
 
-        static void startMountProfile(SNetworkProfile profile, std::optional<std::string> password, bool remember, std::move_only_function<void(SMountResult)> onFinished);
+        static void startMountProfile(SNetworkProfile profile, std::optional<std::string> password, bool remember, std::move_only_function<void(SMountResult)> onFinished,
+                                      EMountAuthMode mode = EMountAuthMode::Auto);
         static void startUnmountProfile(SNetworkProfile profile, std::move_only_function<void(TResult<void>)> onFinished);
     };
 

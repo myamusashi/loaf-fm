@@ -67,6 +67,10 @@ class CNetworkServiceTest : public QObject {
     // WP-02 security tests
     void buildUriBracketsIpv6AndSanitizesHost();
     void shareServiceAuthSanitizationStreamingAndRateLimit();
+
+    // Passwordless / guest SMB & GVfs matching
+    void matchesGioPromptsAuthErrorsAndGuestProfile();
+    void findsPercentEncodedGvfsMountsAndUnmountTarget();
 };
 
 void CNetworkServiceTest::buildsUris() {
@@ -386,6 +390,59 @@ void CNetworkServiceTest::shareServiceAuthSanitizationStreamingAndRateLimit() {
     svc.stopShare();
     QVERIFY(!svc.isActive());
     QCoreApplication::processEvents();
+}
+
+void CNetworkServiceTest::matchesGioPromptsAuthErrorsAndGuestProfile() {
+    QCOMPARE(CNetworkService::matchGioPrompt("Authentication Required\nUser [alice]: "), EGioPrompt::Username);
+    QCOMPARE(CNetworkService::matchGioPrompt("User: "), EGioPrompt::Username);
+    QCOMPARE(CNetworkService::matchGioPrompt("Domain [WORKGROUP]: "), EGioPrompt::Domain);
+    QCOMPARE(CNetworkService::matchGioPrompt("Domain: "), EGioPrompt::Domain);
+    QCOMPARE(CNetworkService::matchGioPrompt("Password: "), EGioPrompt::Password);
+    QCOMPARE(CNetworkService::matchGioPrompt("Password for share Public: "), EGioPrompt::Password);
+    QCOMPARE(CNetworkService::matchGioPrompt("Enter user and password for share Public on 192.168.1.5:"), EGioPrompt::None);
+    QCOMPARE(CNetworkService::matchGioPrompt("Authentication Required\n"), EGioPrompt::None);
+
+    QVERIFY(CNetworkService::isMountAuthError("gio: smb://win/share: Failed to mount Windows share: Permission denied"));
+    QVERIFY(CNetworkService::isMountAuthError("gio: smb://win/share: Failed to mount Windows share: Invalid argument"));
+    QVERIFY(CNetworkService::isMountAuthError("Logon failure"));
+    QVERIFY(CNetworkService::isMountAuthError("NT_STATUS_ACCESS_DENIED: Access denied"));
+    QVERIFY(!CNetworkService::isMountAuthError("gio: smb://win/share: Failed to mount Windows share: Host is unreachable"));
+
+    SNetworkProfile p = sampleSmbProfile();
+    p.username.clear();
+    p.domain.clear();
+    const SNetworkProfile guest = CNetworkService::buildGuestProfile(p);
+    QCOMPARE(guest.username, std::string("guest"));
+    QCOMPARE(guest.domain, std::string("WORKGROUP"));
+    QCOMPARE(CNetworkService::buildUri(guest), std::string("smb://WORKGROUP;guest@nas.local/media/movies"));
+
+    QCOMPARE(CNetworkService::percentDecode("My%20Share%2B1"), std::string("My Share+1"));
+    QCOMPARE(CNetworkService::percentDecode("100%"), std::string("100%"));
+}
+
+void CNetworkServiceTest::findsPercentEncodedGvfsMountsAndUnmountTarget() {
+    QTemporaryDir rtDir;
+    QVERIFY(rtDir.isValid());
+    const QByteArray            oldRt    = qgetenv("XDG_RUNTIME_DIR");
+    const std::filesystem::path gvfsRoot = std::filesystem::path(rtDir.path().toStdString()) / "gvfs";
+    const std::filesystem::path mountDir = gvfsRoot / "smb-share:domain=WORKGROUP,server=win.local,share=my%20share,user=guest";
+    std::filesystem::create_directories(mountDir);
+    qputenv("XDG_RUNTIME_DIR", rtDir.path().toUtf8());
+
+    SNetworkProfile p;
+    p.protocol = ENetworkProtocol::Smb;
+    p.server   = "win.local";
+    p.share    = "My Share";
+
+    const auto mp = CNetworkService::findMountPoint(p);
+    QVERIFY(mp.has_value());
+    QCOMPARE(*mp, mountDir);
+    QCOMPARE(CNetworkService::unmountTarget(p), mountDir.string());
+
+    if (oldRt.isEmpty())
+        qunsetenv("XDG_RUNTIME_DIR");
+    else
+        qputenv("XDG_RUNTIME_DIR", oldRt);
 }
 
 QTEST_GUILESS_MAIN(CNetworkServiceTest)

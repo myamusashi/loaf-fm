@@ -57,7 +57,7 @@ Rectangle {
     width: Math.min(row.implicitWidth + 32, parent ? parent.width - 40 : 600)
     height: 46
     radius: theme.pillRadius(width, height)
-    color: kind === "error" ? theme.dangerContainer : theme.surfaceContainerHighest
+    color: kind === "error" ? theme.dangerContainer : (kind === "success" ? theme.successContainer : theme.surfaceContainerHighest)
     border.color: theme.outlineAlpha(theme.outlineVariant)
     border.width: 1
     Accessible.role: Accessible.AlertMessage
@@ -80,13 +80,13 @@ Rectangle {
         anchors.centerIn: parent
         spacing: 12
         LoafIcon {
-            name: toast.kind === "error" ? "warning" : (toast.kind === "undo" ? "check-circle" : "info")
+            name: toast.kind === "error" ? "warning" : ((toast.kind === "undo" || toast.kind === "success") ? "check-circle" : "info")
             size: 18
-            color: toast.kind === "error" ? theme.danger : theme.primary
+            color: toast.kind === "error" ? theme.danger : (toast.kind === "success" ? theme.success : theme.primary)
         }
         Text {
             text: theme.resolveRustMessage(toast.message)
-            color: toast.kind === "error" ? theme.danger : theme.textMain
+            color: toast.kind === "error" ? theme.danger : (toast.kind === "success" ? theme.success : theme.textMain)
             font.pixelSize: theme.fs(12)
             elide: Text.ElideRight
             Layout.maximumWidth: 520

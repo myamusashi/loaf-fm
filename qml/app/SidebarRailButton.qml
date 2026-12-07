@@ -15,6 +15,7 @@ Item {
     property string label: ""
     property bool showLabel: false
     property bool selected: false
+    property bool connected: false
     property bool dimmed: false
     property string dropPath: ""
     property bool acceptsTrashDrop: false
@@ -169,6 +170,33 @@ Item {
                 }
             }
         }
+
+        // Connected status badge when sidebar is collapsed.
+        Rectangle {
+            visible: btn.connected && !btn.showLabel
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.rightMargin: 7
+            anchors.bottomMargin: 7
+            width: 9
+            height: 9
+            radius: 4.5
+            color: btn.appTheme.success
+            border.width: 1.5
+            border.color: btn.selected ? btn.appTheme.primaryContainer : btn.appTheme.backdropSurface(btn.appTheme.surfaceContainer)
+        }
+    }
+
+    // Connected status indicator dot when sidebar is expanded.
+    Rectangle {
+        visible: btn.connected && btn.showLabel
+        anchors.right: parent.right
+        anchors.rightMargin: 24
+        anchors.verticalCenter: parent.verticalCenter
+        width: 8
+        height: 8
+        radius: 4
+        color: btn.appTheme.success
     }
 
     Text {
@@ -238,7 +266,7 @@ Item {
         onEntered: {
             if (btn.showLabel)
                 return;
-            var tip = (btn.showBroom && btn.overBroom) ? qsTr("Empty Trash") : btn.label;
+            var tip = (btn.showBroom && btn.overBroom) ? qsTr("Empty Trash") : (btn.connected ? (btn.label + " · " + qsTr("Connected")) : btn.label);
             if (tip.length > 0)
                 btn.tooltipShowRequested(btn, tip);
         }

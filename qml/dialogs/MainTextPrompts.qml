@@ -23,6 +23,7 @@ Item {
 
     signal itemCreated(string createdPath)
     signal selectPatternRequested(string pattern)
+    signal toastRequested(string kind, string message)
 
     visible: false
 
@@ -92,9 +93,14 @@ Item {
         if (kind === "new_folder" || kind === "new_file") {
             if (text.length === 0)
                 return;
-            var created = kind === "new_folder" ? root.coreBackend.create_folder(root.currentDirectoryPath, text) : root.coreBackend.create_file(root.currentDirectoryPath, text);
-            if (created.length > 0)
-                root.itemCreated(created);
+            var err = kind === "new_folder" ? root.coreBackend.create_folder(root.currentDirectoryPath, text) : root.coreBackend.create_file(root.currentDirectoryPath, text);
+            if (err.length > 0) {
+                root.toastRequested("error", err);
+            } else {
+                var dir = root.currentDirectoryPath;
+                var sep = dir.endsWith("/") ? "" : "/";
+                root.itemCreated(dir + sep + text);
+            }
         } else if (kind === "custom_command") {
             if (text.length === 0)
                 return;

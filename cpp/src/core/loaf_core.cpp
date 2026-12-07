@@ -28,6 +28,10 @@ namespace loaf {
         connect(mShareController, &CShareController::shareLinkError, this, &CLoafCore::share_link_error);
         connect(mShareController, &CShareController::notify, this, &CLoafCore::notify);
         connect(mDriveController, &CDriveController::drivesJsonChanged, this, &CLoafCore::drives_jsonChanged);
+        connect(mDriveController, &CDriveController::mountTableChanged, this, [this]() {
+            mNetwork->refreshMountStatus();
+            mPlaces->loadPlaces();
+        });
         connect(mDriveController, &CDriveController::notify, this, &CLoafCore::notify);
         connect(mDriveController, &CDriveController::operationFinished, this, &CLoafCore::operation_finished);
         connect(mDriveController, &CDriveController::passwordRequired, this, &CLoafCore::password_required);
@@ -525,6 +529,10 @@ namespace loaf {
 
     void CLoafCore::connect_network(const QString& id, const QString& password, bool remember) {
         mNetwork->connectProfile(id, password, remember);
+    }
+
+    void CLoafCore::connect_network_auth(const QString& id, const QString& password, bool remember, bool asGuest) {
+        mNetwork->connectProfileWithAuth(id, password, remember, asGuest);
     }
 
     void CLoafCore::disconnect_network(const QString& id) {

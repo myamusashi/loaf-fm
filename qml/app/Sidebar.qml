@@ -345,6 +345,9 @@ Rectangle {
                     Component {
                         id: railButtonComponent
                         SidebarRailButton {
+                            readonly property bool isNetworkEntry: entry.entryData.kind === "smb" || entry.entryData.kind === "network"
+                            readonly property bool isConnectedNetwork: isNetworkEntry && entry.entryData.connected === true
+
                             appTheme: theme
                             entryData: entry.entryData
                             iconName: entry.entryData.icon || "folder"
@@ -352,9 +355,10 @@ Rectangle {
                             label: theme.resolveRustMessage(entry.entryData.name)
                             showLabel: rail.expanded
                             selected: rail.activeId === entry.entryData.id
-                            dimmed: entry.isDevice ? (entry.entryData.drive.provider !== "mtp" && !entry.entryData.drive.is_mounted) : entry.entryData.missing === true || ((entry.entryData.kind === "smb" || entry.entryData.kind === "network") && entry.entryData.connected !== true)
-                            dropPath: entry.isDevice ? (entry.entryData.drive.is_mounted ? entry.entryData.path : "") : ((entry.entryData.kind === "place" || entry.entryData.kind === "bookmark" || entry.isCustomPlace || ((entry.entryData.kind === "smb" || entry.entryData.kind === "network") && entry.entryData.connected === true)) ? entry.entryData.path : "")
-                            accessibleName: label + (entry.isDevice && entry.entryData.drive.provider !== "mtp" && !entry.entryData.drive.is_mounted ? " (" + qsTr("unmounted") + ")" : "")
+                            connected: isConnectedNetwork
+                            dimmed: entry.isDevice ? (entry.entryData.drive.provider !== "mtp" && !entry.entryData.drive.is_mounted) : entry.entryData.missing === true || (isNetworkEntry && !isConnectedNetwork)
+                            dropPath: entry.isDevice ? (entry.entryData.drive.is_mounted ? entry.entryData.path : "") : ((entry.entryData.kind === "place" || entry.entryData.kind === "bookmark" || entry.isCustomPlace || isConnectedNetwork) ? entry.entryData.path : "")
+                            accessibleName: label + (entry.isDevice && entry.entryData.drive.provider !== "mtp" && !entry.entryData.drive.is_mounted ? " (" + qsTr("unmounted") + ")" : (isNetworkEntry ? " (" + (isConnectedNetwork ? qsTr("connected") : qsTr("disconnected")) + ")" : ""))
                             dropEvaluator: function (dropEvent) {
                                 return rail.evaluateDrop(dropEvent);
                             }

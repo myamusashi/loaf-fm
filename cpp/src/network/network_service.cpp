@@ -5,6 +5,15 @@
 #include "../core/util.hpp"
 #include "network_keyring.hpp"
 
+#include "qcoreapplication.h"
+#include "qelapsedtimer.h"
+#include "qmetaobject.h"
+#include "qpointer.h"
+#include "qprocess.h"
+#include "qthread.h"
+#include "qtimer.h"
+
+#include <csignal>
 #include <fcntl.h>
 #include <unistd.h>
 
@@ -252,6 +261,75 @@ namespace loaf {
         return std::format("{}://{}{}/{}", scheme, userinfo, hostPortStr, encodedPath);
     }
 
+    std::string CNetworkService::percentDecode(std::string_view value) {
+        auto hexVal = [](char c) -> int {
+            if (c >= '0' && c <= '9')
+                return c - '0';
+            if (c >= 'A' && c <= 'F')
+                return 10 + (c - 'A');
+            if (c >= 'a' && c <= 'f')
+                return 10 + (c - 'a');
+            return -1;
+        };
+        std::string out;
+        out.reserve(value.size());
+        for (std::size_t i = 0; i < value.size(); ++i) {
+            if (value[i] == '%' && i + 2 < value.size()) {
+                const int hi = hexVal(value[i + 1]);
+                const int lo = hexVal(value[i + 2]);
+                if (hi >= 0 && lo >= 0) {
+                    out.push_back(static_cast<char>((hi << 4) | lo));
+                    i += 2;
+                    continue;
+                }
+            }
+            out.push_back(value[i]);
+        }
+        return out;
+    }
+
+    EGioPrompt CNetworkService::matchGioPrompt(std::string_view tail) {
+        if (const std::size_t nl = tail.find_last_of("\r\n"); nl != std::string_view::npos)
+            tail = tail.substr(nl + 1);
+        const std::string_view trimmed = trimView(tail);
+        if (trimmed.empty() || !trimmed.ends_with(':'))
+            return EGioPrompt::None;
+        const std::string lower = toLowerCopy(trimmed);
+        if (lower == "user:" || lower.starts_with("user [") || lower.starts_with("user("))
+            return EGioPrompt::Username;
+        if (lower == "domain:" || lower.starts_with("domain [") || lower.starts_with("domain("))
+            return EGioPrompt::Domain;
+        if (lower == "password:" || lower.starts_with("password ") || lower.starts_with("password["))
+            return EGioPrompt::Password;
+        return EGioPrompt::None;
+    }
+
+    bool CNetworkService::isMountAuthError(std::string_view combinedOutput) {
+        const std::string errLower = toLowerCopy(combinedOutput);
+        return errLower.find("permission denied") != std::string::npos || errLower.find("access denied") != std::string::npos ||
+            errLower.find("authentication") != std::string::npos || errLower.find("logon failure") != std::string::npos || errLower.find("unauthorized") != std::string::npos ||
+            errLower.find("password") != std::string::npos || errLower.find("401") != std::string::npos || errLower.find("mount failed: invalid argument") != std::string::npos ||
+            errLower.find("failed to mount windows share: invalid argument") != std::string::npos;
+    }
+
+    SNetworkProfile CNetworkService::buildGuestProfile(const SNetworkProfile& profile) {
+        SNetworkProfile guest = profile;
+        guest.username        = "guest";
+        if (trimCopy(guest.domain).empty())
+            guest.domain = "WORKGROUP";
+        return guest;
+    }
+
+    std::string CNetworkService::unmountTarget(const SNetworkProfile& profile) {
+        if (const auto mp = findMountPoint(profile)) {
+            const std::string gvfs  = gvfsDir().string();
+            const std::string mpStr = mp->string();
+            if (mpStr.starts_with(gvfs) && mpStr.size() > gvfs.size() && mpStr[gvfs.size()] == '/')
+                return mpStr;
+        }
+        return buildUri(profile);
+    }
+
     std::optional<SSmbMountEntry> CNetworkService::parseSmbMountEntry(std::string_view name) {
         if (!name.starts_with("smb-share:"))
             return std::nullopt;
@@ -426,7 +504,7 @@ namespace loaf {
                         continue;
                     if (normalizedServer(parsed->server) != host)
                         continue;
-                    if (!wantShare.empty() && !eqIgnoreCase(parsed->share, wantShare))
+                    if (!wantShare.empty() && !eqIgnoreCase(parsed->share, wantShare) && !eqIgnoreCase(percentDecode(parsed->share), wantShare))
                         continue;
                     if (port && parsed->port && *port != *parsed->port)
                         continue;
@@ -457,7 +535,363 @@ namespace loaf {
         return std::nullopt;
     }
 
-    SMountResult CNetworkService::mountProfile(const SNetworkProfile& profile, std::optional<std::string_view> password, bool remember) {
+    namespace {
+
+        struct SGioMountAttempt {
+            QString     gioProgram;
+            QString     uri;
+            bool        anonymous = false;
+            std::string username;
+            std::string domain;
+            std::string password;
+            int         timeoutMs = 15000;
+        };
+
+        struct SGioAttemptResult {
+            bool        ok       = false;
+            bool        authFail = false;
+            std::string stdoutText;
+            std::string stderrText;
+        };
+
+        SNetworkProfile buildAnonymousProfile(const SNetworkProfile& profile) {
+            SNetworkProfile anon = profile;
+            anon.username.clear();
+            anon.domain.clear();
+            return anon;
+        }
+
+        void handleInteractivePromptChunk(QProcess* proc, std::string& promptBuf, int& passwordSent, int& promptCount, bool& rejectedAfterPassword, const SGioMountAttempt& attempt,
+                                          std::string_view chunk) {
+            if (proc == nullptr || attempt.anonymous || chunk.empty())
+                return;
+            promptBuf.append(chunk.data(), chunk.size());
+            if (promptBuf.size() > 4096)
+                promptBuf.erase(0, promptBuf.size() - 1024);
+
+            const EGioPrompt prompt = CNetworkService::matchGioPrompt(promptBuf);
+            if (prompt == EGioPrompt::None)
+                return;
+
+            promptBuf.clear();
+            if (++promptCount > 8) {
+                rejectedAfterPassword = true;
+                proc->closeWriteChannel();
+                return;
+            }
+
+            if (prompt == EGioPrompt::Username) {
+                QByteArray line = QByteArray::fromStdString(attempt.username);
+                line.append('\n');
+                proc->write(line);
+            } else if (prompt == EGioPrompt::Domain) {
+                QByteArray line = QByteArray::fromStdString(attempt.domain);
+                line.append('\n');
+                proc->write(line);
+            } else if (prompt == EGioPrompt::Password) {
+                if (passwordSent == 0) {
+                    ++passwordSent;
+                    QByteArray line = QByteArray::fromStdString(attempt.password);
+                    line.append('\n');
+                    proc->write(line);
+                } else {
+                    rejectedAfterPassword = true;
+                    proc->closeWriteChannel();
+                }
+            }
+        }
+
+        SGioAttemptResult runGioMountSync(const SGioMountAttempt& attempt) {
+            QProcess    proc;
+            QStringList args{QStringLiteral("mount")};
+            if (attempt.anonymous)
+                args.append(QStringLiteral("--anonymous"));
+            args.append(attempt.uri);
+
+            proc.setProgram(attempt.gioProgram);
+            proc.setArguments(args);
+            QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+            env.insert(QStringLiteral("LC_ALL"), QStringLiteral("C"));
+            env.insert(QStringLiteral("LANG"), QStringLiteral("C"));
+            proc.setProcessEnvironment(env);
+            proc.setChildProcessModifier([]() { ::setsid(); });
+            proc.start();
+
+            if (!proc.waitForStarted(std::min(attempt.timeoutMs, 5000)))
+                return {false, false, {}, proc.errorString().toStdString()};
+
+            if (attempt.anonymous)
+                proc.closeWriteChannel();
+
+            std::string   stdoutAll;
+            std::string   stderrAll;
+            std::string   promptBuf;
+            int           passwordSent          = 0;
+            int           promptCount           = 0;
+            bool          rejectedAfterPassword = false;
+            QElapsedTimer timer;
+            timer.start();
+
+            auto drain = [&]() {
+                const QByteArray outChunk = proc.readAllStandardOutput();
+                if (!outChunk.isEmpty()) {
+                    const std::string_view sv(outChunk.constData(), static_cast<std::size_t>(outChunk.size()));
+                    stdoutAll.append(sv.data(), sv.size());
+                    handleInteractivePromptChunk(&proc, promptBuf, passwordSent, promptCount, rejectedAfterPassword, attempt, sv);
+                }
+                const QByteArray errChunk = proc.readAllStandardError();
+                if (!errChunk.isEmpty()) {
+                    const std::string_view sv(errChunk.constData(), static_cast<std::size_t>(errChunk.size()));
+                    stderrAll.append(sv.data(), sv.size());
+                    handleInteractivePromptChunk(&proc, promptBuf, passwordSent, promptCount, rejectedAfterPassword, attempt, sv);
+                }
+            };
+
+            while (proc.state() != QProcess::NotRunning) {
+                const qint64 remaining = static_cast<qint64>(attempt.timeoutMs) - timer.elapsed();
+                if (remaining <= 0) {
+                    const qint64 pid = proc.processId();
+                    if (pid > 0)
+                        (void)::kill(-static_cast<pid_t>(pid), SIGKILL);
+                    proc.kill();
+                    proc.waitForFinished(1000);
+                    drain();
+                    return {false, rejectedAfterPassword, stdoutAll, "Command timed out"};
+                }
+                (void)proc.waitForReadyRead(static_cast<int>(std::min<qint64>(remaining, 150)));
+                drain();
+            }
+            drain();
+
+            const bool ok       = proc.exitStatus() == QProcess::NormalExit && proc.exitCode() == 0;
+            const bool authFail = !ok && (rejectedAfterPassword || CNetworkService::isMountAuthError(stderrAll + " " + stdoutAll));
+            return {ok, authFail, stdoutAll, stderrAll};
+        }
+
+        class CGioMountRunner : public QObject {
+          public:
+            static void start(SGioMountAttempt attempt, std::move_only_function<void(SGioAttemptResult)> onFinished) {
+                QObject* owner = QCoreApplication::instance();
+                if (owner == nullptr) {
+                    if (onFinished)
+                        onFinished(SGioAttemptResult{false, false, {}, "Qt application event loop unavailable"});
+                    return;
+                }
+                if (QThread::currentThread() != owner->thread()) {
+                    QPointer<QObject> guard(owner);
+                    QMetaObject::invokeMethod(
+                        owner,
+                        [guard, attempt = std::move(attempt), onFinished = std::move(onFinished)]() mutable {
+                            if (!guard) {
+                                if (onFinished)
+                                    onFinished(SGioAttemptResult{false, false, {}, "Cancelled"});
+                                return;
+                            }
+                            auto* runner = new CGioMountRunner(std::move(attempt), std::move(onFinished), guard.data());
+                            runner->launch();
+                        },
+                        Qt::QueuedConnection);
+                    return;
+                }
+                auto* runner = new CGioMountRunner(std::move(attempt), std::move(onFinished), owner);
+                runner->launch();
+            }
+
+          private:
+            CGioMountRunner(SGioMountAttempt attempt, std::move_only_function<void(SGioAttemptResult)> onFinished, QObject* parent) :
+                QObject(parent), mAttempt(std::move(attempt)), mCallback(std::move(onFinished)) {}
+
+            void launch() {
+                mProcess = new QProcess(this);
+                QStringList args{QStringLiteral("mount")};
+                if (mAttempt.anonymous)
+                    args.append(QStringLiteral("--anonymous"));
+                args.append(mAttempt.uri);
+
+                mProcess->setProgram(mAttempt.gioProgram);
+                mProcess->setArguments(args);
+                QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+                env.insert(QStringLiteral("LC_ALL"), QStringLiteral("C"));
+                env.insert(QStringLiteral("LANG"), QStringLiteral("C"));
+                mProcess->setProcessEnvironment(env);
+                mProcess->setChildProcessModifier([]() { ::setsid(); });
+
+                connect(mProcess, &QProcess::readyReadStandardOutput, this, [this]() { drainPipes(); });
+                connect(mProcess, &QProcess::readyReadStandardError, this, [this]() { drainPipes(); });
+                connect(mProcess, &QProcess::started, this, [this]() {
+                    if (mProcess != nullptr && mAttempt.anonymous)
+                        mProcess->closeWriteChannel();
+                });
+                connect(mProcess, &QProcess::errorOccurred, this, [this](QProcess::ProcessError err) {
+                    if (err == QProcess::FailedToStart) {
+                        const std::string msg = mProcess != nullptr ? mProcess->errorString().toStdString() : std::string("Failed to start gio");
+                        finish(false, msg);
+                    }
+                });
+                connect(mProcess, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this, [this](int exitCode, QProcess::ExitStatus status) {
+                    drainPipes();
+                    const bool ok = !mTimedOut && status == QProcess::NormalExit && exitCode == 0;
+                    finish(ok, {});
+                });
+
+                if (mAttempt.timeoutMs > 0) {
+                    mTimer = new QTimer(this);
+                    mTimer->setSingleShot(true);
+                    connect(mTimer, &QTimer::timeout, this, [this]() {
+                        if (mFinished)
+                            return;
+                        mTimedOut = true;
+                        if (mProcess != nullptr && mProcess->state() != QProcess::NotRunning) {
+                            const qint64 pid = mProcess->processId();
+                            if (pid > 0)
+                                (void)::kill(-static_cast<pid_t>(pid), SIGKILL);
+                            mProcess->kill();
+                        } else {
+                            finish(false, "Command timed out");
+                        }
+                    });
+                    mTimer->start(mAttempt.timeoutMs);
+                }
+
+                mProcess->start();
+            }
+
+            void drainPipes() {
+                if (mProcess == nullptr)
+                    return;
+                const QByteArray outChunk = mProcess->readAllStandardOutput();
+                if (!outChunk.isEmpty()) {
+                    const std::string_view sv(outChunk.constData(), static_cast<std::size_t>(outChunk.size()));
+                    mStdout.append(sv.data(), sv.size());
+                    handleInteractivePromptChunk(mProcess, mPromptBuf, mPasswordSent, mPromptCount, mRejectedAfterPassword, mAttempt, sv);
+                }
+                const QByteArray errChunk = mProcess->readAllStandardError();
+                if (!errChunk.isEmpty()) {
+                    const std::string_view sv(errChunk.constData(), static_cast<std::size_t>(errChunk.size()));
+                    mStderr.append(sv.data(), sv.size());
+                    handleInteractivePromptChunk(mProcess, mPromptBuf, mPasswordSent, mPromptCount, mRejectedAfterPassword, mAttempt, sv);
+                }
+            }
+
+            void finish(bool ok, const std::string& fallbackErr) {
+                if (mFinished)
+                    return;
+                mFinished = true;
+                if (mTimer != nullptr)
+                    mTimer->stop();
+                std::string errText = mStderr;
+                if (errText.empty() && !fallbackErr.empty())
+                    errText = fallbackErr;
+                else if (mTimedOut && errText.empty())
+                    errText = "Command timed out";
+                const bool authFail = !ok && (mRejectedAfterPassword || CNetworkService::isMountAuthError(errText + " " + mStdout));
+                auto       cb       = std::move(mCallback);
+                if (cb)
+                    cb(SGioAttemptResult{ok, authFail, std::move(mStdout), std::move(errText)});
+                deleteLater();
+            }
+
+            SGioMountAttempt                                 mAttempt;
+            std::move_only_function<void(SGioAttemptResult)> mCallback;
+            QProcess*                                        mProcess = nullptr;
+            QTimer*                                          mTimer   = nullptr;
+            std::string                                      mStdout;
+            std::string                                      mStderr;
+            std::string                                      mPromptBuf;
+            int                                              mPasswordSent          = 0;
+            int                                              mPromptCount           = 0;
+            bool                                             mRejectedAfterPassword = false;
+            bool                                             mTimedOut              = false;
+            bool                                             mFinished              = false;
+        };
+
+        std::vector<SGioMountAttempt> buildMountAttempts(const SNetworkProfile& profile, const std::string& resolvedPw, bool hasExplicitPw, EMountAuthMode mode,
+                                                         const QString& gioProgram) {
+            std::vector<SGioMountAttempt> attempts;
+            const std::string             user   = trimCopy(profile.username);
+            const std::string             domain = trimCopy(profile.domain);
+
+            if (mode == EMountAuthMode::Guest) {
+                const SNetworkProfile anon = buildAnonymousProfile(profile);
+                attempts.push_back(SGioMountAttempt{gioProgram, QString::fromStdString(CNetworkService::buildUri(anon)), true, {}, {}, {}});
+                if (profile.protocol == ENetworkProtocol::Smb) {
+                    const SNetworkProfile guest = CNetworkService::buildGuestProfile(profile);
+                    attempts.push_back(SGioMountAttempt{gioProgram, QString::fromStdString(CNetworkService::buildUri(guest)), false, guest.username, guest.domain, {}});
+                }
+                return attempts;
+            }
+
+            if (mode == EMountAuthMode::ExplicitPassword || hasExplicitPw || !resolvedPw.empty()) {
+                attempts.push_back(SGioMountAttempt{gioProgram, QString::fromStdString(CNetworkService::buildUri(profile)), false, user, domain, resolvedPw});
+                return attempts;
+            }
+
+            if (user.empty()) {
+                attempts.push_back(SGioMountAttempt{gioProgram, QString::fromStdString(CNetworkService::buildUri(profile)), true, {}, {}, {}});
+                if (profile.protocol == ENetworkProtocol::Smb) {
+                    const SNetworkProfile guest = CNetworkService::buildGuestProfile(profile);
+                    attempts.push_back(SGioMountAttempt{gioProgram, QString::fromStdString(CNetworkService::buildUri(guest)), false, guest.username, guest.domain, {}});
+                }
+                return attempts;
+            }
+
+            // Username configured with no stored password: try empty password first before prompting.
+            attempts.push_back(SGioMountAttempt{gioProgram, QString::fromStdString(CNetworkService::buildUri(profile)), false, user, domain, {}});
+            return attempts;
+        }
+
+        void runMountAttemptsAsync(SNetworkProfile profile, std::vector<SGioMountAttempt> attempts, std::size_t idx, std::string resolvedPw, bool hasExplicitPw, bool remember,
+                                   std::move_only_function<void(SMountResult)> onFinished) {
+            if (idx >= attempts.size()) {
+                if (onFinished)
+                    onFinished(SMountResult{false, true, {}, "Authentication required"});
+                return;
+            }
+            const SGioMountAttempt current = attempts[idx];
+            CGioMountRunner::start(
+                current,
+                [profile = std::move(profile), attempts = std::move(attempts), idx, resolvedPw = std::move(resolvedPw), hasExplicitPw, remember,
+                 onFinished = std::move(onFinished)](SGioAttemptResult res) mutable {
+                    if (res.ok) {
+                        auto completeMount = [profile, onFinished = std::move(onFinished)]() mutable {
+                            const auto mp = CNetworkService::findMountPoint(profile);
+                            if (onFinished)
+                                onFinished(SMountResult{true, false, mp ? mp->string() : std::string{}, {}});
+                        };
+                        if (remember && hasExplicitPw && !resolvedPw.empty()) {
+                            CNetworkKeyring::startStorePassword(profile, resolvedPw, [completeMount = std::move(completeMount)](bool) mutable { completeMount(); });
+                            return;
+                        }
+                        completeMount();
+                        return;
+                    }
+
+                    if (const auto mp = CNetworkService::findMountPoint(profile)) {
+                        if (onFinished)
+                            onFinished(SMountResult{true, false, mp->string(), {}});
+                        return;
+                    }
+
+                    if (res.authFail && idx + 1 < attempts.size()) {
+                        runMountAttemptsAsync(std::move(profile), std::move(attempts), idx + 1, std::move(resolvedPw), hasExplicitPw, remember, std::move(onFinished));
+                        return;
+                    }
+
+                    if (res.authFail) {
+                        if (onFinished)
+                            onFinished(SMountResult{false, true, {}, trimCopy(res.stderrText)});
+                        return;
+                    }
+
+                    const std::string errMsg = trimCopy(res.stderrText);
+                    if (onFinished)
+                        onFinished(SMountResult{false, false, {}, errMsg.empty() ? "Could not mount network share" : errMsg});
+                });
+        }
+
+    } // namespace
+
+    SMountResult CNetworkService::mountProfile(const SNetworkProfile& profile, std::optional<std::string_view> password, bool remember, EMountAuthMode mode) {
         if (const auto existing = findMountPoint(profile))
             return {true, false, existing->string(), {}};
 
@@ -466,48 +900,36 @@ namespace loaf {
             return {false, false, {}, "gio is not installed"};
 
         std::string resolvedPw;
-        bool        hasExplicitPw = password.has_value() && !password->empty();
+        const bool  hasExplicitPw = (mode == EMountAuthMode::ExplicitPassword) ? password.has_value() : (password.has_value() && !password->empty());
         if (hasExplicitPw) {
             resolvedPw = std::string(*password);
-        } else if (const auto cached = CNetworkKeyring::lookupPassword(profile)) {
-            resolvedPw = *cached;
+        } else if (mode == EMountAuthMode::Auto) {
+            if (const auto cached = CNetworkKeyring::lookupPassword(profile))
+                resolvedPw = *cached;
         }
 
-        const QString uri = QString::fromStdString(buildUri(profile));
-        QStringList   args{QStringLiteral("mount")};
-        if (resolvedPw.empty() && trimCopy(profile.username).empty())
-            args.append(QStringLiteral("--anonymous"));
-        args.append(uri);
+        const QString     gioProgram = QString::fromStdString(gio->string());
+        const auto        attempts   = buildMountAttempts(profile, resolvedPw, hasExplicitPw, mode, gioProgram);
+        SGioAttemptResult lastRes;
 
-        std::optional<QByteArray> stdinBuf;
-        if (!resolvedPw.empty()) {
-            // gio mount prompts sequentially (User/Domain/Password as needed);
-            // when URI already embeds user/domain, stdin supplies the password line.
-            QByteArray buf = QByteArray::fromStdString(resolvedPw);
-            buf.append('\n');
-            stdinBuf = std::move(buf);
+        for (std::size_t i = 0; i < attempts.size(); ++i) {
+            lastRes = runGioMountSync(attempts[i]);
+            if (lastRes.ok) {
+                if (remember && hasExplicitPw && !resolvedPw.empty())
+                    (void)CNetworkKeyring::storePassword(profile, resolvedPw);
+                const auto mp = findMountPoint(profile);
+                return {true, false, mp ? mp->string() : std::string{}, {}};
+            }
+            if (const auto mp = findMountPoint(profile))
+                return {true, false, mp->string(), {}};
+            if (!lastRes.authFail)
+                break;
         }
 
-        const auto res = runCapture(QString::fromStdString(gio->string()), args, stdinBuf ? std::optional<QByteArrayView>(*stdinBuf) : std::nullopt, 15000, true);
-        if (res.ok) {
-            if (remember && hasExplicitPw)
-                (void)CNetworkKeyring::storePassword(profile, resolvedPw);
-            const auto mp = findMountPoint(profile);
-            return {true, false, mp ? mp->string() : std::string{}, {}};
-        }
+        if (lastRes.authFail)
+            return {false, true, {}, trimCopy(lastRes.stderrText)};
 
-        const std::string errLower = toLowerCopy(res.stderrText + " " + res.stdoutText);
-        const bool        authFail = errLower.find("permission denied") != std::string::npos || errLower.find("authentication") != std::string::npos ||
-            errLower.find("logon failure") != std::string::npos || errLower.find("unauthorized") != std::string::npos || errLower.find("password") != std::string::npos ||
-            errLower.find("401") != std::string::npos || errLower.find("mount failed: invalid argument") != std::string::npos;
-        if (authFail)
-            return {false, true, {}, trimCopy(res.stderrText)};
-
-        // Might already be mounted despite non-zero exit ("Location is already mounted").
-        if (const auto mp = findMountPoint(profile))
-            return {true, false, mp->string(), {}};
-
-        const std::string errMsg = trimCopy(res.stderrText);
+        const std::string errMsg = trimCopy(lastRes.stderrText);
         return {false, false, {}, errMsg.empty() ? "Could not mount network share" : errMsg};
     }
 
@@ -515,8 +937,8 @@ namespace loaf {
         const auto gio = which("gio");
         if (!gio)
             return std::unexpected(SError::notFound("gio is not installed"));
-        const QString uri = QString::fromStdString(buildUri(profile));
-        const auto    res = runCapture(QString::fromStdString(gio->string()), {QStringLiteral("mount"), QStringLiteral("-u"), uri}, std::nullopt, 8000, true);
+        const QString target = QString::fromStdString(unmountTarget(profile));
+        const auto    res    = runCapture(QString::fromStdString(gio->string()), {QStringLiteral("mount"), QStringLiteral("-u"), target}, std::nullopt, 8000, true);
         if (!res.ok) {
             const std::string err = trimCopy(res.stderrText);
             return std::unexpected(SError::io(err.empty() ? "Could not unmount network share" : err));
@@ -524,67 +946,8 @@ namespace loaf {
         return {};
     }
 
-    namespace {
-
-        void finishAsyncMount(const SNetworkProfile& profile, const std::string& resolvedPw, bool hasExplicitPw, bool remember, const QString& gioProgram,
-                              std::move_only_function<void(SMountResult)> onFinished) {
-            const QString uri = QString::fromStdString(CNetworkService::buildUri(profile));
-            QStringList   args{QStringLiteral("mount")};
-            if (resolvedPw.empty() && trimCopy(profile.username).empty())
-                args.append(QStringLiteral("--anonymous"));
-            args.append(uri);
-
-            SAsyncProcessSpec spec;
-            spec.program   = gioProgram;
-            spec.args      = std::move(args);
-            spec.timeoutMs = 15000;
-            spec.cLocale   = true;
-            if (!resolvedPw.empty()) {
-                QByteArray buf = QByteArray::fromStdString(resolvedPw);
-                buf.append('\n');
-                spec.stdinData = std::move(buf);
-            }
-
-            CAsyncProcess::start(std::move(spec), [profile, resolvedPw, hasExplicitPw, remember, onFinished = std::move(onFinished)](SAsyncProcessResult res) mutable {
-                if (res.ok) {
-                    auto completeMount = [profile, onFinished = std::move(onFinished)]() mutable {
-                        const auto mp = CNetworkService::findMountPoint(profile);
-                        if (onFinished)
-                            onFinished(SMountResult{true, false, mp ? mp->string() : std::string{}, {}});
-                    };
-                    if (remember && hasExplicitPw && !resolvedPw.empty()) {
-                        CNetworkKeyring::startStorePassword(profile, resolvedPw, [completeMount = std::move(completeMount)](bool) mutable { completeMount(); });
-                        return;
-                    }
-                    completeMount();
-                    return;
-                }
-
-                const std::string errLower = toLowerCopy(res.stderrText + " " + res.stdoutText);
-                const bool        authFail = errLower.find("permission denied") != std::string::npos || errLower.find("authentication") != std::string::npos ||
-                    errLower.find("logon failure") != std::string::npos || errLower.find("unauthorized") != std::string::npos || errLower.find("password") != std::string::npos ||
-                    errLower.find("401") != std::string::npos || errLower.find("mount failed: invalid argument") != std::string::npos;
-                if (authFail) {
-                    if (onFinished)
-                        onFinished(SMountResult{false, true, {}, trimCopy(res.stderrText)});
-                    return;
-                }
-
-                if (const auto mp = CNetworkService::findMountPoint(profile)) {
-                    if (onFinished)
-                        onFinished(SMountResult{true, false, mp->string(), {}});
-                    return;
-                }
-
-                const std::string errMsg = trimCopy(res.stderrText);
-                if (onFinished)
-                    onFinished(SMountResult{false, false, {}, errMsg.empty() ? "Could not mount network share" : errMsg});
-            });
-        }
-
-    } // namespace
-
-    void CNetworkService::startMountProfile(SNetworkProfile profile, std::optional<std::string> password, bool remember, std::move_only_function<void(SMountResult)> onFinished) {
+    void CNetworkService::startMountProfile(SNetworkProfile profile, std::optional<std::string> password, bool remember, std::move_only_function<void(SMountResult)> onFinished,
+                                            EMountAuthMode mode) {
         if (const auto existing = findMountPoint(profile)) {
             if (onFinished)
                 onFinished(SMountResult{true, false, existing->string(), {}});
@@ -597,14 +960,19 @@ namespace loaf {
             return;
         }
         const QString gioProgram    = QString::fromStdString(gio->string());
-        const bool    hasExplicitPw = password.has_value() && !password->empty();
-        if (hasExplicitPw) {
-            finishAsyncMount(profile, *password, true, remember, gioProgram, std::move(onFinished));
+        const bool    hasExplicitPw = (mode == EMountAuthMode::ExplicitPassword) ? password.has_value() : (password.has_value() && !password->empty());
+        if (hasExplicitPw || mode != EMountAuthMode::Auto) {
+            const std::string pw       = password.value_or(std::string{});
+            auto              attempts = buildMountAttempts(profile, pw, hasExplicitPw, mode, gioProgram);
+            runMountAttemptsAsync(std::move(profile), std::move(attempts), 0, pw, hasExplicitPw, remember, std::move(onFinished));
             return;
         }
-        CNetworkKeyring::startLookupPassword(profile, [profile, remember, gioProgram, onFinished = std::move(onFinished)](std::optional<std::string> cachedPw) mutable {
-            finishAsyncMount(profile, cachedPw.value_or(std::string{}), false, remember, gioProgram, std::move(onFinished));
-        });
+        CNetworkKeyring::startLookupPassword(
+            profile, [profile = std::move(profile), remember, gioProgram, mode, onFinished = std::move(onFinished)](std::optional<std::string> cachedPw) mutable {
+                const std::string pw       = cachedPw.value_or(std::string{});
+                auto              attempts = buildMountAttempts(profile, pw, false, mode, gioProgram);
+                runMountAttemptsAsync(std::move(profile), std::move(attempts), 0, pw, false, remember, std::move(onFinished));
+            });
     }
 
     void CNetworkService::startUnmountProfile(SNetworkProfile profile, std::move_only_function<void(TResult<void>)> onFinished) {
@@ -616,7 +984,7 @@ namespace loaf {
         }
         SAsyncProcessSpec spec;
         spec.program   = QString::fromStdString(gio->string());
-        spec.args      = {QStringLiteral("mount"), QStringLiteral("-u"), QString::fromStdString(buildUri(profile))};
+        spec.args      = {QStringLiteral("mount"), QStringLiteral("-u"), QString::fromStdString(unmountTarget(profile))};
         spec.timeoutMs = 8000;
         spec.cLocale   = true;
         CAsyncProcess::start(std::move(spec), [onFinished = std::move(onFinished)](SAsyncProcessResult res) mutable {

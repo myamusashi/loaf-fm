@@ -29,9 +29,10 @@ LoafDialog {
             window.cancelDriveOpen();
     }
 
+    readonly property bool isNetwork: request.kind === "network" || request.kind === "smb"
     readonly property bool needsRepeat: request.kind === "compress"
     readonly property bool mismatch: needsRepeat && pwRepeat.text.length > 0 && pwRepeat.text !== pwField.text
-    readonly property bool canAccept: pwField.text.length > 0 && (!needsRepeat || pwRepeat.text === pwField.text)
+    readonly property bool canAccept: isNetwork || (pwField.text.length > 0 && (!needsRepeat || pwRepeat.text === pwField.text))
 
     function accept() {
         var pw = pwField.text;
@@ -47,7 +48,16 @@ LoafDialog {
         else if (r.kind === "luks")
             core.unlock_drive(r.device, pw, rememberBox.checked);
         else if (r.kind === "network" || r.kind === "smb")
-            core.connect_network(r.id, pw, rememberBox.checked);
+            core.connect_network_auth(r.id, pw, rememberBox.checked, false);
+    }
+
+    function acceptGuest() {
+        var r = request;
+        if (r.kind !== "smb")
+            return;
+        submitting = true;
+        close();
+        core.connect_network_auth(r.id, "", false, true);
     }
 
     function promptText() {
@@ -76,7 +86,7 @@ LoafDialog {
         id: pwField
         Layout.fillWidth: true
         echoMode: TextInput.Password
-        placeholderText: qsTr("Password")
+        placeholderText: passwordModal.isNetwork ? qsTr("Password (leave empty if none)") : qsTr("Password")
         color: theme.textMain
         onAccepted: passwordModal.needsRepeat ? pwRepeat.forceActiveFocus() : passwordModal.accept()
     }
@@ -102,6 +112,12 @@ LoafDialog {
     }
     RowLayout {
         Layout.fillWidth: true
+        LoafButton {
+            visible: passwordModal.request.kind === "smb"
+            text: qsTr("Connect as Guest")
+            variant: "tonal"
+            onClicked: passwordModal.acceptGuest()
+        }
         Item {
             Layout.fillWidth: true
         }

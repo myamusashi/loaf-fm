@@ -282,6 +282,8 @@ QtObject {
     readonly property color danger: isDark ? "#e8a191" : "#a33d2a"
     readonly property color dangerContainer: isDark ? "#4d211a" : "#f5ded6"
     readonly property color dangerFg: isDark ? "#690005" : "#ffffff"
+    readonly property color success: isDark ? "#7dd89b" : "#1f7a43"
+    readonly property color successContainer: isDark ? "#193826" : "#d8f3e2"
     readonly property color track: isDark ? activePalette.darkSurfaceHighest : activePalette.lightSurfaceHigh
     readonly property color borderSubtle: outlineVariant
     readonly property color separator: outlineVariant

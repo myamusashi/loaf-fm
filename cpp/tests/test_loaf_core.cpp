@@ -16,6 +16,8 @@
 
 #include <algorithm>
 #include <fstream>
+#include <sys/stat.h>
+#include <unistd.h>
 
 namespace loaf {
 
@@ -38,7 +40,9 @@ namespace loaf {
         void operationTrackerPublishesProgressBusyAndCancellation();
         void networkControllerSavesUpdatesAndRemovesProfiles();
         void placesControllerHidesReordersAndResetsPlaces();
+        void placesControllerReportsConnectedNetworkProfiles();
         void fileOperationsControllerCreatesRenamesAndChecksConflicts();
+        void fileOperationsControllerFormatsReadOnlyPermissionErrors();
     };
 
     void CLoafCoreTest::fileOperationsAcceptOnlyLocalPaths() {
@@ -361,6 +365,66 @@ namespace loaf {
             qputenv("XDG_CONFIG_HOME", oldXdg);
     }
 
+    void CLoafCoreTest::placesControllerReportsConnectedNetworkProfiles() {
+        QTemporaryDir cfgDir;
+        QTemporaryDir rtDir;
+        QVERIFY(cfgDir.isValid());
+        QVERIFY(rtDir.isValid());
+        const QByteArray            oldXdg   = qgetenv("XDG_CONFIG_HOME");
+        const QByteArray            oldRt    = qgetenv("XDG_RUNTIME_DIR");
+        const std::filesystem::path mountDir = std::filesystem::path(rtDir.path().toStdString()) / "gvfs/smb-share:domain=WORKGROUP,server=win.local,share=public,user=guest";
+        std::filesystem::create_directories(mountDir);
+        qputenv("XDG_CONFIG_HOME", cfgDir.path().toUtf8());
+        qputenv("XDG_RUNTIME_DIR", rtDir.path().toUtf8());
+
+        SNetworkProfile connectedProf;
+        connectedProf.id       = "p-conn";
+        connectedProf.protocol = ENetworkProtocol::Smb;
+        connectedProf.name     = "Win Public";
+        connectedProf.server   = "win.local";
+        connectedProf.share    = "Public";
+
+        SNetworkProfile offlineProf;
+        offlineProf.id       = "p-off";
+        offlineProf.protocol = ENetworkProtocol::Smb;
+        offlineProf.name     = "Offline NAS";
+        offlineProf.server   = "offline.local";
+        offlineProf.share    = "Data";
+
+        CPlacesController places([&]() { return SPlacesContext{QStringLiteral("Workstation"), QStringLiteral("host"), QStringLiteral("desktop"), {connectedProf, offlineProf}}; });
+        QSignalSpy        spy(&places, &CPlacesController::placesJsonChanged);
+        places.loadPlaces();
+        QVERIFY(spy.wait(3000));
+
+        bool foundConn = false;
+        bool foundOff  = false;
+        for (const QJsonValue& v : QJsonDocument::fromJson(places.placesJson().toUtf8()).array()) {
+            const QJsonObject o = v.toObject();
+            if (o.value(QStringLiteral("profile_id")).toString() == QLatin1StringView("p-conn")) {
+                foundConn = true;
+                QCOMPARE(o.value(QStringLiteral("connected")).toBool(), true);
+                QCOMPARE(o.value(QStringLiteral("path")).toString(), QString::fromStdString(mountDir.string()));
+                QCOMPARE(o.value(QStringLiteral("server")).toString(), QStringLiteral("win.local"));
+                QCOMPARE(o.value(QStringLiteral("share")).toString(), QStringLiteral("Public"));
+            } else if (o.value(QStringLiteral("profile_id")).toString() == QLatin1StringView("p-off")) {
+                foundOff = true;
+                QCOMPARE(o.value(QStringLiteral("connected")).toBool(), false);
+                QCOMPARE(o.value(QStringLiteral("path")).toString(), QStringLiteral("smb://offline.local/Data"));
+            }
+        }
+        QVERIFY(foundConn);
+        QVERIFY(foundOff);
+
+        if (oldXdg.isEmpty())
+            qunsetenv("XDG_CONFIG_HOME");
+        else
+            qputenv("XDG_CONFIG_HOME", oldXdg);
+        if (oldRt.isEmpty())
+            qunsetenv("XDG_RUNTIME_DIR");
+        else
+            qputenv("XDG_RUNTIME_DIR", oldRt);
+    }
+
     void CLoafCoreTest::fileOperationsControllerCreatesRenamesAndChecksConflicts() {
         QTemporaryDir tmpDir;
         QVERIFY(tmpDir.isValid());
@@ -384,6 +448,31 @@ namespace loaf {
         const QJsonArray conflicts = QJsonDocument::fromJson(ops.checkConflicts(pathsJson, root + QStringLiteral("/sub")).toUtf8()).array();
         QCOMPARE(conflicts.size(), 1);
         QCOMPARE(conflicts.at(0).toObject().value(QStringLiteral("name")).toString(), QStringLiteral("renamed.txt"));
+    }
+
+    void CLoafCoreTest::fileOperationsControllerFormatsReadOnlyPermissionErrors() {
+        if (::geteuid() == 0)
+            QSKIP("Root bypasses POSIX directory write permission checks");
+
+        QTemporaryDir tmpDir;
+        QVERIFY(tmpDir.isValid());
+        const std::filesystem::path roDir = std::filesystem::path(tmpDir.path().toStdString()) / "readonly";
+        std::filesystem::create_directories(roDir);
+        QVERIFY(writeAtomic(roDir / "existing.txt", std::string_view{"data"}).has_value());
+        QCOMPARE(::chmod(roDir.c_str(), 0555), 0);
+
+        COperationTracker         tracker;
+        CFileOperationsController ops(&tracker);
+        const QString             roPath = QString::fromStdString(roDir.string());
+
+        const auto                keyOf = [](const QString& json) { return QJsonDocument::fromJson(json.toUtf8()).object().value(QStringLiteral("key")).toString(); };
+
+        QCOMPARE(keyOf(ops.createFolder(roPath, QStringLiteral("blocked"))), QStringLiteral("notify.write-forbidden"));
+        QCOMPARE(keyOf(ops.createFile(roPath, QStringLiteral("blocked.txt"))), QStringLiteral("notify.write-forbidden"));
+        QCOMPARE(keyOf(ops.createSymlink(QStringLiteral("/tmp"), roPath + QStringLiteral("/link"))), QStringLiteral("notify.write-forbidden"));
+        QCOMPARE(keyOf(ops.renameItem(roPath + QStringLiteral("/existing.txt"), QStringLiteral("moved.txt"))), QStringLiteral("notify.write-forbidden"));
+
+        QCOMPARE(::chmod(roDir.c_str(), 0755), 0);
     }
 
 } // namespace loaf

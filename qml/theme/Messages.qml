@@ -77,6 +77,12 @@ QtObject {
             return qsTr("“%1” already exists");
         case "notify.create-error":
             return qsTr("Could not create “%1”: %2");
+        case "notify.read-only":
+            return qsTr("This folder is read-only and cannot be modified");
+        case "notify.share-read-only":
+            return qsTr("This shared folder is read-only or forbids creating and modifying items");
+        case "notify.write-forbidden":
+            return qsTr("Permission denied: you don't have permission to modify this folder");
         case "notify.renamed":
             return qsTr("%n item(s) renamed", "", Number(a[0]) || 0);
         case "notify.cloudflared-installed":

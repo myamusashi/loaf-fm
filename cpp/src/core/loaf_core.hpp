@@ -184,6 +184,7 @@ namespace loaf {
                                                  const QString& username, const QString& domain, int port, bool ssl);
         Q_INVOKABLE void    remove_network_profile(const QString& id);
         Q_INVOKABLE void    connect_network(const QString& id, const QString& password, bool remember);
+        Q_INVOKABLE void    connect_network_auth(const QString& id, const QString& password, bool remember, bool asGuest);
         Q_INVOKABLE void    disconnect_network(const QString& id);
         Q_INVOKABLE void    refresh_smb_discovery();
         Q_INVOKABLE void    set_smb_discovery_enabled(bool enabled);

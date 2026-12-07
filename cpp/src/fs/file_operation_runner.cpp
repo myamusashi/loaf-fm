@@ -26,7 +26,7 @@ namespace loaf {
                 return {EErrorCode::AlreadyExists, std::generic_category().message(errNo)};
             if (errNo == ENOENT)
                 return {EErrorCode::NotFound, std::generic_category().message(errNo)};
-            if (errNo == EACCES || errNo == EPERM)
+            if (errNo == EACCES || errNo == EPERM || errNo == EROFS)
                 return {EErrorCode::PermissionDenied, std::generic_category().message(errNo)};
             if (errNo == EINTR)
                 return {EErrorCode::Cancelled, "cancelled"};
@@ -273,7 +273,7 @@ namespace loaf {
         else
             std::filesystem::remove(path, ec);
         if (ec)
-            return std::unexpected(SError{EErrorCode::IoError, ec.message()});
+            return std::unexpected(errnoError(ec.value()));
         return {};
     }
 
@@ -354,7 +354,7 @@ namespace loaf {
         std::error_code ec;
         std::filesystem::create_symlink(src, staged, ec);
         if (ec)
-            return std::unexpected(SError{EErrorCode::IoError, ec.message()});
+            return std::unexpected(errnoError(ec.value()));
 
         const auto old = stagingName(dst, "old");
         if (::rename(dst.c_str(), old.c_str()) != 0) {

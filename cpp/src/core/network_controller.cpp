@@ -2,6 +2,7 @@
 
 #include "../desktop/drive_manager.hpp"
 #include "../network/smb_discovery.hpp"
+#include "message.hpp"
 #include "settings_store.hpp"
 #include "util.hpp"
 
@@ -165,6 +166,7 @@ namespace loaf {
                 if (mNetworkProfilesJson != nextAll) {
                     mNetworkProfilesJson = nextAll;
                     emit networkProfilesJsonChanged();
+                    emit placesRefreshNeeded();
                 }
                 if (mSmbProfilesJson != nextSmb) {
                     mSmbProfilesJson = nextSmb;
@@ -172,6 +174,10 @@ namespace loaf {
                 }
             });
         });
+    }
+
+    void CNetworkController::refreshMountStatus() {
+        probeMountStatusAsync();
     }
 
     void CNetworkController::saveProfiles() const {
@@ -224,35 +230,55 @@ namespace loaf {
     }
 
     void CNetworkController::connectProfile(const QString& id, const QString& password, bool remember) {
+        const std::string pw = password.toStdString();
+        connectProfileImpl(id, pw.empty() ? std::nullopt : std::optional<std::string>(pw), remember, EMountAuthMode::Auto, !pw.empty());
+    }
+
+    void CNetworkController::connectProfileWithAuth(const QString& id, const QString& password, bool remember, bool asGuest) {
+        if (asGuest) {
+            connectProfileImpl(id, std::nullopt, false, EMountAuthMode::Guest, true);
+            return;
+        }
+        connectProfileImpl(id, std::optional<std::string>(password.toStdString()), remember, EMountAuthMode::ExplicitPassword, true);
+    }
+
+    void CNetworkController::connectProfileImpl(const QString& id, std::optional<std::string> password, bool remember, EMountAuthMode mode, bool isExplicitSubmit) {
         const std::string target = id.toStdString();
         for (const auto& p : mProfiles) {
             if (p.id != target)
                 continue;
             const SNetworkProfile prof  = p;
-            const std::string     pw    = password.toStdString();
             const auto            token = mDispatcher.token();
-            emit                  notify(QStringLiteral("info"), QStringLiteral("Connecting to ") + QString::fromStdString(prof.label()));
-            CNetworkService::startMountProfile(prof, pw.empty() ? std::nullopt : std::optional<std::string>(pw), remember, [this, token, prof, pw](SMountResult res) mutable {
-                CGuiDispatcher::post(token, [this, prof, pw, res = std::move(res)]() {
-                    if (res.ok) {
-                        loadProfiles();
-                        emit placesRefreshNeeded();
-                        emit smbMounted(QString::fromStdString(prof.id), QString::fromStdString(res.mountPoint));
-                        return;
-                    }
-                    if (res.authRequired) {
-                        QJsonObject req;
-                        req.insert(QStringLiteral("kind"), prof.protocol == ENetworkProtocol::Smb ? QStringLiteral("smb") : QStringLiteral("network"));
-                        req.insert(QStringLiteral("id"), QString::fromStdString(prof.id));
-                        req.insert(QStringLiteral("server"), QString::fromStdString(prof.server));
-                        req.insert(QStringLiteral("username"), QString::fromStdString(prof.username));
-                        req.insert(QStringLiteral("error"), !pw.empty());
-                        emit passwordRequired(QString::fromUtf8(QJsonDocument(req).toJson(QJsonDocument::Compact)));
-                        return;
-                    }
-                    emit notify(QStringLiteral("error"), QString::fromStdString(res.error));
-                });
-            });
+            emit                  notify(QStringLiteral("info"), SMessage::key(EMessageKey::OpSmbConnecting).text(prof.label()).toQString());
+            CNetworkService::startMountProfile(
+                prof, std::move(password), remember,
+                [this, token, prof, isExplicitSubmit](SMountResult res) mutable {
+                    CGuiDispatcher::post(token, [this, prof, isExplicitSubmit, res = std::move(res)]() {
+                        if (res.ok) {
+                            probeMountStatusAsync();
+                            emit placesRefreshNeeded();
+                            if (!res.mountPoint.empty()) {
+                                emit notify(QStringLiteral("success"), SMessage::key(EMessageKey::OutcomeSmbConnected).text(prof.label()).toQString());
+                                emit smbMounted(QString::fromStdString(prof.id), QString::fromStdString(res.mountPoint));
+                            } else {
+                                emit notify(QStringLiteral("error"), SMessage::key(EMessageKey::NetworkErrorFolderNotFound).text(prof.label()).toQString());
+                            }
+                            return;
+                        }
+                        if (res.authRequired) {
+                            QJsonObject req;
+                            req.insert(QStringLiteral("kind"), prof.protocol == ENetworkProtocol::Smb ? QStringLiteral("smb") : QStringLiteral("network"));
+                            req.insert(QStringLiteral("id"), QString::fromStdString(prof.id));
+                            req.insert(QStringLiteral("server"), QString::fromStdString(prof.server));
+                            req.insert(QStringLiteral("username"), QString::fromStdString(prof.username));
+                            req.insert(QStringLiteral("error"), isExplicitSubmit);
+                            emit passwordRequired(QString::fromUtf8(QJsonDocument(req).toJson(QJsonDocument::Compact)));
+                            return;
+                        }
+                        emit notify(QStringLiteral("error"), QString::fromStdString(res.error));
+                    });
+                },
+                mode);
             return;
         }
     }
@@ -266,7 +292,7 @@ namespace loaf {
             const auto            token = mDispatcher.token();
             CNetworkService::startUnmountProfile(prof, [this, token](TResult<void> res) mutable {
                 CGuiDispatcher::post(token, [this, res = std::move(res)]() {
-                    loadProfiles();
+                    probeMountStatusAsync();
                     emit placesRefreshNeeded();
                     if (!res.has_value())
                         emit notify(QStringLiteral("error"), res.error().toQString());

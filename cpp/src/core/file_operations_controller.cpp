@@ -9,7 +9,9 @@
 #include "../fs/file_operation_runner.hpp"
 #include "../fs/size_totals.hpp"
 #include "../fs/trash_service.hpp"
+#include "../network/network_service.hpp"
 #include "core_helpers.hpp"
+#include "message.hpp"
 #include "operation_tracker.hpp"
 #include "util.hpp"
 
@@ -32,6 +34,31 @@
 #include <vector>
 
 namespace loaf {
+
+    namespace {
+
+        QString formatWriteErrno(int errNo, const std::filesystem::path& targetDir) {
+            if (errNo == EROFS) {
+                return SMessage::key(CNetworkService::isRemotePath(targetDir) ? EMessageKey::NotifyShareReadOnly : EMessageKey::NotifyReadOnly).toQString();
+            }
+            if (errNo == EACCES || errNo == EPERM) {
+                return SMessage::key(CNetworkService::isRemotePath(targetDir) ? EMessageKey::NotifyShareReadOnly : EMessageKey::NotifyWriteForbidden).toQString();
+            }
+            return QString::fromStdString(std::generic_category().message(errNo));
+        }
+
+        QString formatWriteError(const SError& err, const std::filesystem::path& targetDir) {
+            if (err.code == EErrorCode::PermissionDenied) {
+                if (CNetworkService::isRemotePath(targetDir))
+                    return SMessage::key(EMessageKey::NotifyShareReadOnly).toQString();
+                if (toLowerCopy(err.message).find("read-only") != std::string::npos)
+                    return SMessage::key(EMessageKey::NotifyReadOnly).toQString();
+                return SMessage::key(EMessageKey::NotifyWriteForbidden).toQString();
+            }
+            return err.toQString();
+        }
+
+    } // namespace
 
     CFileOperationsController::CFileOperationsController(COperationTracker* operationTracker, QObject* parent) :
         QObject(parent), mOperationTracker(operationTracker), mDispatcher(this) {}
@@ -121,8 +148,11 @@ namespace loaf {
                     } else {
                         std::error_code linkEc;
                         std::filesystem::create_symlink(src, target, linkEc);
-                        if (linkEc)
-                            res = std::unexpected(SError{EErrorCode::IoError, linkEc.message()});
+                        if (linkEc) {
+                            const int  errNo = linkEc.value();
+                            const auto code  = (errNo == EACCES || errNo == EPERM || errNo == EROFS) ? EErrorCode::PermissionDenied : EErrorCode::IoError;
+                            res              = std::unexpected(SError{code, linkEc.message()});
+                        }
                     }
                 } else if (exists && resolution == QLatin1StringView("replace")) {
                     res = CFileOperationRunner::replace(src, target, isMove, monitor);
@@ -138,7 +168,7 @@ namespace loaf {
                 } else if (res.error().code == EErrorCode::Cancelled) {
                     break;
                 } else if (firstError.isEmpty()) {
-                    firstError = res.error().toQString();
+                    firstError = formatWriteError(res.error(), dest);
                 }
             }
 
@@ -242,7 +272,7 @@ namespace loaf {
                     res = CFileOperationRunner::removeTree(p);
                 }
                 if (!res.has_value() && firstError.isEmpty())
-                    firstError = res.error().toQString();
+                    firstError = formatWriteError(res.error(), p.parent_path());
             }
             CGuiDispatcher::post(token, [this, opId, firstError]() {
                 mOperationTracker->end(opId);
@@ -306,12 +336,13 @@ namespace loaf {
         const auto valid = validateName(name.toStdString());
         if (!valid.has_value())
             return valid.error().toQString();
-        const auto      target = std::filesystem::path(parentDir.toStdString()) / *valid;
+        const auto      parent = std::filesystem::path(parentDir.toStdString());
+        const auto      target = parent / *valid;
         std::error_code ec;
         if (std::filesystem::exists(target, ec))
             return QStringLiteral("An item with that name already exists");
         if (!std::filesystem::create_directory(target, ec) || ec)
-            return QString::fromStdString(ec.message());
+            return formatWriteErrno(ec.value(), parent);
         mUndoStack.push(SUndoEntry{"New Folder", SUndoCreate{{target}}});
         refreshUndoSignals();
         return {};
@@ -321,15 +352,16 @@ namespace loaf {
         const auto valid = validateName(name.toStdString());
         if (!valid.has_value())
             return valid.error().toQString();
-        const auto target = std::filesystem::path(parentDir.toStdString()) / *valid;
+        const auto parent = std::filesystem::path(parentDir.toStdString());
+        const auto target = parent / *valid;
         CScopedFd  fd(::open(target.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644));
         if (!fd.isValid()) {
             if (errno == EEXIST)
                 return QStringLiteral("An item with that name already exists");
-            return QString::fromStdString(std::generic_category().message(errno));
+            return formatWriteErrno(errno, parent);
         }
         if (::close(fd.release()) != 0)
-            return QString::fromStdString(std::generic_category().message(errno));
+            return formatWriteErrno(errno, parent);
         mUndoStack.push(SUndoEntry{"New File", SUndoCreate{{target}}});
         refreshUndoSignals();
         return {};
@@ -337,10 +369,11 @@ namespace loaf {
 
     QString CFileOperationsController::createFromTemplate(const QString& templatePath, const QString& destDir) {
         const std::filesystem::path src(templatePath.toStdString());
-        const std::filesystem::path dst = CFileOperationRunner::uniqueName(std::filesystem::path(destDir.toStdString()), src.filename().string());
+        const std::filesystem::path dstDir(destDir.toStdString());
+        const std::filesystem::path dst = CFileOperationRunner::uniqueName(dstDir, src.filename().string());
         CSilentMonitor              monitor;
         if (const auto res = CFileOperationRunner::copyTree(src, dst, monitor); !res.has_value())
-            return res.error().toQString();
+            return formatWriteError(res.error(), dstDir);
         mUndoStack.push(SUndoEntry{"New from Template", SUndoCreate{{dst}}});
         refreshUndoSignals();
         return {};
@@ -354,9 +387,9 @@ namespace loaf {
             const std::filesystem::path dst = CFileOperationRunner::uniqueName(dstDir, src.filename().string());
             CSilentMonitor              monitor;
             const auto                  res = CFileOperationRunner::copyTree(src, dst, monitor);
-            CGuiDispatcher::post(token, [this, destDir, dst, res]() {
+            CGuiDispatcher::post(token, [this, destDir, dstDir, dst, res]() {
                 if (!res.has_value()) {
-                    emit templateCreated(destDir, QString{}, res.error().toQString());
+                    emit templateCreated(destDir, QString{}, formatWriteError(res.error(), dstDir));
                     return;
                 }
                 mUndoStack.push(SUndoEntry{"New from Template", SUndoCreate{{dst}}});
@@ -367,9 +400,10 @@ namespace loaf {
     }
 
     QString CFileOperationsController::createSymlink(const QString& target, const QString& linkPath) {
-        std::error_code ec;
-        std::filesystem::create_symlink(std::filesystem::path(target.toStdString()), std::filesystem::path(linkPath.toStdString()), ec);
-        return ec ? QString::fromStdString(ec.message()) : QString{};
+        const std::filesystem::path link(linkPath.toStdString());
+        std::error_code             ec;
+        std::filesystem::create_symlink(std::filesystem::path(target.toStdString()), link, ec);
+        return ec ? formatWriteErrno(ec.value(), link.parent_path()) : QString{};
     }
 
     QString CFileOperationsController::renameItem(const QString& path, const QString& newName) {
@@ -381,7 +415,7 @@ namespace loaf {
         if (from == to)
             return {};
         if (const auto res = CFileOperationRunner::renameNoReplace(from, to); !res.has_value())
-            return res.error().toQString();
+            return formatWriteError(res.error(), from.parent_path());
         CCustomIconStore::moved(from.string(), to.string());
         mUndoStack.push(SUndoEntry{"Rename", SUndoRename{{{from, to}}}});
         refreshUndoSignals();
@@ -402,7 +436,7 @@ namespace loaf {
             pairs.emplace_back(from, from.parent_path() / *valid);
         }
         if (const auto res = batchRenamePairs(pairs); !res.has_value())
-            return res.error().toQString();
+            return formatWriteError(res.error(), pairs.empty() ? std::filesystem::path{} : pairs.front().first.parent_path());
         for (const auto& [from, to] : pairs)
             CCustomIconStore::moved(from.string(), to.string());
         mUndoStack.push(SUndoEntry{"Batch Rename", SUndoRename{std::move(pairs)}});

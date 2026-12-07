@@ -35,6 +35,7 @@ namespace loaf {
 
       signals:
         void drivesJsonChanged();
+        void mountTableChanged();
         void notify(const QString& kind, const QString& text);
         void operationFinished(const QString& kind, bool ok, const QString& resultJson);
         void passwordRequired(const QString& json);

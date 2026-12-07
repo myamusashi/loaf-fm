@@ -198,15 +198,26 @@ namespace loaf {
             }
 
             for (const auto& prof : ctx.profiles) {
+                const auto  mp        = CNetworkService::findMountPoint(prof);
+                const bool  connected = mp.has_value();
+                const auto  uri       = QString::fromStdString(CNetworkService::buildUri(prof));
                 QJsonObject o;
                 o.insert(QStringLiteral("id"), QStringLiteral("net:") + QString::fromStdString(prof.id));
                 o.insert(QStringLiteral("profile_id"), QString::fromStdString(prof.id));
+                o.insert(QStringLiteral("protocol"), QString::fromLatin1(prof.protocolStr()));
                 o.insert(QStringLiteral("name"), QString::fromStdString(prof.label()));
-                o.insert(QStringLiteral("path"), QString::fromStdString(CNetworkService::buildUri(prof)));
+                o.insert(QStringLiteral("path"), connected ? QString::fromStdString(mp->string()) : uri);
+                o.insert(QStringLiteral("uri"), uri);
+                o.insert(QStringLiteral("server"), QString::fromStdString(prof.server));
+                o.insert(QStringLiteral("share"), QString::fromStdString(prof.share));
+                o.insert(QStringLiteral("username"), QString::fromStdString(prof.username));
+                o.insert(QStringLiteral("domain"), QString::fromStdString(prof.domain));
+                o.insert(QStringLiteral("port"), prof.port ? static_cast<int>(*prof.port) : 0);
+                o.insert(QStringLiteral("ssl"), prof.ssl);
                 o.insert(QStringLiteral("icon"), QString::fromLatin1(prof.protocolIcon()));
                 o.insert(QStringLiteral("system_icon"), QStringLiteral("network-server-symbolic"));
                 o.insert(QStringLiteral("kind"), prof.protocol == ENetworkProtocol::Smb ? QStringLiteral("smb") : QStringLiteral("network"));
-                o.insert(QStringLiteral("connected"), false);
+                o.insert(QStringLiteral("connected"), connected);
                 arr.append(o);
             }
 

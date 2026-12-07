@@ -278,6 +278,20 @@ namespace loaf {
             QCOMPARE(model.indexOfId(QStringLiteral("trash")), -1);
             QCOMPARE(model.trashPlace().value(QStringLiteral("id")).toString(), QStringLiteral("trash"));
 
+            // Updating SMB connected status updates row in place via dataChanged without modelReset.
+            QSignalSpy    dataSpy(&model, &QAbstractItemModel::dataChanged);
+            QSignalSpy    connResetSpy(&model, &QAbstractItemModel::modelReset);
+            const QString connectedPlacesJson = QStringLiteral("[{\"id\":\"pc\",\"kind\":\"pc\",\"name\":\"This PC\",\"path\":\"pc://\"},"
+                                                               "{\"id\":\"home\",\"kind\":\"place\",\"name\":\"Home\",\"path\":\"/home/u\"},"
+                                                               "{\"id\":\"smb1\",\"kind\":\"smb\",\"name\":\"NAS\",\"path\":\"/mnt/nas\",\"connected\":true},"
+                                                               "{\"id\":\"trash\",\"kind\":\"trash\",\"name\":\"Trash\",\"path\":\"trash:///\"}]");
+            model.rebuild(connectedPlacesJson, drivesJson, false, true, {}, {}, customTabs);
+            QCOMPARE(connResetSpy.count(), 0);
+            QVERIFY(dataSpy.count() >= 1);
+            const int smbRow = model.indexOfId(QStringLiteral("smb1"));
+            QVERIFY(smbRow >= 0);
+            QCOMPARE(model.entryAt(smbRow).value(QStringLiteral("connected")).toBool(), true);
+
             // Collapsing drives removes drive rows incrementally while keeping the section header.
             QSignalSpy removeSpy(&model, &QAbstractItemModel::rowsRemoved);
             QSignalSpy resetSpy(&model, &QAbstractItemModel::modelReset);
