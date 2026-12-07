@@ -255,8 +255,8 @@ def main():
             (files / name).mkdir(parents=True)
             (files / name / "selected.txt").write_text("Temporary selection fixture")
         (files / "drop-source.txt").write_text("Temporary reorder/drop test")
-        fixture = sandbox / "drop_event_injector.cpp"
-        shutil.copyfile(root / "tests/fixtures/drop_event_injector.cpp", fixture)
+        fixture = sandbox / "DropEventInjector.cpp"
+        shutil.copyfile(root / "tests/fixtures/DropEventInjector.cpp", fixture)
         libexec = subprocess.check_output(["pkg-config", "--variable=libexecdir", "Qt6Core"], text=True).strip()
         subprocess.run([str(Path(libexec) / "moc"), str(fixture), "-o", str(fixture.with_suffix(".moc"))], check=True, capture_output=True)
         flags = shlex.split(subprocess.check_output(["pkg-config", "--cflags", "--libs", "Qt6Core", "Qt6Gui", "Qt6Qml", "Qt6Quick"], text=True))

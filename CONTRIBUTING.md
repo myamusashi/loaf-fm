@@ -79,14 +79,14 @@ Loaf is organized into three layers:
 loaf/
 ├── cpp/
 │   ├── src/
-│   │   ├── main.cpp      # Entry point: CLI, single instance, QML engine
+│   │   ├── Main.cpp      # Entry point: CLI, single instance, QML engine
 │   │   ├── core/         # CLoafCore, CSettingsStore, CUndoStack, startup, helpers
 │   │   ├── fs/           # CFilePaneModel, CDirectoryScanner, CFolderWatcher, CFileOperationRunner, CTrashService, CArchiveService, CSearchService
 │   │   ├── desktop/      # CNativeBridge, CThumbnailProvider, CDesktopIntegration, CDriveManager, CIconResolver, CFileInfoProvider, CThemeEngine, CPortalService
 │   │   ├── network/      # CNetworkService (SMB/WebDAV/rclone), CMtpService, CShareService
 │   │   └── graphics/     # CQrCodeItem, CSelectionOverlayItem, CThroughputGraphItem
 │   ├── m3shapes/         # M3Shapes QML plugin
-│   ├── pch/              # Precompiled header (loaf_pch.hpp)
+│   ├── pch/              # Precompiled header (LoafPch.hpp)
 │   └── tests/            # Qt Test unit test suite
 ├── shaders/              # GLSL #version 440 fragment shaders compiled with Qt Shader Baker
 └── qml/                  # Material 3 Expressive QML Interface

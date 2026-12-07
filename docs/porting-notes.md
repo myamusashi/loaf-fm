@@ -16,13 +16,13 @@
 ## C++26 Feature Status (GCC 16.2.0)
 | Feature | Flag / Header | Status | Notes |
 |---|---|---|---|
-| Static Reflection (`^^`, `template for`, `std::meta`) | `-freflection`, `<meta>` | Used | Isolated in `.cpp` and non-moc headers (`cpp/src/core/reflection_util.hpp`). Local `-Wno-shadow` pragma around `template for` due to GCC 16 expanding iterations in one scope. |
+| Static Reflection (`^^`, `template for`, `std::meta`) | `-freflection`, `<meta>` | Used | Isolated in `.cpp` and non-moc headers (`cpp/src/core/ReflectionUtil.hpp`). Local `-Wno-shadow` pragma around `template for` due to GCC 16 expanding iterations in one scope. |
 | Contracts (`pre`, `post`, `contract_assert`) | `-fcontracts`, `-fcontract-evaluation-semantic=...` | Used | `enforce` in debug/test/ASan builds; `ignore` in production. Requires `-lstdc++exp`. Kept out of moc-processed headers. |
 | `std::expected` | `<expected>` | Used | `TResult<T>` / `SError` for fallible I/O. |
 | `std::flat_map` | `<flat_map>` | Verified | Available for hot lookup tables. |
 | `std::inplace_vector` | `<inplace_vector>` | Verified | Available for small bounded buffers. |
 | `std::function_ref`, `std::move_only_function` | `<functional>` | Used | Used for cancellation/progress callbacks. |
-| `std::print` / `std::println` | `<print>` | Used | CLI output in `main.cpp`. |
+| `std::print` / `std::println` | `<print>` | Used | CLI output in `Main.cpp`. |
 | C++26 `std::ranges::find` + string literals | `-std=c++26` | Note | Array-to-string equality requires `std::string_view("...")` instead of raw `"..."` char arrays. |
 
 ## Qt 6.12 Build Notes
@@ -32,7 +32,7 @@
 - `p7zip` 17.05 reads passwords from `/dev/tty` when a controlling terminal exists; `CArchiveService::runTool` detaches children via `QProcess::setChildProcessModifier([]() { ::setsid(); })` so passwords always come from `stdin` and never `argv`.
 
 ## Build-Time Benchmarks (`CCACHE_DISABLE=1`)
-| Configuration | Clean Build | Incremental (`touch loaf_core.cpp`) |
+| Configuration | Clean Build | Incremental (`touch LoafCore.cpp`) |
 |---|---:|---:|
 | `debug` (No PCH) | 51.97 s | 6.41 s |
 | `debug-pch` (With PCH) | 47.47 s | 2.27 s |

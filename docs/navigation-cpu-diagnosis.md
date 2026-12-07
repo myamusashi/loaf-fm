@@ -57,7 +57,7 @@ During `CFilePaneModel::navigateTo()`, `updateLocationProperties()` emitted `cur
    - Stripped foreign text metadata when storing cached PNGs so future cache entries stay compact.
    - Added a bounded 16 MiB in-memory decoded thumbnail LRU cache (cleared via `CLoafCore::release_heap()`).
    - Throttled `malloc_trim(0)` to uncached decodes with a 2 s cooldown.
-3. **Async visit recording & filtered watcher (`cpp/src/fs/folder_watcher.{hpp,cpp}`, `cpp/src/core/loaf_core.{hpp,cpp}`, `cpp/src/fs/file_pane_model.cpp`):**
+3. **Async visit recording & filtered watcher (`cpp/src/fs/folder_watcher.{hpp,cpp}`, `cpp/src/core/loaf_core.{hpp,cpp}`, `cpp/src/fs/file/FilePaneModel.cpp`):**
    - Dispatched `CSettingsStore::recordVisit()` onto `bulkThreadPool()`.
    - Added optional filename filtering to `CFolderWatcher::watch(dir, filterFilename)` and filtered `CLoafCore` wallpaper color watchers to `colors.json` while avoiding redundant re-registrations.
 
@@ -104,10 +104,10 @@ During `CFilePaneModel::navigateTo()`, `updateLocationProperties()` emitted `cur
 
 All 25/25 unit test suites (`ctest --preset debug`) and `format_check` / `qml_format_check` pass, including new tests:
 
-- `CFilePaneModelTest::navigationSortSyncAvoidsStaleDiffAndGroupedRebuildStorm` (`cpp/tests/test_file_pane_model.cpp`)
-- `CFilePaneModelTest::interactiveSortChangeRebuildsGroupedModelOnce` (`cpp/tests/test_file_pane_model.cpp`)
-- `CThumbnailRenderersTest::thumbnailProviderMemoryCacheStripsForeignMetadataAndCancelsDirectory` (`cpp/tests/test_thumbnail_renderers.cpp`)
-- `CFolderWatcherTest::filenameFilterIgnoresSiblingFiles` (`cpp/tests/test_folder_watcher.cpp`)
+- `CFilePaneModelTest::navigationSortSyncAvoidsStaleDiffAndGroupedRebuildStorm` (`cpp/tests/TestFilePaneModel.cpp`)
+- `CFilePaneModelTest::interactiveSortChangeRebuildsGroupedModelOnce` (`cpp/tests/TestFilePaneModel.cpp`)
+- `CThumbnailRenderersTest::thumbnailProviderMemoryCacheStripsForeignMetadataAndCancelsDirectory` (`cpp/tests/TestThumbnailRenderers.cpp`)
+- `CFolderWatcherTest::filenameFilterIgnoresSiblingFiles` (`cpp/tests/TestFolderWatcher.cpp`)
 
 ---
 

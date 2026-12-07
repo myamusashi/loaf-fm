@@ -459,14 +459,14 @@ def main():
         (scratch_dir / "file_split_r.txt").write_text("content split r")
 
         # Build native test fixture inside the private temporary directory
-        fixture_src_orig = root / "tests" / "fixtures" / "drop_event_injector.cpp"
+        fixture_src_orig = root / "tests" / "fixtures" / "DropEventInjector.cpp"
         if not fixture_src_orig.exists():
             print(f"ERROR: Fixture source not found at {fixture_src_orig}")
             sys.exit(1)
 
         fixture_dir = sandbox / "fixture_build"
         fixture_dir.mkdir(parents=True, exist_ok=True)
-        fixture_src = fixture_dir / "drop_event_injector.cpp"
+        fixture_src = fixture_dir / "DropEventInjector.cpp"
         fixture_src.write_text(fixture_src_orig.read_text())
         fixture_moc = fixture_dir / "drop_event_injector.moc"
         fixture_so = fixture_dir / "libdrop_event_injector.so"

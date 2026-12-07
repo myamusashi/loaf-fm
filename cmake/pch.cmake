@@ -69,7 +69,7 @@ loaf_add_pchset(common
         Qt6::Quick
         Qt6::DBus
     HEADERS
-        "${CMAKE_SOURCE_DIR}/cpp/pch/loaf_pch.hpp"
+        "${CMAKE_SOURCE_DIR}/cpp/pch/LoafPch.hpp"
 )
 
 loaf_add_pchset(qml
@@ -85,7 +85,7 @@ loaf_add_pchset(qml
         Qt6::Qml
         Qt6::Quick
     HEADERS
-        "${CMAKE_SOURCE_DIR}/cpp/pch/loaf_qml_pch.hpp"
+        "${CMAKE_SOURCE_DIR}/cpp/pch/LoafQmlPch.hpp"
 )
 
 loaf_add_pchset(qtplugin
@@ -100,7 +100,7 @@ loaf_add_pchset(qtplugin
         QT_PLUGIN
         QT_STATICPLUGIN
     HEADERS
-        "${CMAKE_SOURCE_DIR}/cpp/pch/loaf_plugin_pch.hpp"
+        "${CMAKE_SOURCE_DIR}/cpp/pch/LoafPluginPch.hpp"
 )
 
 loaf_add_pchset(m3shapes
@@ -115,5 +115,5 @@ loaf_add_pchset(m3shapes
         Qt6::Qml
         Qt6::Quick
     HEADERS
-        "${CMAKE_SOURCE_DIR}/cpp/pch/loaf_m3shapes_pch.hpp"
+        "${CMAKE_SOURCE_DIR}/cpp/pch/LoafM3shapesPch.hpp"
 )

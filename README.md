@@ -189,7 +189,7 @@ loaf [OPTIONS] [PATH...]
 loaf/
 ├── cpp/
 │   ├── src/
-│   │   ├── main.cpp             Entry point: CLI, single instance, QML engine
+│   │   ├── Main.cpp             Entry point: CLI, single instance, QML engine
 │   │   ├── core/                CLoafCore, CSettingsStore, CUndoStack, startup, helpers
 │   │   ├── fs/                  CFilePaneModel, CDirectoryScanner, CFolderWatcher, CFileOperationRunner, CTrashService, CArchiveService, CSearchService
 │   │   ├── desktop/             CNativeBridge, CThumbnailProvider, CDesktopIntegration, CDriveManager, CIconResolver, CFileInfoProvider, CThemeEngine, CPortalService
@@ -197,7 +197,7 @@ loaf/
 │   │   ├── graphics/            CQrCodeItem, CSelectionOverlayItem
 │   │   └── ui/                  CLoafFormat, CKeymapRegistry, CThemePalette, CBatchRenameModel
 │   ├── m3shapes/                M3Shapes QML plugin (Material 3 expressive polygon morphing)
-│   ├── pch/                     Precompiled header (loaf_pch.hpp)
+│   ├── pch/                     Precompiled header (LoafPch.hpp)
 │   └── tests/                   Qt Test unit test suite
 ├── shaders/                     GLSL #version 440 fragment shaders compiled via Qt Shader Baker
 ├── qml/                         Acyclic Qt 6 QML sub-modules (Loaf.Core -> Loaf.Theme -> Loaf.Shaders -> Loaf.Components -> {Loaf.FilePane, Loaf.Dialogs, Loaf.Settings} -> Loaf.App -> Loaf)

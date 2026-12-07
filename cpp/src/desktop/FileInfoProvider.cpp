@@ -1,0 +1,318 @@
+#include "FileInfoProvider.hpp"
+
+#include "../core/MountUriUtil.hpp"
+#include "../core/Util.hpp"
+#include "../fs/file/FileClassifier.hpp"
+#include "CustomIconStore.hpp"
+#include "DriveManager.hpp"
+
+#include "qimagereader.h"
+#include "qmimedatabase.h"
+#include "qmimetype.h"
+
+#include <cerrno>
+#include <fcntl.h>
+#include <grp.h>
+#include <pwd.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <ctime>
+#include <format>
+#include <fstream>
+#include <sstream>
+#include <vector>
+
+namespace loaf {
+    namespace {
+
+        std::string hexEncodePath(std::string_view path) {
+            static constexpr char kHex[] = "0123456789abcdef";
+            std::string           out;
+            out.reserve(path.size() * 2);
+            for (const char raw : path) {
+                const auto c = static_cast<unsigned char>(raw);
+                out.push_back(kHex[(c >> 4U) & 0x0FU]);
+                out.push_back(kHex[c & 0x0FU]);
+            }
+            return out;
+        }
+
+        std::string userName(std::uint32_t uid) {
+            std::vector<char> buf(4096);
+            struct passwd     pw{};
+            struct passwd*    out = nullptr;
+            if (::getpwuid_r(uid, &pw, buf.data(), buf.size(), &out) == 0 && out != nullptr && pw.pw_name != nullptr)
+                return pw.pw_name;
+            return std::to_string(uid);
+        }
+
+        std::string groupName(std::uint32_t gid) {
+            std::vector<char> buf(4096);
+            struct group      gr{};
+            struct group*     out = nullptr;
+            if (::getgrgid_r(gid, &gr, buf.data(), buf.size(), &out) == 0 && out != nullptr && gr.gr_name != nullptr)
+                return gr.gr_name;
+            return std::to_string(gid);
+        }
+
+        std::string formatTimestamp(std::int64_t secs) {
+            if (secs <= 0)
+                return {};
+            const auto t = static_cast<std::time_t>(secs);
+            std::tm    tm{};
+            if (::localtime_r(&t, &tm) == nullptr)
+                return {};
+            return std::format("{:04d}-{:02d}-{:02d} {:02d}:{:02d}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min);
+        }
+
+        bool isPathUnderMount(std::string_view target, std::string_view mountPoint) {
+            if (mountPoint.empty())
+                return false;
+            if (mountPoint == "/")
+                return target.starts_with('/');
+            if (target == mountPoint)
+                return true;
+            return target.size() > mountPoint.size() && target.starts_with(mountPoint) && target[mountPoint.size()] == '/';
+        }
+
+        std::optional<std::tuple<std::string, std::string, std::string>> mountOf(const std::filesystem::path& path) {
+            std::error_code   ec;
+            const auto        canon  = std::filesystem::canonical(path, ec);
+            const std::string target = ec ? path.string() : canon.string();
+
+            std::ifstream     in("/proc/self/mounts");
+            if (!in.is_open())
+                return std::nullopt;
+            std::ostringstream content;
+            content << in.rdbuf();
+            return CFileInfoProvider::matchMountFromTable(target, content.str());
+        }
+
+    } // namespace
+
+    std::string CFileInfoProvider::modeString(std::uint32_t mode, bool isDir, bool isLink) {
+        std::string out;
+        out.reserve(10);
+        out.push_back(isLink ? 'l' : (isDir ? 'd' : '-'));
+        for (const int shift : {6, 3, 0}) {
+            const std::uint32_t bits = (mode >> shift) & 7U;
+            out.push_back((bits & 4U) != 0 ? 'r' : '-');
+            out.push_back((bits & 2U) != 0 ? 'w' : '-');
+            out.push_back((bits & 1U) != 0 ? 'x' : '-');
+        }
+        return out;
+    }
+
+    std::optional<std::tuple<std::string, std::string, std::string>> CFileInfoProvider::matchMountFromTable(std::string_view target, std::string_view mountsContent) {
+        std::optional<std::tuple<std::string, std::string, std::string>> best;
+        std::istringstream                                               in{std::string(mountsContent)};
+        std::string                                                      line;
+        while (std::getline(in, line)) {
+            std::istringstream ss(line);
+            std::string        dev;
+            std::string        mp;
+            std::string        fsType;
+            if (!(ss >> dev >> mp >> fsType))
+                continue;
+            mp = unescapeMountPath(mp);
+            if (isPathUnderMount(target, mp) && (!best || mp.size() >= std::get<0>(*best).size()))
+                best = std::make_tuple(mp, fsType, unescapeMountPath(dev));
+        }
+        return best;
+    }
+
+    QJsonObject CFileInfoProvider::itemInfo(const std::filesystem::path& path) {
+        struct stat lst{};
+        if (::lstat(path.c_str(), &lst) != 0) {
+            QJsonObject missing;
+            missing.insert(QStringLiteral("name"), QString::fromStdString(path.filename().string()));
+            missing.insert(QStringLiteral("path"), QString::fromStdString(path.string()));
+            missing.insert(QStringLiteral("exists"), false);
+            return missing;
+        }
+
+        const bool  isLink = S_ISLNK(lst.st_mode);
+        struct stat st     = lst;
+        if (isLink) {
+            struct stat targetSt{};
+            if (::stat(path.c_str(), &targetSt) == 0)
+                st = targetSt;
+        }
+
+        const bool          isDir    = S_ISDIR(st.st_mode);
+        const std::string   pathStr  = path.string();
+        const QString       qPath    = QString::fromStdString(pathStr);
+        const QMimeType     mimeInfo = isDir ? QMimeType{} : QMimeDatabase{}.mimeTypeForFile(qPath);
+        const std::string   mime     = isDir ? "inode/directory" : mimeInfo.name().toStdString();
+        const std::uint32_t mode     = static_cast<std::uint32_t>(st.st_mode) & 07777U;
+        const auto          mount    = mountOf(path);
+
+        const std::string   parentStr    = path.parent_path().string();
+        const auto          usage        = parentStr.empty() ? std::nullopt : CDriveManager::statvfsMount(parentStr);
+        const std::string   freeStr      = usage ? formatSize(usage->second) : "-";
+        const std::string   totalStr     = usage ? formatSize(usage->first) : "";
+        const std::uint64_t usedBytes    = (usage && usage->first > usage->second) ? (usage->first - usage->second) : 0ULL;
+        const double        usedFraction = (usage && usage->first > 0) ? static_cast<double>(usedBytes) / static_cast<double>(usage->first) : 0.0;
+
+        std::size_t         itemsCount = 0;
+        if (isDir) {
+            std::error_code ec;
+            auto            it = std::filesystem::directory_iterator(path, ec);
+            while (!ec && it != std::filesystem::directory_iterator{}) {
+                ++itemsCount;
+                it.increment(ec);
+            }
+        }
+
+        std::string linkTarget;
+        if (isLink) {
+            std::error_code ec;
+            const auto      target = std::filesystem::read_symlink(path, ec);
+            if (!ec)
+                linkTarget = target.string();
+        }
+
+        const std::string nameStr    = path.filename().empty() ? "/" : path.filename().string();
+        const auto        classified = CFileClassifier::classify(nameStr, isDir);
+        const std::string customIcon = CCustomIconStore::get(pathStr).value_or("");
+        std::string       thumbId;
+        if (!customIcon.empty())
+            thumbId = hexEncodePath(customIcon) + "-0";
+        else if (classified.thumbable)
+            thumbId = std::format("{}-{}", hexEncodePath(pathStr), static_cast<std::int64_t>(st.st_mtim.tv_sec));
+
+        const auto  sizeBytes = isDir ? std::uint64_t{0} : static_cast<std::uint64_t>(st.st_size);
+        const auto  diskBytes = isDir ? std::uint64_t{0} : static_cast<std::uint64_t>(st.st_blocks) * 512ULL;
+
+        QJsonObject obj;
+        obj.insert(QStringLiteral("exists"), true);
+        obj.insert(QStringLiteral("name"), QString::fromStdString(nameStr));
+        obj.insert(QStringLiteral("path"), QString::fromStdString(pathStr));
+        obj.insert(QStringLiteral("parent"), QString::fromStdString(parentStr));
+        obj.insert(QStringLiteral("is_dir"), isDir);
+        obj.insert(QStringLiteral("is_symlink"), isLink);
+        obj.insert(QStringLiteral("link_target"), QString::fromStdString(linkTarget));
+        obj.insert(QStringLiteral("size"), static_cast<qint64>(sizeBytes));
+        obj.insert(QStringLiteral("size_str"), isDir ? QStringLiteral("-") : QString::fromStdString(std::format("{} ({} bytes)", formatSize(sizeBytes), sizeBytes)));
+        obj.insert(QStringLiteral("items"), static_cast<qint64>(itemsCount));
+        const std::int64_t birthTs = [&]() -> std::int64_t {
+            struct statx sx{};
+            if (::statx(AT_FDCWD, path.c_str(), AT_SYMLINK_NOFOLLOW, STATX_BTIME, &sx) == 0 && (sx.stx_mask & STATX_BTIME) != 0)
+                return static_cast<std::int64_t>(sx.stx_btime.tv_sec);
+            return 0;
+        }();
+        obj.insert(QStringLiteral("modified_ts"), static_cast<qint64>(st.st_mtim.tv_sec));
+        obj.insert(QStringLiteral("accessed_ts"), static_cast<qint64>(st.st_atim.tv_sec));
+        obj.insert(QStringLiteral("created_ts"), static_cast<qint64>(birthTs));
+        obj.insert(QStringLiteral("mime"), QString::fromStdString(mime));
+        obj.insert(QStringLiteral("type"), isDir ? QStringLiteral("Folder") : mimeInfo.comment());
+        obj.insert(QStringLiteral("modified"), QString());
+        obj.insert(QStringLiteral("accessed"), QString());
+        obj.insert(QStringLiteral("created"), birthTs > 0 ? QString::fromStdString(formatTimestamp(birthTs)) : QStringLiteral("-"));
+        if (!isDir && (CFileClassifier::isImageExt(CFileClassifier::extension(nameStr)) || mime.starts_with("image/"))) {
+            QImageReader reader(QString::fromStdString(pathStr));
+            if (const QSize sz = reader.size(); sz.isValid() && sz.width() > 0 && sz.height() > 0)
+                obj.insert(QStringLiteral("dimensions"), QStringLiteral("%1 x %2").arg(sz.width()).arg(sz.height()));
+        }
+        obj.insert(QStringLiteral("mode"), QString::fromStdString(std::format("{:o}", mode)));
+        obj.insert(QStringLiteral("mode_bits"), static_cast<int>(mode));
+        obj.insert(QStringLiteral("mode_str"), QString::fromStdString(modeString(mode, isDir, isLink)));
+        obj.insert(QStringLiteral("owner"), QString::fromStdString(userName(st.st_uid)));
+        obj.insert(QStringLiteral("group"), QString::fromStdString(groupName(st.st_gid)));
+        obj.insert(QStringLiteral("is_owner"), st.st_uid == ::getuid());
+        obj.insert(QStringLiteral("free_space"), QString::fromStdString(freeStr));
+        obj.insert(QStringLiteral("size_on_disk"), static_cast<qint64>(diskBytes));
+        obj.insert(QStringLiteral("size_on_disk_str"), isDir ? QStringLiteral("-") : QString::fromStdString(formatSize(diskBytes)));
+        obj.insert(QStringLiteral("inode"), static_cast<qint64>(st.st_ino));
+        obj.insert(QStringLiteral("hard_links"), static_cast<qint64>(st.st_nlink));
+        obj.insert(QStringLiteral("extension"), isDir ? QString() : QString::fromStdString(CFileClassifier::extension(nameStr)));
+        obj.insert(QStringLiteral("is_hidden"), nameStr.starts_with('.'));
+        obj.insert(QStringLiteral("readable"), ::access(path.c_str(), R_OK) == 0);
+        obj.insert(QStringLiteral("writable"), ::access(path.c_str(), W_OK) == 0);
+        obj.insert(QStringLiteral("mount_point"), mount ? QString::fromStdString(std::get<0>(*mount)) : QString());
+        obj.insert(QStringLiteral("fs_type"), mount ? QString::fromStdString(std::get<1>(*mount)) : QString());
+        obj.insert(QStringLiteral("device"), mount ? QString::fromStdString(std::get<2>(*mount)) : QString());
+        obj.insert(QStringLiteral("total_space"), QString::fromStdString(totalStr));
+        obj.insert(QStringLiteral("used_fraction"), usedFraction);
+        obj.insert(QStringLiteral("custom_icon"), QString::fromStdString(customIcon));
+        obj.insert(QStringLiteral("custom_icon_spec"), QString::fromStdString(CCustomIconStore::spec(pathStr).value_or("")));
+        obj.insert(QStringLiteral("icon"), QString::fromUtf8(classified.icon));
+        obj.insert(QStringLiteral("system_icon"), QString::fromUtf8(classified.systemIcon));
+        obj.insert(QStringLiteral("thumb_id"), QString::fromStdString(thumbId));
+        return obj;
+    }
+
+    TResult<void> CFileInfoProvider::setPermissions(const std::filesystem::path& path, std::uint32_t mode, bool recursive) {
+        const auto apply = [&](const std::filesystem::path& p, bool isDir) -> TResult<void> {
+            const int openFlags = O_RDONLY | O_NOFOLLOW | O_CLOEXEC | (isDir ? O_DIRECTORY : O_NONBLOCK);
+            CScopedFd fd(::open(p.c_str(), openFlags));
+            if (fd.isValid()) {
+                struct stat st{};
+                if (::fstat(fd.get(), &st) != 0)
+                    return std::unexpected(SError::io("fstat failed"));
+                if (S_ISLNK(st.st_mode))
+                    return {};
+                const std::uint32_t cur      = static_cast<std::uint32_t>(st.st_mode);
+                const std::uint32_t nextMode = (isDir || !recursive) ? mode : ((mode & ~0111U) | (cur & 0111U & mode));
+                if (::fchmod(fd.get(), static_cast<mode_t>(nextMode & 07777U)) != 0)
+                    return std::unexpected(SError::io("fchmod failed"));
+                return {};
+            }
+            if (errno == ELOOP)
+                return {};
+            struct stat st{};
+            if (::lstat(p.c_str(), &st) != 0)
+                return std::unexpected(SError::io("lstat failed"));
+            if (S_ISLNK(st.st_mode))
+                return {};
+            const std::uint32_t cur      = static_cast<std::uint32_t>(st.st_mode);
+            const std::uint32_t nextMode = (isDir || !recursive) ? mode : ((mode & ~0111U) | (cur & 0111U & mode));
+            if (::chmod(p.c_str(), static_cast<mode_t>(nextMode & 07777U)) != 0)
+                return std::unexpected(SError::io("chmod failed"));
+            return {};
+        };
+
+        struct stat rootSt{};
+        if (::lstat(path.c_str(), &rootSt) != 0)
+            return std::unexpected(SError::io("lstat failed"));
+        if (S_ISLNK(rootSt.st_mode))
+            return {};
+        const bool rootIsDir = S_ISDIR(rootSt.st_mode);
+
+        if (recursive && rootIsDir) {
+            // Post-order: update children before directories so stripping +rx on a directory cannot block traversal.
+            std::vector<std::filesystem::path> dirsToChmod;
+            std::vector<std::filesystem::path> stack{path};
+            while (!stack.empty()) {
+                const auto d = std::move(stack.back());
+                stack.pop_back();
+                dirsToChmod.push_back(d);
+                std::error_code                     ec;
+                std::filesystem::directory_iterator it(d, ec);
+                if (ec)
+                    return std::unexpected(SError::io(ec.message()));
+                while (!ec && it != std::filesystem::directory_iterator{}) {
+                    const auto      entryPath = it->path();
+                    std::error_code stEc;
+                    const auto      st = it->symlink_status(stEc);
+                    it.increment(ec);
+                    if (stEc || std::filesystem::is_symlink(st))
+                        continue;
+                    if (std::filesystem::is_directory(st)) {
+                        stack.push_back(entryPath);
+                    } else if (auto res = apply(entryPath, false); !res) {
+                        return res;
+                    }
+                }
+            }
+            for (auto it = dirsToChmod.rbegin(); it != dirsToChmod.rend(); ++it) {
+                if (auto res = apply(*it, true); !res)
+                    return res;
+            }
+            return {};
+        }
+        return apply(path, rootIsDir);
+    }
+
+} // namespace loaf

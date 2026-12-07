@@ -4,7 +4,7 @@
 
 - **Migration:** Rust + `cxx-qt` + `Qt5Compat` (`0.5.1`, commit `2afbca6`) → native C++26 + Qt 6.12 Quick/QML + GLSL (`0.6.0`).
 - **Compiler & Language:** GCC 16.2.0 (`-std=c++26 -freflection -fcontracts`, `-lstdc++exp`), enforced via `CMakeLists.txt`.
-  - Static reflection (`<meta>`, `template for`, `std::meta::nonstatic_data_members_of`) isolated from `moc` headers (`cpp/src/core/reflection_util.hpp`, serialization, wire keys).
+  - Static reflection (`<meta>`, `template for`, `std::meta::nonstatic_data_members_of`) isolated from `moc` headers (`cpp/src/core/ReflectionUtil.hpp`, serialization, wire keys).
   - Contracts (`contract_assert`) set to `enforce` in dev/debug/ASan/CI and `ignore` in production; restricted to internal invariants outside `moc` headers and `std::visit` lambdas.
 - **Framework & Shaders:** Qt 6.12.0 (`Core`, `Gui`, `Qml`, `Quick`, `QuickControls2`, `DBus`, `Network`, `ShaderTools`, `LinguistTools`, `Test`; `qt6.qtimageformats` in Nix `qtEnv` for WebP/TIFF/TGA). GLSL `#version 440` shaders baked via `qt_add_shaders` (`GLSL 100 es,120,150`; HLSL/MSL dropped).
 - **Build System:** CMake 4.5.0 + Ninja + `mold` (`CMakeLists.txt`, `CMakePresets.json`, `nix/default.nix`).
@@ -46,7 +46,7 @@
   - Fast direct `libpng` disk-cache reader skips `zTXt` chunks and verifies `Thumb::MTime` before pixel decoding; foreign text metadata stripped on cache write.
   - Deferred `QMimeDatabase` lookup until after `QImageReader` (eliminates `182,528` wasted `QString` allocations); directory-scoped cancellation (`cancelDirectory`) on navigation; bounded 16 MiB in-memory LRU (cleared via `release_heap()`); async disk-cache eviction; QML `Image.cache: false` on disk-backed `image://thumb/` delegates + `QPixmapCache` capped at `4 MiB`.
 - **glibc allocator & memory reclamation:**
-  - Startup `mallopt(M_ARENA_MAX, 2)`, `mallopt(M_MMAP_THRESHOLD, 128 KiB)`, and `mallopt(M_TRIM_THRESHOLD, 128 KiB)` in `cpp/src/main.cpp` prevent dynamic `M_MMAP_THRESHOLD` ratcheting (up to 32 MiB) and 8-arena freed-heap retention (`115–149 MB`).
+  - Startup `mallopt(M_ARENA_MAX, 2)`, `mallopt(M_MMAP_THRESHOLD, 128 KiB)`, and `mallopt(M_TRIM_THRESHOLD, 128 KiB)` in `cpp/src/Main.cpp` prevent dynamic `M_MMAP_THRESHOLD` ratcheting (up to 32 MiB) and 8-arena freed-heap retention (`115–149 MB`).
   - Throttled `malloc_trim(0)` on idle queue drain (2 s cooldown) and after leaving large directories.
 - **Shallow directory/selection sizing:**
   - Automatic recursive `CSizeLane` walks on navigation, single-click, and tab switch were removed (replaced with O(N) immediate-file totals from `CDirectoryScanner`). Recursive sizing (`measureDetailed`, bounded to depth 64, `lstat` skips symlinks) runs only when explicitly opening Properties.
@@ -85,7 +85,7 @@ All numbers below come directly from recorded measurements in `docs/review/`, `d
 | **Build time** | Clean Release / Production build | Rust (`cargo build --release`, thin LTO): `225.6 s` (1 CGU) / `183.9–190.9 s` (8 CGUs) on 16T Arch host; 4C NixOS host: not measured | C++26 `production` (LTO, PCH ON, `CCACHE_DISABLE=1`, `-j 4`): `366.21 s` (62 QML) / `640.18 s` (119 QML, 93 C++ TUs; `loaf_core_lib` `246.59 s` PCH vs `248.47 s` no-PCH) | Clean `/tmp` build dirs, `CCACHE_DISABLE=1` | Rust: Arch, R7-5700X (16T, 32 GiB); C++26: Linux x86_64, 4C/16 GiB, GCC 16.2.0, Qt 6.12.0, Ninja, `mold` |
 | **Build time** | Clean Debug build (`ALL` + tests) | Rust: not measured | C++26 `debug-pch` (`CCACHE_DISABLE=1`, `-j 4`): `652.04 s` (62 QML, 23 tests) / `932.28 s` (119 QML, 28 tests); `loaf_core_lib` 93 TUs: `330.81 s` PCH vs `518.62 s` no-PCH (`-36.2%`) | Clean `/tmp` build dirs, `CCACHE_DISABLE=1` | Linux x86_64, 4C/16 GiB, GCC 16.2.0, Qt 6.12.0, Ninja, `mold` |
 | **Build time** | Clean ASan+UBSan+LSan build (w/ tests) | Rust: not measured | C++26 pre-target-split: `1,635.41 s` (356 steps); post-`loaf_core_lib`-split: not measured | Fresh `CCACHE_DIR`, `-j 4` | Linux x86_64, 4C/16 GiB, GCC 16.2.0 |
-| **Build time** | Incremental Debug rebuilds (`touch` → build) | Rust: not measured | C++26 pre-split: `loaf_core.cpp` `31.48 s` (24 bins), `Toast.qml` `12.98 s`, `rounded_image.frag` `4.11 s`, `qr_code_item.hpp` `16.23 s`, `loaf_pch.hpp` `396.30 s`; post-Dec-7 (`dev` preset w/ `ccache` + `SHARED` core): not measured | `touch` + `cmake --build` | Linux x86_64, 4C/16 GiB, GCC 16.2.0, Ninja, `mold` |
+| **Build time** | Incremental Debug rebuilds (`touch` → build) | Rust: not measured | C++26 pre-split: `LoafCore.cpp` `31.48 s` (24 bins), `Toast.qml` `12.98 s`, `rounded_image.frag` `4.11 s`, `QrCodeItem.hpp` `16.23 s`, `LoafPch.hpp` `396.30 s`; post-Dec-7 (`dev` preset w/ `ccache` + `SHARED` core): not measured | `touch` + `cmake --build` | Linux x86_64, 4C/16 GiB, GCC 16.2.0, Ninja, `mold` |
 
 ---
 
