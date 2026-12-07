@@ -18,30 +18,38 @@ jobs:
   nix-release:
     name: Build, Verify & Cache NixOS Release
     runs-on: ubuntu-24.04
+    env:
+      CACHIX_CACHE_NAME: ${{ vars.CACHIX_CACHE_NAME || 'loaf-fm' }}
+      HAS_CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN != '' }}
 
     steps:
       - uses: actions/checkout@v4
       - uses: DeterminateSystems/determinate-nix-action@v3
 
       - name: Setup Cachix
-        if: env.CACHIX_AUTH_TOKEN != ''
-        env:
-          CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
-        uses: cachix/cachix-action@v15
+        if: env.HAS_CACHIX_AUTH_TOKEN == 'true'
+        uses: cachix/cachix-action@v18
         with:
-          name: ${{ vars.CACHIX_CACHE_NAME || 'loaf-fm' }}
+          name: ${{ env.CACHIX_CACHE_NAME }}
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          skipPush: true
 
       - name: Run Nix flake checks
         run: nix flake check --print-build-logs
 
       - name: Build Nix package & smoke test
         run: |
-          nix build .#packages.x86_64-linux.default --print-build-logs
+          nix build .#packages.x86_64-linux.default --out-link result --print-build-logs
           TMPHOME="$(mktemp -d)"
           QT_QPA_PLATFORM=offscreen QT_QUICK_CONTROLS_STYLE=Basic LOAF_AUTOCLOSE=1 \
             HOME="$TMPHOME" XDG_CONFIG_HOME="$TMPHOME/.config" XDG_DATA_HOME="$TMPHOME/.local/share" \
             XDG_CACHE_HOME="$TMPHOME/.cache" ./result/bin/loaf --new-window /tmp
+
+      - name: Push production package to Cachix
+        if: env.HAS_CACHIX_AUTH_TOKEN == 'true'
+        env:
+          CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+        run: cachix push "$CACHIX_CACHE_NAME" "$(readlink -f ./result)"
 
       - name: Determine tag name
         id: tag

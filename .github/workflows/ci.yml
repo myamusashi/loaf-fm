@@ -21,6 +21,14 @@ jobs:
 
       - uses: DeterminateSystems/determinate-nix-action@v3
 
+      - name: Setup Cachix (pull-only)
+        continue-on-error: true
+        uses: cachix/cachix-action@v18
+        with:
+          name: ${{ vars.CACHIX_CACHE_NAME || 'loaf-fm' }}
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          skipPush: true
+
       - name: Run Nix unit tests & format check (-Werror, contracts=enforce)
         run: nix build .#checks.x86_64-linux.unit-tests --print-build-logs
 
