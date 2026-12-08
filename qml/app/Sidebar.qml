@@ -22,6 +22,7 @@ Rectangle {
     // Id of the highlighted entry ("pc", "settings", "home", "bookmark:/x", ...).
     property string activeId: ""
     property var focusedButton: null
+    property bool pendingScrollToActive: false
 
     readonly property bool keyboardHasFocus: focusedButton !== null && focusedButton.activeFocus
     readonly property var places: sidebarModel.places
@@ -76,6 +77,40 @@ Rectangle {
             tooltip.show(anchor, text);
     }
 
+    function isRowFullyVisible(rowIndex) {
+        var it = placeList.itemAtIndex(rowIndex);
+        if (!it)
+            return false;
+        var p = it.mapToItem(rail, 0, 0);
+        var listTop = placeList.mapToItem(rail, 0, 0).y;
+        var listBottom = listTop + placeList.height;
+        return p.y >= listTop - 0.5 && p.y + it.height <= listBottom + 0.5;
+    }
+
+    function ensureActiveVisible() {
+        if (!rail.activeId || rail.activeId.length === 0 || rail.activeId === "settings" || rail.activeId === "trash") {
+            rail.pendingScrollToActive = false;
+            rail.updateHighlight();
+            return;
+        }
+        var rowIndex = sidebarModel.indexOfId(rail.activeId);
+        if (rowIndex < 0 || placeList.height <= 0 || rowIndex >= placeList.count) {
+            rail.updateHighlight();
+            return;
+        }
+        rail.pendingScrollToActive = false;
+        if (!rail.isRowFullyVisible(rowIndex)) {
+            placeList.cancelFlick();
+            placeList.positionViewAtIndex(rowIndex, ListView.Contain);
+            placeList.forceLayout();
+            if (!rail.isRowFullyVisible(rowIndex)) {
+                placeList.positionViewAtIndex(rowIndex, ListView.Contain);
+                placeList.forceLayout();
+            }
+        }
+        rail.updateHighlight();
+    }
+
     function updateHighlight() {
         if (!rail.activeId || rail.activeId.length === 0) {
             selectionHighlight.targetY = -100;
@@ -119,10 +154,14 @@ Rectangle {
     }
 
     onPickerModeChanged: {
+        rail.pendingScrollToActive = true;
         rebuildEntries();
-        Qt.callLater(updateHighlight);
+        Qt.callLater(rail.ensureActiveVisible);
     }
-    onActiveIdChanged: Qt.callLater(updateHighlight)
+    onActiveIdChanged: {
+        rail.pendingScrollToActive = true;
+        Qt.callLater(rail.ensureActiveVisible);
+    }
     onShowTrashChanged: Qt.callLater(updateHighlight)
     onExpandedChanged: {
         // Layout needs time to reflow after expand/collapse before mapToItem is accurate.
@@ -131,7 +170,11 @@ Rectangle {
     }
     // Re-run on every frame of the width animation so the highlight keeps up.
     onWidthChanged: Qt.callLater(updateHighlight)
-    Component.onCompleted: rebuildEntries()
+    Component.onCompleted: {
+        rail.pendingScrollToActive = true;
+        rebuildEntries();
+        Qt.callLater(rail.ensureActiveVisible);
+    }
 
     Behavior on implicitWidth {
         enabled: theme.animate && !rail.resizing
@@ -143,7 +186,12 @@ Rectangle {
 
     SidebarModel {
         id: sidebarModel
-        onEntriesChanged: Qt.callLater(rail.updateHighlight)
+        onEntriesChanged: {
+            if (rail.pendingScrollToActive)
+                Qt.callLater(rail.ensureActiveVisible);
+            else
+                Qt.callLater(rail.updateHighlight);
+        }
     }
 
     // After the sidebar width animation settles, re-sync the highlight position.
@@ -296,8 +344,24 @@ Rectangle {
             }
 
             onContentYChanged: Qt.callLater(rail.updateHighlight)
-            onCountChanged: Qt.callLater(rail.updateHighlight)
-            Component.onCompleted: Qt.callLater(rail.updateHighlight)
+            onCountChanged: {
+                if (rail.pendingScrollToActive)
+                    Qt.callLater(rail.ensureActiveVisible);
+                else
+                    Qt.callLater(rail.updateHighlight);
+            }
+            onHeightChanged: {
+                if (rail.pendingScrollToActive && placeList.height > 0)
+                    Qt.callLater(rail.ensureActiveVisible);
+                else
+                    Qt.callLater(rail.updateHighlight);
+            }
+            Component.onCompleted: {
+                if (rail.pendingScrollToActive)
+                    Qt.callLater(rail.ensureActiveVisible);
+                else
+                    Qt.callLater(rail.updateHighlight);
+            }
 
             delegate: Item {
                 id: entry
@@ -311,6 +375,11 @@ Rectangle {
 
                 width: placeList.width
                 height: entry.isSection ? 18 : 44
+
+                Component.onCompleted: {
+                    if (entry.entryData && entry.entryData.id === rail.activeId)
+                        Qt.callLater(rail.updateHighlight);
+                }
 
                 Loader {
                     id: rowLoader

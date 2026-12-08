@@ -118,15 +118,62 @@ Timer { interval: 200; running: true; onTriggered: {
         var lastIdx = placeList.count - 1;
         while (lastIdx >= 0 && sidebar.entries[lastIdx].kind === "section") --lastIdx;
         check(lastIdx >= 0, "No non-section row found");
-        placeList.positionViewAtIndex(lastIdx, ListView.Contain);
-        placeList.forceLayout();
-        sidebarTest.wait(100);
-        var lastItem = placeList.itemAtIndex(lastIdx);
-        check(lastItem && lastItem.button, "Last row delegate missing at " + lastIdx);
         var lastId = sidebar.entries[lastIdx].id;
+
+        // Autoscroll down when navigating to an offscreen bookmark via the engine.
+        var lastBookmarkIdx = -1;
+        for (var bi = 0; bi < sidebar.entries.length; ++bi) {
+            if (sidebar.entries[bi].path === BOOKMARKS[9]) { lastBookmarkIdx = bi; break; }
+        }
+        check(lastBookmarkIdx >= 0, "Last bookmark entry missing");
+        placeList.contentY = 0;
+        sidebarTest.wait(60);
+        window.engine.set_path(BOOKMARKS[9]);
+        until(function() { return sidebar.activeId === sidebar.entries[lastBookmarkIdx].id; }, "Bookmark did not activate");
+        until(function() {
+            var it = placeList.itemAtIndex(lastBookmarkIdx);
+            if (!it) return false;
+            var p = it.mapToItem(sidebar, 0, 0);
+            var listTop = placeList.mapToItem(sidebar, 0, 0).y;
+            return p.y >= listTop - 0.5 && p.y + it.height <= listTop + placeList.height + 0.5;
+        }, "Sidebar did not autoscroll down to active bookmark " + lastBookmarkIdx);
+        waitSettled();
+        check(highlight.targetY >= 0 && Math.abs(highlight.targetHeight - 44) < 1.0,
+            "Highlight missing after downward autoscroll: y=" + highlight.targetY + " h=" + highlight.targetHeight);
+
+        // Autoscroll back up when navigating back to an offscreen row near the top.
+        var homeIdx = -1;
+        for (var h = 0; h < sidebar.entries.length; ++h) {
+            if (sidebar.entries[h].id === "home") { homeIdx = h; break; }
+        }
+        check(homeIdx >= 0, "Home entry missing");
+        window.engine.set_path(sidebar.entries[homeIdx].path);
+        until(function() { return sidebar.activeId === "home"; }, "Home did not reactivate");
+        until(function() {
+            var it = placeList.itemAtIndex(homeIdx);
+            if (!it) return false;
+            var p = it.mapToItem(sidebar, 0, 0);
+            var listTop = placeList.mapToItem(sidebar, 0, 0).y;
+            return p.y >= listTop - 0.5 && p.y + it.height <= listTop + placeList.height + 0.5;
+        }, "Sidebar did not autoscroll up to Home");
+        waitSettled();
+        check(highlight.targetY >= 0 && Math.abs(highlight.targetHeight - 44) < 1.0,
+            "Highlight missing after upward autoscroll: y=" + highlight.targetY + " h=" + highlight.targetHeight);
+        console.log("SIDEBAR_AUTOSCROLL_PASS");
+
+        // Jump to the final row via autoscroll for pressed-scale and viewport-clipping checks.
         sidebar.activeId = lastId;
+        until(function() {
+            var it = placeList.itemAtIndex(lastIdx);
+            if (!it) return false;
+            var p = it.mapToItem(sidebar, 0, 0);
+            var listTop = placeList.mapToItem(sidebar, 0, 0).y;
+            return p.y >= listTop - 0.5 && p.y + it.height <= listTop + placeList.height + 0.5;
+        }, "Sidebar did not autoscroll to last row " + lastIdx);
         sidebarTest.wait(60);
         waitSettled();
+        var lastItem = placeList.itemAtIndex(lastIdx);
+        check(lastItem && lastItem.button, "Last row delegate missing at " + lastIdx);
 
         // Holding press scales RailButton to 0.94; highlight must remain visible at the bottom edge.
         sidebarTest.mousePress(lastItem.button, lastItem.button.width / 2, lastItem.button.height / 2, Qt.LeftButton);
@@ -163,7 +210,7 @@ def main():
     parser.add_argument("--binary", type=Path)
     args = parser.parse_args()
     root = Path(__file__).resolve().parent.parent
-    binary = (args.binary or root / "target/debug/loaf").resolve()
+    binary = (args.binary or root / "build/debug/loaf").resolve()
     with tempfile.TemporaryDirectory(prefix="loaf-sidebar-highlight-") as directory:
         sandbox = Path(directory)
         bookmarks = []
@@ -174,14 +221,13 @@ def main():
         for entry in (root / "qml").iterdir():
             if entry.name != "main.qml":
                 (sandbox / entry.name).symlink_to(entry)
-        source = (root / "qml/main.qml").read_text().replace("import app.loaf", "import app.loaf\nimport QtTest", 1)
+        source = (root / "qml/main.qml").read_text().replace("import Loaf.Core", "import Loaf.Core\nimport QtTest", 1)
         (sandbox / "main.qml").write_text(source.rsplit("}", 1)[0] + QML.replace("BOOKMARKS", json.dumps(bookmarks)) + "}\n")
         env = os.environ.copy()
         env.pop("QT_LOGGING_RULES", None)
         env.update(
             LOAF_QML=str(sandbox / "main.qml"),
             QT_QPA_PLATFORM="offscreen",
-            QT_QUICK_BACKEND="software",
             QT_QUICK_CONTROLS_STYLE="Basic",
             QT_FORCE_STDERR_LOGGING="1",
         )
