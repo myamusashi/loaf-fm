@@ -1,13 +1,19 @@
 #include "../m3shapes/Morph.h"
 #include "../m3shapes/Shapes.h"
+#include "../src/desktop/InputEventFilter.hpp"
 #include "../src/desktop/MimeMatcher.hpp"
 #include "../src/desktop/NativeBridge.hpp"
 #include "../src/fs/file/FilePaneModel.hpp"
 #include "../src/graphics/SelectionOverlayItem.hpp"
 
+#include "qevent.h"
 #include "qfont.h"
 #include "qfontdatabase.h"
 #include "qguiapplication.h"
+#include "qqmlcomponent.h"
+#include "qqmlengine.h"
+#include "qquickitem.h"
+#include "qquickwindow.h"
 #include "qtest.h"
 
 namespace loaf {
@@ -23,6 +29,7 @@ namespace loaf {
         void m3shapesCatalogAndMorphAreValid();
         void nativeBridgeDecodesFileUrisAndPreservesFontSizeAndFifoOpens();
         void selectionOverlayGeometryAndBandHits();
+        void inputEventFilterWheelAndTrackpadScaling();
     };
 
     void CNativeAndShapesTest::mimeMatcherDistinguishesCompoundExtensions() {
@@ -117,6 +124,123 @@ namespace loaf {
 
         overlay.clearRectangles();
         QVERIFY(overlay.computedRectangles().empty());
+    }
+
+    void CNativeAndShapesTest::inputEventFilterWheelAndTrackpadScaling() {
+        QVERIFY(qFuzzyCompare(CInputEventFilter::scrollMultiplier(33.0), 1.0));
+        QVERIFY(qFuzzyCompare(CInputEventFilter::scrollMultiplier(100.0), 125.0 / 33.0));
+        QVERIFY(qFuzzyCompare(CInputEventFilter::scrollMultiplier(1.0), 1.0 / 33.0));
+        QVERIFY(qFuzzyCompare(CInputEventFilter::scrollMultiplier(200.0), 125.0 / 33.0));
+
+        QQmlEngine    engine;
+        QQmlComponent comp(&engine);
+        comp.setData(
+            R"(
+            import QtQuick
+            Item {
+                width: 400
+                height: 400
+                Flickable {
+                    id: vert
+                    objectName: "vert"
+                    x: 0; y: 0; width: 400; height: 300
+                    contentWidth: 400; contentHeight: 3000
+                    Flickable {
+                        id: nestedHoriz
+                        objectName: "nestedHoriz"
+                        x: 0; y: 0; width: 400; height: 100
+                        contentWidth: 2000; contentHeight: 100
+                    }
+                }
+                Flickable {
+                    id: tabStrip
+                    objectName: "tabStrip"
+                    x: 0; y: 300; width: 400; height: 100
+                    interactive: false
+                    contentWidth: 2000; contentHeight: 100
+                }
+            }
+            )",
+            QUrl());
+        QVERIFY2(comp.isReady(), qPrintable(comp.errorString()));
+
+        QQuickWindow window;
+        window.resize(400, 400);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto* root = qobject_cast<QQuickItem*>(comp.create());
+        QVERIFY(root != nullptr);
+        root->setParentItem(window.contentItem());
+        QCoreApplication::processEvents();
+
+        auto* vert        = root->findChild<QQuickItem*>(QStringLiteral("vert"));
+        auto* nestedHoriz = root->findChild<QQuickItem*>(QStringLiteral("nestedHoriz"));
+        auto* tabStrip    = root->findChild<QQuickItem*>(QStringLiteral("tabStrip"));
+        QVERIFY(vert != nullptr && nestedHoriz != nullptr && tabStrip != nullptr);
+
+        CInputEventFilter filter;
+        filter.setAnimate(false);
+        QCoreApplication::instance()->installEventFilter(&filter);
+
+        // 1. Discrete mouse wheel at 33% vs 100% (including Wayland-style non-null pixelDelta alongside angleDelta).
+        filter.setScrollStrength(33.0);
+        QWheelEvent mouse33(QPointF(200, 200), QPointF(200, 200), QPoint(0, -15), QPoint(0, -120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(&window, &mouse33);
+        const double y33 = vert->property("contentY").toDouble();
+        QVERIFY2(y33 >= 100.0, qPrintable(QStringLiteral("Expected >=100px at 33%%, got %1").arg(y33)));
+
+        vert->setProperty("contentY", 0.0);
+        filter.setScrollStrength(100.0);
+        QWheelEvent mouse100(QPointF(200, 200), QPointF(200, 200), QPoint(0, -15), QPoint(0, -120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(&window, &mouse100);
+        const double y100 = vert->property("contentY").toDouble();
+        QVERIFY2(y100 > y33 * 3.5, qPrintable(QStringLiteral("Expected >3.5x speed at 100%% (%1 vs %2)").arg(y100).arg(y33)));
+
+        // 2. Trackpad continuous scroll scales with scrollStrength too.
+        vert->setProperty("contentY", 0.0);
+        filter.setScrollStrength(33.0);
+        QWheelEvent pad33(QPointF(200, 200), QPointF(200, 200), QPoint(0, -20), QPoint(0, -160), Qt::NoButton, Qt::NoModifier, Qt::ScrollUpdate, false);
+        QCoreApplication::sendEvent(&window, &pad33);
+        const double padY33 = vert->property("contentY").toDouble();
+        QVERIFY(padY33 > 0.0);
+
+        vert->setProperty("contentY", 0.0);
+        filter.setScrollStrength(100.0);
+        QWheelEvent pad100(QPointF(200, 200), QPointF(200, 200), QPoint(0, -20), QPoint(0, -160), Qt::NoButton, Qt::NoModifier, Qt::ScrollUpdate, false);
+        QCoreApplication::sendEvent(&window, &pad100);
+        const double padY100 = vert->property("contentY").toDouble();
+        QVERIFY2(padY100 > padY33 * 3.5, qPrintable(QStringLiteral("Expected >3.5x trackpad speed at 100%% (%1 vs %2)").arg(padY100).arg(padY33)));
+
+        // 3. Nested horizontal Flickable inside vertical Flickable: vertical wheel scrolls outer, horizontal scroll scrolls inner.
+        vert->setProperty("contentY", 0.0);
+        nestedHoriz->setProperty("contentX", 0.0);
+        QWheelEvent vertOverNested(QPointF(200, 50), QPointF(200, 50), QPoint(0, 0), QPoint(0, -120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(&window, &vertOverNested);
+        QVERIFY(vert->property("contentY").toDouble() > 0.0);
+        QCOMPARE(nestedHoriz->property("contentX").toDouble(), 0.0);
+
+        vert->setProperty("contentY", 0.0);
+        QWheelEvent horizOverNested(QPointF(200, 50), QPointF(200, 50), QPoint(-20, -2), QPoint(-160, -16), Qt::NoButton, Qt::NoModifier, Qt::ScrollUpdate, false);
+        QCoreApplication::sendEvent(&window, &horizOverNested);
+        QVERIFY(nestedHoriz->property("contentX").toDouble() > 0.0);
+
+        // 4. Non-interactive horizontal strip (TabStrip) still scrolls horizontally on vertical wheel.
+        tabStrip->setProperty("contentX", 0.0);
+        QWheelEvent wheelTab(QPointF(200, 350), QPointF(200, 350), QPoint(0, 0), QPoint(0, -120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(&window, &wheelTab);
+        QVERIFY(tabStrip->property("contentX").toDouble() > 0.0);
+
+        // 5. Animated discrete mouse wheel eases to target and stops on mouse press.
+        vert->setProperty("contentY", 0.0);
+        filter.setAnimate(true);
+        filter.setScrollStrength(100.0);
+        QWheelEvent animWheel(QPointF(200, 200), QPointF(200, 200), QPoint(0, 0), QPoint(0, -120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(&window, &animWheel);
+        QTest::qWait(220);
+        const double animY = vert->property("contentY").toDouble();
+        QVERIFY2(animY > y33 * 3.5, qPrintable(QStringLiteral("Expected animated wheel to reach >3.5x at 100%% (%1 vs %2)").arg(animY).arg(y33)));
+
+        delete root;
     }
 
 } // namespace loaf

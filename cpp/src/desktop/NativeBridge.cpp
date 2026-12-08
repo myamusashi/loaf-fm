@@ -224,11 +224,12 @@ namespace loaf {
     }
 
     void CNativeBridge::setScrollStrength(double value) {
-        if (std::abs(mScrollStrength - value) < 1e-6)
+        const double clamped = std::clamp(value, 1.0, 100.0);
+        if (std::abs(mScrollStrength - clamped) < 1e-6)
             return;
-        mScrollStrength = value;
+        mScrollStrength = clamped;
         if (mInputFilter != nullptr)
-            mInputFilter->setScrollStrength(value);
+            mInputFilter->setScrollStrength(clamped);
         emit scrollStrengthChanged();
     }
 

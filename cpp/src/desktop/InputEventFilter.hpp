@@ -1,11 +1,14 @@
 #pragma once
 
 #include "qelapsedtimer.h"
+#include "qmetaobject.h"
 #include "qobject.h"
 #include "qpointer.h"
 
+#include <vector>
+
 class QQuickItem;
-class QTimer;
+class QVariantAnimation;
 
 namespace loaf {
 
@@ -18,11 +21,13 @@ namespace loaf {
       public:
         explicit CInputEventFilter(QObject* parent = nullptr);
 
-        void              setScrollStrength(double value);
-        void              setAnimate(bool value);
-        void              cancelScrollAnimation();
+        void                        setScrollStrength(double value);
+        void                        setAnimate(bool value);
+        void                        cancelScrollAnimation();
 
-        [[nodiscard]] int dropButtons() const {
+        [[nodiscard]] static double scrollMultiplier(double strength);
+
+        [[nodiscard]] int           dropButtons() const {
             return mLastDragButtons;
         }
         [[nodiscard]] int dropModifiers() const {
@@ -38,17 +43,27 @@ namespace loaf {
         bool eventFilter(QObject* watched, QEvent* event) override;
 
       private:
-        void                 stepSmoothScroll();
+        enum class EAxis {
+            None,
+            X,
+            Y,
+        };
 
-        QTimer*              mScrollTimer = nullptr;
-        QPointer<QQuickItem> mScrollTarget;
-        double               mScrollStrength = 1.0;
-        bool                 mAnimate        = true;
-        double               mTargetY        = 0.0;
-        bool                 mSpaceDown      = false;
-        QElapsedTimer        mSpaceTimer;
-        int                  mLastDragButtons   = 0;
-        int                  mLastDragModifiers = 0;
+        void                                 hookItemSignals(QQuickItem* item);
+
+        QVariantAnimation*                   mScrollAnim = nullptr;
+        QPointer<QQuickItem>                 mScrollTarget;
+        EAxis                                mActiveAxis           = EAxis::None;
+        double                               mScrollStrength       = 33.0;
+        bool                                 mAnimate              = true;
+        double                               mLastWrittenOffset    = 0.0;
+        double                               mTargetOffset         = 0.0;
+        int                                  mAccumulatedZoomDelta = 0;
+        bool                                 mSpaceDown            = false;
+        QElapsedTimer                        mSpaceTimer;
+        int                                  mLastDragButtons   = 0;
+        int                                  mLastDragModifiers = 0;
+        std::vector<QMetaObject::Connection> mItemConnections;
     };
 
 } // namespace loaf

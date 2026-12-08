@@ -42,16 +42,6 @@ ListView {
 
     WheelHandler {
         target: null
-        acceptedModifiers: Qt.NoModifier
-        onWheel: function (event) {
-            var step = 80 * groupedListView.zoom;
-            var maxY = Math.max(0, groupedListView.contentHeight - groupedListView.height);
-            groupedListView.contentY = Math.max(0, Math.min(maxY, groupedListView.contentY - (event.angleDelta.y > 0 ? step : -step)));
-        }
-    }
-
-    WheelHandler {
-        target: null
         acceptedModifiers: Qt.ControlModifier
         onWheel: function (event) {
             if (groupedListView.hostWindow && groupedListView.hostWindow.viewPrefs)

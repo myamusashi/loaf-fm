@@ -126,7 +126,7 @@ namespace loaf {
         bool                            mPortalOnly      = false;
         bool                            mIsAdmin         = false;
         bool                            mAlphaBuffer     = false;
-        double                          mScrollStrength  = 1.0;
+        double                          mScrollStrength  = 33.0;
         bool                            mAnimate         = true;
         bool                            mStartupConsumed = false;
         std::deque<SPendingOpen>        mPendingQueue;

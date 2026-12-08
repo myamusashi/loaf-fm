@@ -192,6 +192,7 @@ Item {
 
     onActiveTabChanged: {
         ensureLoaded(activeTab);
+        contentScroll.contentY = 0;
         Qt.callLater(updateHighlight);
     }
     onIsCompactChanged: Qt.callLater(updateHighlight)
@@ -420,16 +421,23 @@ Item {
                 }
             }
 
-            ScrollView {
+            Flickable {
                 id: contentScroll
                 anchors.fill: parent
                 anchors.margins: settingsView.isCompact ? 14 : 22
                 clip: true
-                contentWidth: availableWidth
+                contentWidth: width
+                contentHeight: contentColumn.implicitHeight
+                flickableDirection: Flickable.VerticalFlick
+                boundsBehavior: Flickable.StopAtBounds
+
+                ScrollBar.vertical: LoafScrollBar {
+                    policy: ScrollBar.AsNeeded
+                }
 
                 ColumnLayout {
                     id: contentColumn
-                    width: contentScroll.availableWidth
+                    width: contentScroll.width
                     spacing: settingsView.isCompact ? 14 : 20
 
                     ColumnLayout {

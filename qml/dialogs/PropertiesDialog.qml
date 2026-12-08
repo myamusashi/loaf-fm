@@ -87,6 +87,7 @@ LoafDialog {
     function showFor(list) {
         paths = list;
         tab = 0;
+        body.contentY = 0;
         sizeText = "";
         dirSize = null;
         details = [];
@@ -137,6 +138,7 @@ LoafDialog {
 
     function openTab(v) {
         tab = v;
+        body.contentY = 0;
         if (v === 1 && !detailsLoaded && !detailsLoading) {
             detailsLoading = true;
             core.start_item_details(paths[0]);
@@ -225,16 +227,23 @@ LoafDialog {
     }
 
     // Tab content scrolls inside a fixed-height area so switching tabs does not jump the dialog.
-    ScrollView {
+    Flickable {
         id: body
         Layout.fillWidth: true
         Layout.preferredHeight: Math.min(window.height * 0.52, 460)
-        contentWidth: availableWidth
+        contentWidth: width
+        contentHeight: tabBodyLoader.implicitHeight
+        flickableDirection: Flickable.VerticalFlick
+        boundsBehavior: Flickable.StopAtBounds
         clip: true
+
+        ScrollBar.vertical: LoafScrollBar {
+            policy: ScrollBar.AsNeeded
+        }
 
         Loader {
             id: tabBodyLoader
-            width: body.availableWidth
+            width: body.width
             active: dlg.opened
             sourceComponent: {
                 switch (dlg.tab) {
@@ -261,7 +270,7 @@ LoafDialog {
         id: overviewTabComp
 
         PropertiesOverviewTab {
-            width: body.availableWidth
+            width: body.width
             appTheme: theme
             info: dlg.info
             multiple: dlg.multiple
@@ -281,7 +290,7 @@ LoafDialog {
         id: detailsTabComp
 
         PropertiesDetailsTab {
-            width: body.availableWidth
+            width: body.width
             appTheme: theme
             loading: dlg.detailsLoading
             loaded: dlg.detailsLoaded
@@ -293,7 +302,7 @@ LoafDialog {
         id: permissionsTabComp
 
         PropertiesPermissionsTab {
-            width: body.availableWidth
+            width: body.width
             appTheme: theme
             info: dlg.info
             mode: controller.mode
@@ -316,7 +325,7 @@ LoafDialog {
         id: openWithTabComp
 
         PropertiesOpenWithTab {
-            width: body.availableWidth
+            width: body.width
             appTheme: theme
             info: dlg.info
             apps: dlg.apps
@@ -332,7 +341,7 @@ LoafDialog {
         id: checksumsTabComp
 
         PropertiesChecksumsTab {
-            width: body.availableWidth
+            width: body.width
             appTheme: theme
             loading: controller.checksumLoading
             checksumError: controller.checksumError
@@ -354,7 +363,7 @@ LoafDialog {
         id: storageTabComp
 
         PropertiesStorageTab {
-            width: body.availableWidth
+            width: body.width
             appTheme: theme
             info: dlg.info
             dirSize: dlg.dirSize

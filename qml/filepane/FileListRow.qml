@@ -278,10 +278,10 @@ Item {
         }
         onPressed: function (mouse) {
             // Keep file dragging on the icon/name. Empty space
-            // in a row belongs to the background selection box.
+            // in a row belongs to the background (selection box or pan view).
             var nameWidth = listNameLoader.item ? Math.min(listNameLoader.width, listNameLoader.item.implicitWidth) : listNameLoader.width;
             var nameEnd = listNameLoader.mapToItem(rowMouse, nameWidth, 0).x;
-            if (mouse.button === Qt.LeftButton && row.appTheme.dragAction === "select" && (!row.viewPane || row.viewPane.renamingPath !== row.path) && mouse.x > nameEnd + 8) {
+            if (mouse.button === Qt.LeftButton && (!row.viewPane || row.viewPane.renamingPath !== row.path) && mouse.x > nameEnd + 8) {
                 mouse.accepted = false;
                 return;
             }
