@@ -1,0 +1,67 @@
+#pragma once
+
+#include "../core/Error.hpp"
+
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+namespace loaf {
+
+    struct SUdisksDrive {
+        std::string objectPath;
+        std::string model;
+        std::string connectionBus;
+        bool        removable      = false;
+        bool        mediaRemovable = false;
+        bool        ejectable      = false;
+    };
+
+    struct SUdisksBlock {
+        std::string              objectPath;
+        std::string              device;
+        std::string              drivePath;
+        std::string              partitionTablePath;
+        std::string              cryptoBackingPath;
+        std::string              cleartextPath;
+        std::string              idLabel;
+        std::string              idType;
+        std::string              idUsage;
+        std::uint64_t            size              = 0;
+        bool                     isLoop            = false;
+        bool                     hasPartitionTable = false;
+        bool                     hasFilesystem     = false;
+        bool                     hasEncrypted      = false;
+        std::vector<std::string> mountPoints;
+    };
+
+    struct SUdisksSnapshot {
+        std::vector<SUdisksBlock>                     blocks;
+        std::unordered_map<std::string, SUdisksDrive> drives;
+    };
+
+    // Thin Qt6::DBus client for org.freedesktop.UDisks2 block listing and actions.
+    class CUdisksClient {
+      public:
+        [[nodiscard]] static std::string              blockObjectPath(std::string_view device);
+        [[nodiscard]] static TResult<SUdisksSnapshot> listObjects();
+
+        [[nodiscard]] static TResult<std::string>     mount(std::string_view device);
+        [[nodiscard]] static TResult<void>            unmount(std::string_view device);
+        [[nodiscard]] static TResult<void>            powerOff(std::string_view disk);
+        [[nodiscard]] static TResult<std::string>     unlock(std::string_view device, std::string_view passphrase);
+        [[nodiscard]] static TResult<void>            lock(std::string_view device);
+        [[nodiscard]] static TResult<void>            setLabel(std::string_view device, std::string_view label);
+
+        static void                                   startMount(std::string device, std::move_only_function<void(TResult<std::string>)> onFinished);
+        static void                                   startUnmount(std::string device, std::move_only_function<void(TResult<void>)> onFinished);
+        static void                                   startPowerOff(std::string disk, std::move_only_function<void(TResult<void>)> onFinished);
+        static void                                   startUnlock(std::string device, std::string passphrase, std::move_only_function<void(TResult<std::string>)> onFinished);
+        static void                                   startLock(std::string device, std::move_only_function<void(TResult<void>)> onFinished);
+        static void                                   startSetLabel(std::string device, std::string label, std::move_only_function<void(TResult<void>)> onFinished);
+    };
+
+} // namespace loaf

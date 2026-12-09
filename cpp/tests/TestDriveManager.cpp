@@ -10,20 +10,88 @@ using namespace loaf;
 
 namespace {
 
-    constexpr const char* kSampleLsblk = R"json({"blockdevices":[
-  {"name":"nvme0n1","path":"/dev/nvme0n1","label":null,"mountpoints":[null],"fstype":null,"size":512110190592,"rm":false,"hotplug":false,"tran":"nvme","model":"Samsung SSD","type":"disk","children":[
-    {"name":"nvme0n1p1","path":"/dev/nvme0n1p1","label":null,"mountpoints":["/boot/efi"],"fstype":"vfat","size":629145600,"rm":false,"hotplug":false,"tran":null,"model":null,"type":"part"},
-    {"name":"nvme0n1p2","path":"/dev/nvme0n1p2","label":"fedora","mountpoints":["/home","/"],"fstype":"btrfs","size":500000000000,"rm":false,"hotplug":false,"tran":null,"model":null,"type":"part"},
-    {"name":"nvme0n1p3","path":"/dev/nvme0n1p3","label":null,"mountpoints":["[SWAP]"],"fstype":"swap","size":8000000000,"rm":false,"hotplug":false,"tran":null,"model":null,"type":"part"}
-  ]},
-  {"name":"sdb","path":"/dev/sdb","label":null,"mountpoints":[null],"fstype":null,"size":32000000000,"rm":true,"hotplug":true,"tran":"usb","model":"SanDisk ","type":"disk","children":[
-    {"name":"sdb1","path":"/dev/sdb1","label":"STICK","mountpoints":[null],"fstype":"exfat","size":32000000000,"rm":true,"hotplug":true,"tran":null,"model":null,"type":"part"}
-  ]},
-  {"name":"sdc","path":"/dev/sdc","label":null,"mountpoints":[null],"fstype":null,"size":64000000000,"rm":true,"hotplug":true,"tran":"usb","model":"Vault","type":"disk","children":[
-    {"name":"sdc1","path":"/dev/sdc1","label":null,"mountpoints":[null],"fstype":"crypto_LUKS","size":64000000000,"rm":true,"hotplug":true,"tran":null,"model":null,"type":"part"}
-  ]},
-  {"name":"loop0","path":"/dev/loop0","fstype":"squashfs","mountpoints":["/snap/x"],"size":1,"type":"loop"}
-]})json";
+    SUdisksDrive makeDrive(std::string path, std::string model, std::string bus = {}, bool removable = false) {
+        SUdisksDrive d;
+        d.objectPath     = std::move(path);
+        d.model          = std::move(model);
+        d.connectionBus  = std::move(bus);
+        d.removable      = removable;
+        d.mediaRemovable = removable;
+        d.ejectable      = removable;
+        return d;
+    }
+
+    SUdisksBlock makeBlock(std::string path, std::string device, std::string drivePath, std::uint64_t size) {
+        SUdisksBlock b;
+        b.objectPath = std::move(path);
+        b.device     = std::move(device);
+        b.drivePath  = std::move(drivePath);
+        b.size       = size;
+        return b;
+    }
+
+    SUdisksSnapshot sampleUdisksSnapshot() {
+        SUdisksSnapshot   snap;
+        const std::string ssd   = "/org/freedesktop/UDisks2/drives/Samsung_SSD";
+        const std::string usb   = "/org/freedesktop/UDisks2/drives/SanDisk";
+        const std::string vault = "/org/freedesktop/UDisks2/drives/Vault";
+        snap.drives.emplace(ssd, makeDrive(ssd, "Samsung SSD"));
+        snap.drives.emplace(usb, makeDrive(usb, "SanDisk ", "usb", true));
+        snap.drives.emplace(vault, makeDrive(vault, "Vault", "usb", true));
+
+        auto nvme              = makeBlock("/org/freedesktop/UDisks2/block_devices/nvme0n1", "/dev/nvme0n1", ssd, 512110190592);
+        nvme.hasPartitionTable = true;
+
+        auto p1               = makeBlock("/org/freedesktop/UDisks2/block_devices/nvme0n1p1", "/dev/nvme0n1p1", ssd, 629145600);
+        p1.partitionTablePath = nvme.objectPath;
+        p1.idType             = "vfat";
+        p1.idUsage            = "filesystem";
+        p1.hasFilesystem      = true;
+        p1.mountPoints        = {"/boot/efi"};
+
+        auto p2               = makeBlock("/org/freedesktop/UDisks2/block_devices/nvme0n1p2", "/dev/nvme0n1p2", ssd, 500000000000);
+        p2.partitionTablePath = nvme.objectPath;
+        p2.idLabel            = "fedora";
+        p2.idType             = "btrfs";
+        p2.idUsage            = "filesystem";
+        p2.hasFilesystem      = true;
+        p2.mountPoints        = {"/home", "/"};
+
+        auto p3               = makeBlock("/org/freedesktop/UDisks2/block_devices/nvme0n1p3", "/dev/nvme0n1p3", ssd, 8000000000);
+        p3.partitionTablePath = nvme.objectPath;
+        p3.idType             = "swap";
+        p3.idUsage            = "other";
+
+        auto sdb              = makeBlock("/org/freedesktop/UDisks2/block_devices/sdb", "/dev/sdb", usb, 32000000000);
+        sdb.hasPartitionTable = true;
+
+        auto sdb1               = makeBlock("/org/freedesktop/UDisks2/block_devices/sdb1", "/dev/sdb1", usb, 32000000000);
+        sdb1.partitionTablePath = sdb.objectPath;
+        sdb1.idLabel            = "STICK";
+        sdb1.idType             = "exfat";
+        sdb1.idUsage            = "filesystem";
+        sdb1.hasFilesystem      = true;
+
+        auto sdc              = makeBlock("/org/freedesktop/UDisks2/block_devices/sdc", "/dev/sdc", vault, 64000000000);
+        sdc.hasPartitionTable = true;
+
+        auto sdc1               = makeBlock("/org/freedesktop/UDisks2/block_devices/sdc1", "/dev/sdc1", vault, 64000000000);
+        sdc1.partitionTablePath = sdc.objectPath;
+        sdc1.cleartextPath      = "/";
+        sdc1.idType             = "crypto_LUKS";
+        sdc1.idUsage            = "crypto";
+        sdc1.hasEncrypted       = true;
+
+        auto loop0          = makeBlock("/org/freedesktop/UDisks2/block_devices/loop0", "/dev/loop0", {}, 1);
+        loop0.idType        = "squashfs";
+        loop0.idUsage       = "filesystem";
+        loop0.isLoop        = true;
+        loop0.hasFilesystem = true;
+        loop0.mountPoints   = {"/snap/x"};
+
+        snap.blocks = {nvme, p1, p2, p3, sdb, sdb1, sdc, sdc1, loop0};
+        return snap;
+    }
 
 } // namespace
 
@@ -31,6 +99,7 @@ class CDriveManagerTest : public QObject {
     Q_OBJECT
   private Q_SLOTS:
     void parsesDrives();
+    void mapsUnlockedLuksCleartextToBackingDisk();
     void disambiguatesDuplicateLabels();
     void mountpointChoiceIsIndependentOfListingOrder();
     void objectPaths();
@@ -41,8 +110,8 @@ class CDriveManagerTest : public QObject {
 };
 
 void CDriveManagerTest::parsesDrives() {
-    const auto drives = CDriveManager::parseLsblk(
-        kSampleLsblk,
+    const auto drives = CDriveManager::parseUdisksSnapshot(
+        sampleUdisksSnapshot(),
         [](std::string_view m) -> std::optional<std::pair<std::uint64_t, std::uint64_t>> {
             if (m == "/")
                 return std::make_pair(std::uint64_t{1000}, std::uint64_t{250});
@@ -69,17 +138,80 @@ void CDriveManagerTest::parsesDrives() {
     QVERIFY(drives[2].isLocked);
 }
 
-void CDriveManagerTest::disambiguatesDuplicateLabels() {
-    const std::string json = R"json({"blockdevices":[
-      {"name":"nvme0n1","path":"/dev/nvme0n1","label":null,"mountpoints":[],"fstype":null,"size":500000000000,"rm":false,"hotplug":false,"tran":"nvme","model":"FastNVMe","type":"disk","children":[
-        {"name":"nvme0n1p6","path":"/dev/nvme0n1p6","label":"linux-root","mountpoints":["/var/log","/"],"fstype":"btrfs","size":80000000000,"rm":false,"hotplug":false,"tran":null,"model":null,"type":"part"},
-        {"name":"nvme0n1p8","path":"/dev/nvme0n1p8","label":"linux-root","mountpoints":["/home"],"fstype":"btrfs","size":200000000000,"rm":false,"hotplug":false,"tran":null,"model":null,"type":"part"},
-        {"name":"nvme0n1p9","path":"/dev/nvme0n1p9","label":"data","mountpoints":[],"fstype":"ext4","size":50000000000,"rm":false,"hotplug":false,"tran":null,"model":null,"type":"part"},
-        {"name":"nvme0n1p10","path":"/dev/nvme0n1p10","label":"data","mountpoints":[],"fstype":"ext4","size":50000000000,"rm":false,"hotplug":false,"tran":null,"model":null,"type":"part"}
-      ]}
-    ]})json";
+void CDriveManagerTest::mapsUnlockedLuksCleartextToBackingDisk() {
+    SUdisksSnapshot snap = sampleUdisksSnapshot();
+    for (SUdisksBlock& b : snap.blocks) {
+        if (b.objectPath == "/org/freedesktop/UDisks2/block_devices/sdc1")
+            b.cleartextPath = "/org/freedesktop/UDisks2/block_devices/dm_2d0";
+    }
+    auto dm0              = makeBlock("/org/freedesktop/UDisks2/block_devices/dm_2d0", "/dev/dm-0", "/", 63990000000);
+    dm0.cryptoBackingPath = "/org/freedesktop/UDisks2/block_devices/sdc1";
+    dm0.idLabel           = "SECRET";
+    dm0.idType            = "ext4";
+    dm0.idUsage           = "filesystem";
+    dm0.hasFilesystem     = true;
+    dm0.mountPoints       = {"/run/media/user/SECRET"};
+    snap.blocks.push_back(std::move(dm0));
 
-    const auto d = CDriveManager::parseLsblk(json, [](std::string_view) { return std::make_pair(std::uint64_t{100}, std::uint64_t{50}); }, [](std::string_view) { return false; });
+    const auto drives =
+        CDriveManager::parseUdisksSnapshot(snap, [](std::string_view) { return std::make_pair(std::uint64_t{100}, std::uint64_t{40}); }, [](std::string_view) { return false; });
+    std::vector<std::string> devices;
+    for (const auto& d : drives)
+        devices.push_back(d.device);
+    QCOMPARE(devices, (std::vector<std::string>{"/dev/nvme0n1p2", "/dev/sdb1", "/dev/dm-0"}));
+
+    const auto& unlocked = drives[2];
+    QVERIFY(unlocked.isEncrypted);
+    QVERIFY(!unlocked.isLocked);
+    QVERIFY(unlocked.isExternal);
+    QCOMPARE(unlocked.cryptDevice, std::string("/dev/sdc1"));
+    QCOMPARE(unlocked.disk, std::string("/dev/sdc"));
+    QCOMPARE(unlocked.model, std::string("Vault"));
+    QCOMPARE(unlocked.mountPoint, std::string("/run/media/user/SECRET"));
+}
+
+void CDriveManagerTest::disambiguatesDuplicateLabels() {
+    SUdisksSnapshot   snap;
+    const std::string drv = "/org/freedesktop/UDisks2/drives/FastNVMe";
+    snap.drives.emplace(drv, makeDrive(drv, "FastNVMe"));
+
+    auto nvme              = makeBlock("/org/freedesktop/UDisks2/block_devices/nvme0n1", "/dev/nvme0n1", drv, 500000000000);
+    nvme.hasPartitionTable = true;
+
+    auto p6               = makeBlock("/org/freedesktop/UDisks2/block_devices/nvme0n1p6", "/dev/nvme0n1p6", drv, 80000000000);
+    p6.partitionTablePath = nvme.objectPath;
+    p6.idLabel            = "linux-root";
+    p6.idType             = "btrfs";
+    p6.idUsage            = "filesystem";
+    p6.hasFilesystem      = true;
+    p6.mountPoints        = {"/var/log", "/"};
+
+    auto p8               = makeBlock("/org/freedesktop/UDisks2/block_devices/nvme0n1p8", "/dev/nvme0n1p8", drv, 200000000000);
+    p8.partitionTablePath = nvme.objectPath;
+    p8.idLabel            = "linux-root";
+    p8.idType             = "btrfs";
+    p8.idUsage            = "filesystem";
+    p8.hasFilesystem      = true;
+    p8.mountPoints        = {"/home"};
+
+    auto p9               = makeBlock("/org/freedesktop/UDisks2/block_devices/nvme0n1p9", "/dev/nvme0n1p9", drv, 50000000000);
+    p9.partitionTablePath = nvme.objectPath;
+    p9.idLabel            = "data";
+    p9.idType             = "ext4";
+    p9.idUsage            = "filesystem";
+    p9.hasFilesystem      = true;
+
+    auto p10               = makeBlock("/org/freedesktop/UDisks2/block_devices/nvme0n1p10", "/dev/nvme0n1p10", drv, 50000000000);
+    p10.partitionTablePath = nvme.objectPath;
+    p10.idLabel            = "data";
+    p10.idType             = "ext4";
+    p10.idUsage            = "filesystem";
+    p10.hasFilesystem      = true;
+
+    snap.blocks = {nvme, p6, p8, p9, p10};
+
+    const auto d =
+        CDriveManager::parseUdisksSnapshot(snap, [](std::string_view) { return std::make_pair(std::uint64_t{100}, std::uint64_t{50}); }, [](std::string_view) { return false; });
     QCOMPARE(d.size(), std::size_t{4});
     QCOMPARE(d[0].device, std::string("/dev/nvme0n1p6"));
     QCOMPARE(d[0].mountPoint, std::string("/"));
@@ -97,11 +229,16 @@ void CDriveManagerTest::disambiguatesDuplicateLabels() {
 }
 
 void CDriveManagerTest::mountpointChoiceIsIndependentOfListingOrder() {
-    QCOMPARE(CDriveManager::mountpointOfJson(R"({"mountpoints":["/var/log","/home","/"]})"), std::string("/"));
-    QCOMPARE(CDriveManager::mountpointOfJson(R"({"mountpoints":["/","/home","/var/log"]})"), std::string("/"));
-    QCOMPARE(CDriveManager::mountpointOfJson(R"({"mountpoints":["/var/log","/mnt/z","/mnt/a"]})"), std::string("/mnt/a"));
-    QCOMPARE(CDriveManager::mountpointOfJson(R"({"mountpoints":["/mnt/a","/mnt/z","/var/log"]})"), std::string("/mnt/a"));
-    QCOMPARE(CDriveManager::mountpointOfJson(R"({"mountpoint":"/home"})"), std::string("/home"));
+    const std::vector<std::string> a{"/var/log", "/home", "/"};
+    const std::vector<std::string> b{"/", "/home", "/var/log"};
+    const std::vector<std::string> c{"/var/log", "/mnt/z", "/mnt/a"};
+    const std::vector<std::string> d{"/mnt/a", "/mnt/z", "/var/log"};
+    const std::vector<std::string> e{"/home"};
+    QCOMPARE(CDriveManager::selectMountpoint(a), std::string("/"));
+    QCOMPARE(CDriveManager::selectMountpoint(b), std::string("/"));
+    QCOMPARE(CDriveManager::selectMountpoint(c), std::string("/mnt/a"));
+    QCOMPARE(CDriveManager::selectMountpoint(d), std::string("/mnt/a"));
+    QCOMPARE(CDriveManager::selectMountpoint(e), std::string("/home"));
 }
 
 void CDriveManagerTest::objectPaths() {

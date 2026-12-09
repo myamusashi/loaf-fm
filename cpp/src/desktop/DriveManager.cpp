@@ -1,29 +1,25 @@
 #include "DriveManager.hpp"
 
-#include "../core/AsyncProcess.hpp"
 #include "../core/Message.hpp"
 #include "../core/Util.hpp"
 #include "../fs/file/FileOperationRunner.hpp"
 #include "../network/MtpService.hpp"
 
-#include "qcoreapplication.h"
-#include "qdbusconnection.h"
-#include "qdbusmessage.h"
-#include "qdbuspendingcall.h"
 #include "qjsonarray.h"
 #include "qjsondocument.h"
 #include "qjsonobject.h"
-#include "qvariant.h"
 
 #include <sys/statvfs.h>
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <limits>
+#include <memory>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace loaf {
     namespace {
@@ -46,19 +42,6 @@ namespace loaf {
         std::string jsonStr(const QJsonObject& obj, const QString& key) {
             const QJsonValue v = obj.value(key);
             return v.isString() ? v.toString().toStdString() : std::string{};
-        }
-
-        bool jsonBool(const QJsonObject& obj, const QString& key) {
-            const QJsonValue v = obj.value(key);
-            if (v.isBool())
-                return v.toBool();
-            if (v.isString())
-                return v.toString() == QLatin1StringView("1");
-            if (v.isDouble()) {
-                const double d = v.toDouble();
-                return std::isfinite(d) && d == 1.0;
-            }
-            return false;
         }
 
         std::uint64_t jsonU64(const QJsonObject& obj, const QString& key) {
@@ -88,125 +71,6 @@ namespace loaf {
             if (!m.starts_with("/var/") && !m.starts_with("/srv") && !m.starts_with("/root") && !m.starts_with("/nix"))
                 return 5;
             return 6;
-        }
-
-        std::string mountpointOfObject(const QJsonObject& obj) {
-            const QJsonValue mpsVal = obj.value(QStringLiteral("mountpoints"));
-            if (mpsVal.isArray()) {
-                std::vector<std::string> valid;
-                for (const QJsonValue& m : mpsVal.toArray()) {
-                    if (m.isString() && !m.toString().isEmpty())
-                        valid.push_back(m.toString().toStdString());
-                }
-                std::ranges::sort(valid, [](const std::string& a, const std::string& b) {
-                    const auto sa = mountpointScore(a);
-                    const auto sb = mountpointScore(b);
-                    if (sa != sb)
-                        return sa < sb;
-                    if (a.size() != b.size())
-                        return a.size() < b.size();
-                    return a < b;
-                });
-                if (!valid.empty())
-                    return valid.front();
-            }
-            return jsonStr(obj, QStringLiteral("mountpoint"));
-        }
-
-        struct SWalkCtx {
-            std::string                   disk;
-            std::string                   model;
-            bool                          external = false;
-            const CDriveManager::UsageFn* usage    = nullptr;
-        };
-
-        void walkBlock(const QJsonObject& obj, const SWalkCtx& ctx, std::string_view crypt, std::vector<SDrive>& out) {
-            const std::string name        = jsonStr(obj, QStringLiteral("name"));
-            const std::string fstype      = jsonStr(obj, QStringLiteral("fstype"));
-            const QJsonValue  childrenVal = obj.value(QStringLiteral("children"));
-            const bool        isLuks      = fstype == "crypto_LUKS";
-
-            if (childrenVal.isArray()) {
-                const QJsonArray children = childrenVal.toArray();
-                if (!isLuks) {
-                    for (const QJsonValue& c : children) {
-                        if (c.isObject())
-                            walkBlock(c.toObject(), ctx, crypt, out);
-                    }
-                    return;
-                }
-                const std::string rawPath = jsonStr(obj, QStringLiteral("path"));
-                const std::string me      = rawPath.empty() ? ("/dev/" + name) : rawPath;
-                for (const QJsonValue& c : children) {
-                    if (c.isObject())
-                        walkBlock(c.toObject(), ctx, me, out);
-                }
-                return;
-            }
-
-            if (name.empty() || (fstype.empty() && !isLuks) || fstype == "swap")
-                return;
-            const std::string mount = mountpointOfObject(obj);
-            if (mount == "[SWAP]" || mount.starts_with("/boot") || mount == "/nix/store")
-                return;
-
-            const std::string   rawPath = jsonStr(obj, QStringLiteral("path"));
-            const std::string   path    = rawPath.empty() ? ("/dev/" + name) : rawPath;
-            const std::uint64_t size    = jsonU64(obj, QStringLiteral("size"));
-            const bool          mounted = !mount.empty();
-
-            std::uint64_t       total = size;
-            std::uint64_t       free  = size;
-            if (mounted) {
-                if (const auto u = (*ctx.usage)(mount)) {
-                    total = u->first;
-                    free  = u->second;
-                } else {
-                    total = size;
-                    free  = 0;
-                }
-            }
-            const std::uint64_t used = total > free ? total - free : 0;
-
-            const std::string   label = jsonStr(obj, QStringLiteral("label"));
-            std::string         display;
-            if (!label.empty()) {
-                display = SMessage::raw(label).toJsonString();
-            } else if (mount == "/") {
-                display = SMessage::key(EMessageKey::DriveRoot).toJsonString();
-            } else if (mounted) {
-                const std::string fname = std::filesystem::path(mount).filename().string();
-                display                 = SMessage::raw(fname.empty() ? name : fname).toJsonString();
-            } else if (!ctx.model.empty()) {
-                display = SMessage::raw(std::format("{} ({})", trimCopy(ctx.model), formatSize(size))).toJsonString();
-            } else {
-                display = SMessage::key(EMessageKey::DriveVolume).text(formatSize(size)).toJsonString();
-            }
-
-            const double pct = (total > 0 && mounted) ? std::round((static_cast<double>(used) / static_cast<double>(total)) * 1000.0) / 10.0 : 0.0;
-
-            out.push_back(SDrive{
-                .name        = std::move(display),
-                .device      = path,
-                .disk        = ctx.disk,
-                .mountPoint  = mount,
-                .isMounted   = mounted,
-                .isExternal  = ctx.external,
-                .isLocked    = isLuks,
-                .isEncrypted = !crypt.empty(),
-                .cryptDevice = std::string(crypt),
-                .fsType      = fstype,
-                .totalBytes  = total,
-                .usedBytes   = used,
-                .freeBytes   = free,
-                .totalStr    = formatSize(total),
-                .usedStr     = formatSize(used),
-                .freeStr     = formatSize(free),
-                .percent     = pct,
-                .model       = ctx.model,
-                .provider    = "block",
-                .icon        = {},
-            });
         }
 
         void disambiguateDriveNames(std::vector<SDrive>& drives) {
@@ -271,48 +135,55 @@ namespace loaf {
             return std::format("mtp://loaf/{}/", rest);
         }
 
-        TResult<std::string> runUdisks(const std::vector<std::string>& args, std::optional<std::string_view> stdinData) {
-            std::string device;
-            for (std::size_t i = 0; i + 1 < args.size(); ++i) {
-                if (args[i] == "-b") {
-                    device = args[i + 1];
-                    break;
-                }
+        bool isExternalBus(std::string_view bus) {
+            const std::string lower = toLowerCopy(bus);
+            return lower == "usb" || lower == "mmc" || lower == "sdio" || lower == "firewire" || lower == "ieee1394" || lower == "1394" || lower == "memstick";
+        }
+
+        struct SEjectStepState {
+            std::string                                  disk;
+            std::vector<std::string>                     unmountTargets;
+            std::vector<std::string>                     lockTargets;
+            std::size_t                                  unmountIdx = 0;
+            std::size_t                                  lockIdx    = 0;
+            std::move_only_function<void(TResult<void>)> onFinished;
+        };
+
+        void advanceEject(std::shared_ptr<SEjectStepState> state) {
+            if (!state)
+                return;
+            if (state->unmountIdx < state->unmountTargets.size()) {
+                std::string dev = state->unmountTargets[state->unmountIdx++];
+                CDriveManager::startUnmount(std::move(dev), [state = std::move(state)](TResult<void> res) mutable {
+                    if (!res.has_value()) {
+                        if (state->onFinished)
+                            state->onFinished(std::unexpected(res.error()));
+                        return;
+                    }
+                    advanceEject(std::move(state));
+                });
+                return;
             }
-            if (!device.starts_with("/dev/"))
-                return std::unexpected(SError::invalidArgument(SMessage::key(EMessageKey::DriveErrorBlockOnly).toJsonString()));
-
-            const auto bin = which("udisksctl");
-            if (!bin)
-                return std::unexpected(SError::notFound(SMessage::key(EMessageKey::DriveErrorUdisksMissing).toJsonString()));
-
-            QStringList qArgs;
-            for (const auto& a : args)
-                qArgs << QString::fromStdString(a);
-            std::optional<QByteArrayView> qStdin;
-            if (stdinData)
-                qStdin = QByteArrayView(stdinData->data(), static_cast<qsizetype>(stdinData->size()));
-            const auto res = runCapture(QString::fromStdString(bin->string()), qArgs, qStdin, 15000, true);
-            if (res.ok)
-                return res.stdoutText;
-
-            std::string_view lastLine;
-            std::size_t      pos = 0;
-            while (pos < res.stderrText.size()) {
-                const std::size_t      nl   = res.stderrText.find('\n', pos);
-                const std::string_view line = (nl == std::string::npos) ? std::string_view(res.stderrText).substr(pos) : std::string_view(res.stderrText).substr(pos, nl - pos);
-                pos                         = (nl == std::string::npos) ? res.stderrText.size() : nl + 1;
-                std::string_view trimmed    = line;
-                while (!trimmed.empty() && std::isspace(static_cast<unsigned char>(trimmed.front())) != 0)
-                    trimmed.remove_prefix(1);
-                while (!trimmed.empty() && std::isspace(static_cast<unsigned char>(trimmed.back())) != 0)
-                    trimmed.remove_suffix(1);
-                if (!trimmed.empty())
-                    lastLine = trimmed;
+            if (state->lockIdx < state->lockTargets.size()) {
+                std::string dev = state->lockTargets[state->lockIdx++];
+                CDriveManager::startLock(std::move(dev), [state = std::move(state)](TResult<void> res) mutable {
+                    if (!res.has_value()) {
+                        if (state->onFinished)
+                            state->onFinished(std::unexpected(res.error()));
+                        return;
+                    }
+                    advanceEject(std::move(state));
+                });
+                return;
             }
-            if (!lastLine.empty())
-                return std::unexpected(SError::io(SMessage::raw(std::string(lastLine)).toJsonString()));
-            return std::unexpected(SError::io(SMessage::key(EMessageKey::DriveErrorUdisksFailed).toJsonString()));
+            runBulk([state = std::move(state)]() mutable {
+                CFileOperationRunner::syncFilesystem("/");
+                std::string disk = state->disk;
+                CUdisksClient::startPowerOff(std::move(disk), [state = std::move(state)](TResult<void> res) mutable {
+                    if (state->onFinished)
+                        state->onFinished(std::move(res));
+                });
+            });
         }
 
     } // namespace
@@ -328,43 +199,139 @@ namespace loaf {
         return std::make_pair(total, free);
     }
 
-    std::string CDriveManager::mountpointOfJson(std::string_view blockObjectJson) {
-        const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromRawData(blockObjectJson.data(), static_cast<qsizetype>(blockObjectJson.size())));
-        if (!doc.isObject())
-            return {};
-        return mountpointOfObject(doc.object());
+    std::string CDriveManager::selectMountpoint(std::span<const std::string> mountpoints) {
+        std::vector<std::string> valid;
+        for (const std::string& mp : mountpoints) {
+            if (!mp.empty())
+                valid.push_back(mp);
+        }
+        std::ranges::sort(valid, [](const std::string& a, const std::string& b) {
+            const auto sa = mountpointScore(a);
+            const auto sb = mountpointScore(b);
+            if (sa != sb)
+                return sa < sb;
+            if (a.size() != b.size())
+                return a.size() < b.size();
+            return a < b;
+        });
+        return valid.empty() ? std::string{} : valid.front();
     }
 
-    std::vector<SDrive> CDriveManager::parseLsblk(std::string_view json, UsageFn usage, RemovableFn removable) {
+    std::vector<SDrive> CDriveManager::parseUdisksSnapshot(const SUdisksSnapshot& snapshot, UsageFn usage, RemovableFn removable) {
+        std::unordered_map<std::string, const SUdisksBlock*> blockByPath;
+        std::unordered_set<std::string>                      parentTables;
+        std::unordered_set<std::string>                      unlockedBacking;
+        for (const SUdisksBlock& blk : snapshot.blocks) {
+            if (!blk.objectPath.empty())
+                blockByPath.emplace(blk.objectPath, &blk);
+            if (!blk.partitionTablePath.empty() && blk.partitionTablePath != "/")
+                parentTables.insert(blk.partitionTablePath);
+            if (!blk.cryptoBackingPath.empty() && blk.cryptoBackingPath != "/")
+                unlockedBacking.insert(blk.cryptoBackingPath);
+        }
+
         std::vector<SDrive> out;
-        const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromRawData(json.data(), static_cast<qsizetype>(json.size())));
-        if (!doc.isObject())
-            return out;
-        const QJsonValue devsVal = doc.object().value(QStringLiteral("blockdevices"));
-        if (!devsVal.isArray())
-            return out;
-
-        for (const QJsonValue& devVal : devsVal.toArray()) {
-            if (!devVal.isObject())
+        for (const SUdisksBlock& blk : snapshot.blocks) {
+            if (blk.device.empty() || blk.isLoop || blk.device.starts_with("/dev/loop"))
                 continue;
-            const QJsonObject d  = devVal.toObject();
-            const std::string ty = jsonStr(d, QStringLiteral("type"));
-            if (ty == "loop" || (ty == "rom" && !d.contains(QStringLiteral("children")) && jsonStr(d, QStringLiteral("fstype")).empty()))
+            if (blk.hasPartitionTable || parentTables.contains(blk.objectPath))
                 continue;
 
-            const std::string name     = jsonStr(d, QStringLiteral("name"));
-            const std::string tran     = toLowerCopy(jsonStr(d, QStringLiteral("tran")));
-            const bool        external = jsonBool(d, QStringLiteral("rm")) || jsonBool(d, QStringLiteral("hotplug")) || tran == "usb" || tran == "mmc" || tran == "sdio" ||
-                tran == "firewire" || tran == "1394" || tran == "memstick" || removable(name);
+            const bool isLuks = blk.hasEncrypted || blk.idType == "crypto_LUKS";
+            if (isLuks && ((!blk.cleartextPath.empty() && blk.cleartextPath != "/") || unlockedBacking.contains(blk.objectPath)))
+                continue;
 
-            const std::string rawPath = jsonStr(d, QStringLiteral("path"));
-            SWalkCtx          ctx{
-                         .disk     = rawPath.empty() ? ("/dev/" + name) : rawPath,
-                         .model    = trimCopy(jsonStr(d, QStringLiteral("model"))),
-                         .external = external,
-                         .usage    = &usage,
-            };
-            walkBlock(d, ctx, "", out);
+            const std::string fsType = !blk.idType.empty() ? blk.idType : (isLuks ? std::string("crypto_LUKS") : std::string{});
+            if ((fsType.empty() && !isLuks) || fsType == "swap" || blk.idUsage == "other")
+                continue;
+
+            const std::string mount = selectMountpoint(blk.mountPoints);
+            if (mount == "[SWAP]" || mount.starts_with("/boot") || mount == "/nix/store")
+                continue;
+
+            const SUdisksBlock* origin = &blk;
+            std::string         cryptDevice;
+            if (!blk.cryptoBackingPath.empty() && blk.cryptoBackingPath != "/") {
+                if (const auto it = blockByPath.find(blk.cryptoBackingPath); it != blockByPath.end()) {
+                    origin      = it->second;
+                    cryptDevice = origin->device;
+                }
+            }
+
+            const SUdisksBlock* diskBlock = origin;
+            if (!origin->partitionTablePath.empty() && origin->partitionTablePath != "/") {
+                if (const auto it = blockByPath.find(origin->partitionTablePath); it != blockByPath.end())
+                    diskBlock = it->second;
+            }
+            const std::string   disk = !diskBlock->device.empty() ? diskBlock->device : origin->device;
+
+            const SUdisksDrive* drive = nullptr;
+            for (const std::string* drivePath : {&origin->drivePath, &diskBlock->drivePath, &blk.drivePath}) {
+                if (!drivePath->empty() && *drivePath != "/") {
+                    if (const auto it = snapshot.drives.find(*drivePath); it != snapshot.drives.end()) {
+                        drive = &it->second;
+                        break;
+                    }
+                }
+            }
+
+            const std::string diskName = std::filesystem::path(disk).filename().string();
+            const std::string model    = drive != nullptr ? trimCopy(drive->model) : std::string{};
+            const bool        external = (drive != nullptr && (drive->removable || drive->mediaRemovable || isExternalBus(drive->connectionBus))) || removable(diskName);
+
+            const bool        mounted = !mount.empty();
+            std::uint64_t     total   = blk.size;
+            std::uint64_t     free    = blk.size;
+            if (mounted) {
+                if (const auto u = usage(mount)) {
+                    total = u->first;
+                    free  = u->second;
+                } else {
+                    total = blk.size;
+                    free  = 0;
+                }
+            }
+            const std::uint64_t used = total > free ? total - free : 0;
+
+            const std::string   devName = std::filesystem::path(blk.device).filename().string();
+            std::string         display;
+            if (!blk.idLabel.empty()) {
+                display = SMessage::raw(blk.idLabel).toJsonString();
+            } else if (mount == "/") {
+                display = SMessage::key(EMessageKey::DriveRoot).toJsonString();
+            } else if (mounted) {
+                const std::string fname = std::filesystem::path(mount).filename().string();
+                display                 = SMessage::raw(fname.empty() ? devName : fname).toJsonString();
+            } else if (!model.empty()) {
+                display = SMessage::raw(std::format("{} ({})", model, formatSize(blk.size))).toJsonString();
+            } else {
+                display = SMessage::key(EMessageKey::DriveVolume).text(formatSize(blk.size)).toJsonString();
+            }
+
+            const double pct = (total > 0 && mounted) ? std::round((static_cast<double>(used) / static_cast<double>(total)) * 1000.0) / 10.0 : 0.0;
+
+            out.push_back(SDrive{
+                .name        = std::move(display),
+                .device      = blk.device,
+                .disk        = disk,
+                .mountPoint  = mount,
+                .isMounted   = mounted,
+                .isExternal  = external,
+                .isLocked    = isLuks,
+                .isEncrypted = !cryptDevice.empty(),
+                .cryptDevice = std::move(cryptDevice),
+                .fsType      = fsType,
+                .totalBytes  = total,
+                .usedBytes   = used,
+                .freeBytes   = free,
+                .totalStr    = formatSize(total),
+                .usedStr     = formatSize(used),
+                .freeStr     = formatSize(free),
+                .percent     = pct,
+                .model       = model,
+                .provider    = "block",
+                .icon        = {},
+            });
         }
 
         disambiguateDriveNames(out);
@@ -421,22 +388,10 @@ namespace loaf {
     }
 
     std::vector<SDrive> CDriveManager::listBlock() {
-        const auto lsblk = which("lsblk");
-        if (!lsblk)
+        const auto snapshot = CUdisksClient::listObjects();
+        if (!snapshot.has_value())
             return {};
-        auto res =
-            runCapture(QString::fromStdString(lsblk->string()),
-                       {QStringLiteral("-J"), QStringLiteral("-b"), QStringLiteral("-o"), QStringLiteral("NAME,PATH,LABEL,MOUNTPOINTS,FSTYPE,SIZE,RM,HOTPLUG,TRAN,MODEL,TYPE")},
-                       std::nullopt, 5000, true);
-        if (!res.ok) {
-            res =
-                runCapture(QString::fromStdString(lsblk->string()),
-                           {QStringLiteral("-J"), QStringLiteral("-b"), QStringLiteral("-o"), QStringLiteral("NAME,PATH,LABEL,MOUNTPOINT,FSTYPE,SIZE,RM,HOTPLUG,TRAN,MODEL,TYPE")},
-                           std::nullopt, 5000, true);
-        }
-        if (!res.ok)
-            return {};
-        return parseLsblk(res.stdoutText, [](std::string_view m) { return statvfsMount(m); }, [](std::string_view n) { return sysfsRemovable(n); });
+        return parseUdisksSnapshot(*snapshot, [](std::string_view m) { return statvfsMount(m); }, [](std::string_view n) { return sysfsRemovable(n); });
     }
 
     std::vector<SDrive> CDriveManager::list() {
@@ -473,32 +428,15 @@ namespace loaf {
     }
 
     std::string CDriveManager::udisksObjectPath(std::string_view device) {
-        const std::string base = std::filesystem::path(device).filename().string();
-        std::string       escaped;
-        for (const char raw : base) {
-            const auto c = static_cast<unsigned char>(raw);
-            if (std::isalnum(c) != 0)
-                escaped.push_back(static_cast<char>(c));
-            else
-                escaped += std::format("_{:02x}", c);
-        }
-        return "/org/freedesktop/UDisks2/block_devices/" + escaped;
+        return CUdisksClient::blockObjectPath(device);
     }
 
     TResult<std::string> CDriveManager::mount(std::string_view device) {
-        if (auto res = runUdisks({"mount", "-b", std::string(device)}, std::nullopt); !res)
-            return std::unexpected(res.error());
-        for (const SDrive& d : listBlock()) {
-            if (d.device == device && d.isMounted)
-                return d.mountPoint;
-        }
-        return std::unexpected(SError::io(SMessage::key(EMessageKey::DriveErrorNoMountpoint).toJsonString()));
+        return CUdisksClient::mount(device);
     }
 
     TResult<void> CDriveManager::unmount(std::string_view device) {
-        if (auto res = runUdisks({"unmount", "-b", std::string(device)}, std::nullopt); !res)
-            return std::unexpected(res.error());
-        return {};
+        return CUdisksClient::unmount(device);
     }
 
     TResult<void> CDriveManager::eject(std::string_view disk, const std::vector<SDrive>& drives) {
@@ -515,186 +453,27 @@ namespace loaf {
             }
         }
         CFileOperationRunner::syncFilesystem("/");
-        if (auto res = runUdisks({"power-off", "-b", std::string(disk)}, std::nullopt); !res)
-            return std::unexpected(res.error());
-        return {};
+        return CUdisksClient::powerOff(disk);
     }
 
     TResult<std::string> CDriveManager::unlock(std::string_view device, std::string_view passphrase) {
-        const auto out = runUdisks({"unlock", "-b", std::string(device), "--key-file", "/dev/stdin"}, passphrase);
-        if (!out)
-            return std::unexpected(out.error());
-        std::string trimmed = trimCopy(*out);
-        if (const std::size_t pos = trimmed.rfind(" as "); pos != std::string::npos)
-            trimmed = trimmed.substr(pos + 4);
-        while (!trimmed.empty() && trimmed.back() == '.')
-            trimmed.pop_back();
-        return trimmed;
+        return CUdisksClient::unlock(device, passphrase);
     }
 
     TResult<void> CDriveManager::lock(std::string_view device) {
-        if (auto res = runUdisks({"lock", "-b", std::string(device)}, std::nullopt); !res)
-            return std::unexpected(res.error());
-        return {};
+        return CUdisksClient::lock(device);
     }
 
     TResult<void> CDriveManager::setLabel(std::string_view device, std::string_view label) {
-        if (!device.starts_with("/dev/"))
-            return std::unexpected(SError::invalidArgument(SMessage::key(EMessageKey::DriveErrorRenameBlockOnly).toJsonString()));
-
-        QDBusMessage msg = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.UDisks2"), QString::fromStdString(udisksObjectPath(device)),
-                                                          QStringLiteral("org.freedesktop.UDisks2.Filesystem"), QStringLiteral("SetLabel"));
-        msg << QString::fromUtf8(label.data(), static_cast<qsizetype>(label.size())) << QVariantMap{};
-
-        const QDBusMessage reply = QDBusConnection::systemBus().call(msg);
-        if (reply.type() == QDBusMessage::ErrorMessage) {
-            const QString errMsg = reply.errorMessage().trimmed();
-            if (!errMsg.isEmpty())
-                return std::unexpected(SError::io(SMessage::raw(errMsg.toStdString()).toJsonString()));
-            return std::unexpected(SError::io(SMessage::key(EMessageKey::DriveErrorRenameFailed).toJsonString()));
-        }
-        return {};
+        return CUdisksClient::setLabel(device, label);
     }
 
-    namespace {
-
-        TResult<std::string> parseUdisksOutcome(const SAsyncProcessResult& res) {
-            if (res.ok)
-                return res.stdoutText;
-            std::string_view lastLine;
-            std::size_t      pos = 0;
-            while (pos < res.stderrText.size()) {
-                const std::size_t      nl   = res.stderrText.find('\n', pos);
-                const std::string_view line = (nl == std::string::npos) ? std::string_view(res.stderrText).substr(pos) : std::string_view(res.stderrText).substr(pos, nl - pos);
-                pos                         = (nl == std::string::npos) ? res.stderrText.size() : nl + 1;
-                std::string_view trimmed    = line;
-                while (!trimmed.empty() && std::isspace(static_cast<unsigned char>(trimmed.front())) != 0)
-                    trimmed.remove_prefix(1);
-                while (!trimmed.empty() && std::isspace(static_cast<unsigned char>(trimmed.back())) != 0)
-                    trimmed.remove_suffix(1);
-                if (!trimmed.empty())
-                    lastLine = trimmed;
-            }
-            if (!lastLine.empty())
-                return std::unexpected(SError::io(SMessage::raw(std::string(lastLine)).toJsonString()));
-            return std::unexpected(SError::io(SMessage::key(EMessageKey::DriveErrorUdisksFailed).toJsonString()));
-        }
-
-        void startUdisks(std::vector<std::string> args, std::optional<std::string> stdinData, std::move_only_function<void(TResult<std::string>)> onFinished) {
-            std::string device;
-            for (std::size_t i = 0; i + 1 < args.size(); ++i) {
-                if (args[i] == "-b") {
-                    device = args[i + 1];
-                    break;
-                }
-            }
-            if (!device.starts_with("/dev/")) {
-                if (onFinished)
-                    onFinished(std::unexpected(SError::invalidArgument(SMessage::key(EMessageKey::DriveErrorBlockOnly).toJsonString())));
-                return;
-            }
-            const auto bin = which("udisksctl");
-            if (!bin) {
-                if (onFinished)
-                    onFinished(std::unexpected(SError::notFound(SMessage::key(EMessageKey::DriveErrorUdisksMissing).toJsonString())));
-                return;
-            }
-            SAsyncProcessSpec spec;
-            spec.program = QString::fromStdString(bin->string());
-            for (const auto& a : args)
-                spec.args << QString::fromStdString(a);
-            if (stdinData.has_value())
-                spec.stdinData = QByteArray::fromStdString(*stdinData);
-            spec.timeoutMs = 15000;
-            spec.cLocale   = true;
-            CAsyncProcess::start(std::move(spec), [onFinished = std::move(onFinished)](SAsyncProcessResult res) mutable {
-                if (onFinished)
-                    onFinished(parseUdisksOutcome(res));
-            });
-        }
-
-        struct SEjectStepState {
-            std::string                                  disk;
-            std::vector<std::string>                     unmountTargets;
-            std::vector<std::string>                     lockTargets;
-            std::size_t                                  unmountIdx = 0;
-            std::size_t                                  lockIdx    = 0;
-            std::move_only_function<void(TResult<void>)> onFinished;
-        };
-
-        void advanceEject(std::shared_ptr<SEjectStepState> state) {
-            if (!state)
-                return;
-            if (state->unmountIdx < state->unmountTargets.size()) {
-                std::string dev = state->unmountTargets[state->unmountIdx++];
-                CDriveManager::startUnmount(std::move(dev), [state = std::move(state)](TResult<void> res) mutable {
-                    if (!res.has_value()) {
-                        if (state->onFinished)
-                            state->onFinished(std::unexpected(res.error()));
-                        return;
-                    }
-                    advanceEject(std::move(state));
-                });
-                return;
-            }
-            if (state->lockIdx < state->lockTargets.size()) {
-                std::string dev = state->lockTargets[state->lockIdx++];
-                CDriveManager::startLock(std::move(dev), [state = std::move(state)](TResult<void> res) mutable {
-                    if (!res.has_value()) {
-                        if (state->onFinished)
-                            state->onFinished(std::unexpected(res.error()));
-                        return;
-                    }
-                    advanceEject(std::move(state));
-                });
-                return;
-            }
-            runBulk([state = std::move(state)]() mutable {
-                CFileOperationRunner::syncFilesystem("/");
-                std::string disk = state->disk;
-                startUdisks({"power-off", "-b", std::move(disk)}, std::nullopt, [state = std::move(state)](TResult<std::string> res) mutable {
-                    if (!state->onFinished)
-                        return;
-                    if (!res.has_value())
-                        state->onFinished(std::unexpected(res.error()));
-                    else
-                        state->onFinished({});
-                });
-            });
-        }
-
-    } // namespace
-
     void CDriveManager::startMount(std::string device, std::move_only_function<void(TResult<std::string>)> onFinished) {
-        startUdisks({"mount", "-b", device}, std::nullopt, [device = std::move(device), onFinished = std::move(onFinished)](TResult<std::string> res) mutable {
-            if (!res.has_value()) {
-                if (onFinished)
-                    onFinished(std::unexpected(res.error()));
-                return;
-            }
-            runInteractive([device = std::move(device), onFinished = std::move(onFinished)]() mutable {
-                for (const SDrive& d : listBlock()) {
-                    if (d.device == device && d.isMounted) {
-                        if (onFinished)
-                            onFinished(d.mountPoint);
-                        return;
-                    }
-                }
-                if (onFinished)
-                    onFinished(std::unexpected(SError::io(SMessage::key(EMessageKey::DriveErrorNoMountpoint).toJsonString())));
-            });
-        });
+        CUdisksClient::startMount(std::move(device), std::move(onFinished));
     }
 
     void CDriveManager::startUnmount(std::string device, std::move_only_function<void(TResult<void>)> onFinished) {
-        startUdisks({"unmount", "-b", std::move(device)}, std::nullopt, [onFinished = std::move(onFinished)](TResult<std::string> res) mutable {
-            if (!onFinished)
-                return;
-            if (!res.has_value())
-                onFinished(std::unexpected(res.error()));
-            else
-                onFinished({});
-        });
+        CUdisksClient::startUnmount(std::move(device), std::move(onFinished));
     }
 
     void CDriveManager::startEject(std::string disk, std::vector<SDrive> drives, std::move_only_function<void(TResult<void>)> onFinished) {
@@ -713,60 +492,15 @@ namespace loaf {
     }
 
     void CDriveManager::startUnlock(std::string device, std::string passphrase, std::move_only_function<void(TResult<std::string>)> onFinished) {
-        startUdisks({"unlock", "-b", std::move(device), "--key-file", "/dev/stdin"}, std::move(passphrase), [onFinished = std::move(onFinished)](TResult<std::string> out) mutable {
-            if (!onFinished)
-                return;
-            if (!out.has_value()) {
-                onFinished(std::unexpected(out.error()));
-                return;
-            }
-            std::string trimmed = trimCopy(*out);
-            if (const std::size_t pos = trimmed.rfind(" as "); pos != std::string::npos)
-                trimmed = trimmed.substr(pos + 4);
-            while (!trimmed.empty() && trimmed.back() == '.')
-                trimmed.pop_back();
-            onFinished(std::move(trimmed));
-        });
+        CUdisksClient::startUnlock(std::move(device), std::move(passphrase), std::move(onFinished));
     }
 
     void CDriveManager::startLock(std::string device, std::move_only_function<void(TResult<void>)> onFinished) {
-        startUdisks({"lock", "-b", std::move(device)}, std::nullopt, [onFinished = std::move(onFinished)](TResult<std::string> res) mutable {
-            if (!onFinished)
-                return;
-            if (!res.has_value())
-                onFinished(std::unexpected(res.error()));
-            else
-                onFinished({});
-        });
+        CUdisksClient::startLock(std::move(device), std::move(onFinished));
     }
 
     void CDriveManager::startSetLabel(std::string device, std::string label, std::move_only_function<void(TResult<void>)> onFinished) {
-        if (!device.starts_with("/dev/")) {
-            if (onFinished)
-                onFinished(std::unexpected(SError::invalidArgument(SMessage::key(EMessageKey::DriveErrorRenameBlockOnly).toJsonString())));
-            return;
-        }
-        QDBusMessage msg = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.UDisks2"), QString::fromStdString(udisksObjectPath(device)),
-                                                          QStringLiteral("org.freedesktop.UDisks2.Filesystem"), QStringLiteral("SetLabel"));
-        msg << QString::fromUtf8(label.data(), static_cast<qsizetype>(label.size())) << QVariantMap{};
-
-        const QDBusPendingCall pending = QDBusConnection::systemBus().asyncCall(msg);
-        auto*                  watcher = new QDBusPendingCallWatcher(pending, QCoreApplication::instance());
-        QObject::connect(watcher, &QDBusPendingCallWatcher::finished, watcher, [onFinished = std::move(onFinished)](QDBusPendingCallWatcher* self) mutable {
-            const QDBusMessage reply = self->reply();
-            self->deleteLater();
-            if (!onFinished)
-                return;
-            if (reply.type() == QDBusMessage::ErrorMessage) {
-                const QString errMsg = reply.errorMessage().trimmed();
-                if (!errMsg.isEmpty())
-                    onFinished(std::unexpected(SError::io(SMessage::raw(errMsg.toStdString()).toJsonString())));
-                else
-                    onFinished(std::unexpected(SError::io(SMessage::key(EMessageKey::DriveErrorRenameFailed).toJsonString())));
-                return;
-            }
-            onFinished({});
-        });
+        CUdisksClient::startSetLabel(std::move(device), std::move(label), std::move(onFinished));
     }
 
 } // namespace loaf
