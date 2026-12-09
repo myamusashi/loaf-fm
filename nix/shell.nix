@@ -16,9 +16,7 @@
     libpng,
     p7zip,
     zip,
-    util-linux,
     glib,
-    libsecret,
     shared-mime-info,
 }: let
     qtEnv = qt6.env "qt6-env" [
@@ -64,9 +62,7 @@ in
             libpng
             p7zip
             zip
-            util-linux
             glib.bin
-            libsecret
             shared-mime-info
         ];
 

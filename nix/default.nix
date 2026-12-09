@@ -15,9 +15,7 @@
     shared-mime-info,
     p7zip,
     zip,
-    util-linux,
     glib,
-    libsecret,
     src ? lib.cleanSource ../.,
     version ? "0.6.0",
 }: let
@@ -33,9 +31,7 @@
     runtimeBins = [
         p7zip
         zip
-        util-linux
         glib.bin
-        libsecret
     ];
 
     unitTests = gcc16Stdenv.mkDerivation {
