@@ -1,5 +1,9 @@
 #pragma once
 
+#include "qdbusextratypes.h"
+#include "qobject.h"
+#include "qstring.h"
+
 #include <functional>
 #include <optional>
 #include <string>
@@ -9,6 +13,28 @@
 namespace loaf {
 
     struct SNetworkProfile;
+
+    // Watches org.freedesktop.Secret.Prompt.Completed on the session D-Bus.
+    // Ownership: Qt parent-child owned by the active async keyring operation.
+    class CSecretPromptWatcher : public QObject {
+        Q_OBJECT
+
+      public:
+        using TCompletedFn = std::move_only_function<void(bool dismissed, const QDBusVariant& result)>;
+
+        explicit CSecretPromptWatcher(QObject* parent = nullptr);
+        ~CSecretPromptWatcher() override;
+
+        [[nodiscard]] bool start(const QString& promptPath, TCompletedFn onCompleted);
+        void               cancel();
+
+      private slots:
+        void onPromptCompleted(bool dismissed, const QDBusVariant& result);
+
+      private:
+        QString      mPromptPath;
+        TCompletedFn mOnCompleted;
+    };
 
     class CNetworkKeyring {
       public:
