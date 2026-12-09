@@ -10,11 +10,15 @@
 #include "Startup.hpp"
 #include "Util.hpp"
 
+#include "qcoreapplication.h"
 #include "qdbusconnection.h"
 #include "qfile.h"
+#include "qguiapplication.h"
+#include "qicon.h"
 #include "qjsonarray.h"
 #include "qjsondocument.h"
 #include "qjsonobject.h"
+#include "qstylehints.h"
 
 #include <cstdint>
 #include <fstream>
@@ -63,14 +67,36 @@ namespace loaf {
         connect(mColorsTargetWatcher, &CFolderWatcher::directoryChanged, this, &CAppearanceController::reloadWallpaperColors);
         syncColorsWatchers();
 
-        // Defer subprocess/PATH startup probes off the GUI thread.
-        const auto token = mDispatcher.token();
-        runInteractive([this, token]() {
-            const bool    dark      = CThemeEngine::detectSystemDarkMode();
-            const QString iconTheme = QString::fromStdString(CIconResolver::systemTheme());
+        std::optional<bool> qtDark;
+        std::string         qtIconHint;
+        if (auto* guiApp = qobject_cast<QGuiApplication*>(QCoreApplication::instance()); guiApp != nullptr) {
+            if (const Qt::ColorScheme scheme = guiApp->styleHints()->colorScheme(); scheme == Qt::ColorScheme::Dark)
+                qtDark = true;
+            else if (scheme == Qt::ColorScheme::Light)
+                qtDark = false;
+            if (qtDark.has_value())
+                mIsDark = *qtDark;
+            qtIconHint = QIcon::themeName().toStdString();
+            connect(guiApp->styleHints(), &QStyleHints::colorSchemeChanged, this, [this](Qt::ColorScheme scheme) {
+                if (scheme == Qt::ColorScheme::Unknown)
+                    return;
+                const bool nextDark = (scheme == Qt::ColorScheme::Dark);
+                if (nextDark != mIsDark) {
+                    mIsDark = nextDark;
+                    emit isDarkChanged();
+                }
+            });
+        }
+
+        // Defer portal/filesystem startup probes off the GUI thread.
+        const auto token         = mDispatcher.token();
+        const bool needDarkProbe = !qtDark.has_value();
+        runInteractive([this, token, needDarkProbe, qtIconHint = std::move(qtIconHint)]() {
+            const std::optional<bool> dark      = needDarkProbe ? std::optional<bool>(CThemeEngine::detectSystemDarkMode()) : std::nullopt;
+            const QString             iconTheme = QString::fromStdString(CIconResolver::systemTheme(qtIconHint));
             CGuiDispatcher::post(token, [this, dark, iconTheme]() {
-                if (mIsDark != dark) {
-                    mIsDark = dark;
+                if (dark.has_value() && mIsDark != *dark) {
+                    mIsDark = *dark;
                     emit isDarkChanged();
                 }
                 if (mIconTheme != iconTheme) {

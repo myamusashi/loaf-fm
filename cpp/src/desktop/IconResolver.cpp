@@ -3,7 +3,15 @@
 #include "../core/MountUriUtil.hpp"
 #include "../core/Util.hpp"
 
+#include "qcoreapplication.h"
+#include "qdbusconnection.h"
+#include "qdbusextratypes.h"
+#include "qdbusmessage.h"
+#include "qguiapplication.h"
+#include "qicon.h"
 #include "qstring.h"
+#include "qthread.h"
+#include "qvariant.h"
 
 #include <algorithm>
 #include <array>
@@ -338,25 +346,40 @@ namespace loaf {
             return std::nullopt;
         }
 
-        std::optional<std::string> gsettingsIconTheme() {
-            const auto bin = which("gsettings");
-            if (!bin)
+        std::optional<std::string> portalIconTheme() {
+            QDBusConnection bus = QDBusConnection::sessionBus();
+            if (!bus.isConnected())
                 return std::nullopt;
-            const auto res =
-                runCapture(QString::fromStdString(bin->string()), {QStringLiteral("get"), QStringLiteral("org.gnome.desktop.interface"), QStringLiteral("icon-theme")});
-            if (!res.ok)
+            QDBusMessage call = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.portal.Desktop"), QStringLiteral("/org/freedesktop/portal/desktop"),
+                                                               QStringLiteral("org.freedesktop.portal.Settings"), QStringLiteral("Read"));
+            call << QStringLiteral("org.gnome.desktop.interface") << QStringLiteral("icon-theme");
+            const QDBusMessage reply = bus.call(call, QDBus::Block, 500);
+            if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty())
                 return std::nullopt;
-            std::string val = trimCopy(res.stdoutText);
-            while (!val.empty() && val.front() == '\'')
-                val.erase(val.begin());
-            while (!val.empty() && val.back() == '\'')
-                val.pop_back();
+            QVariant outer = reply.arguments().constFirst();
+            if (outer.canConvert<QDBusVariant>())
+                outer = outer.value<QDBusVariant>().variant();
+            if (outer.canConvert<QDBusVariant>())
+                outer = outer.value<QDBusVariant>().variant();
+            const std::string val = trimCopy(outer.toString().toStdString());
             if (val.empty())
                 return std::nullopt;
             return val;
         }
 
-        std::string detectSystemTheme() {
+        std::optional<std::string> qtIconTheme(std::string_view hint) {
+            std::string val = trimCopy(hint);
+            if (val.empty()) {
+                auto* app = qobject_cast<QGuiApplication*>(QCoreApplication::instance());
+                if (app != nullptr && QThread::currentThread() == app->thread())
+                    val = trimCopy(QIcon::themeName().toStdString());
+            }
+            if (val.empty() || val == "hicolor")
+                return std::nullopt;
+            return val;
+        }
+
+        std::string detectSystemTheme(std::string_view qtThemeHint) {
             if (const char* envTheme = std::getenv("LOAF_ICON_THEME"); envTheme != nullptr && envTheme[0] != '\0')
                 return envTheme;
 
@@ -380,11 +403,15 @@ namespace loaf {
             if (desktop.find("KDE") != std::string::npos) {
                 picked = kde();
                 if (!picked)
-                    picked = gsettingsIconTheme();
+                    picked = qtIconTheme(qtThemeHint);
+                if (!picked)
+                    picked = portalIconTheme();
                 if (!picked)
                     picked = gtk();
             } else {
-                picked = gsettingsIconTheme();
+                picked = portalIconTheme();
+                if (!picked)
+                    picked = qtIconTheme(qtThemeHint);
                 if (!picked)
                     picked = gtk();
                 if (!picked)
@@ -682,11 +709,11 @@ namespace loaf {
         gSystemTheme.reset();
     }
 
-    std::string CIconResolver::systemTheme() {
+    std::string CIconResolver::systemTheme(std::string_view qtThemeHint) {
         std::scoped_lock lock(gSystemThemeMutex);
         if (gSystemTheme)
             return *gSystemTheme;
-        gSystemTheme = detectSystemTheme();
+        gSystemTheme = detectSystemTheme(qtThemeHint);
         return *gSystemTheme;
     }
 

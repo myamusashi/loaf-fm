@@ -21,6 +21,7 @@ namespace loaf {
         void normalizesFlatAndCamelCaseColorsJson();
         void normalizesNestedDarkAndLightSchemes();
         void readsAndHotReloadsXdgColorsJson();
+        void detectsDarkModeWithoutGuiApplication();
     };
 
     void CThemeEngineTest::colorConversionsAndContrast() {
@@ -104,6 +105,23 @@ namespace loaf {
 
         const QJsonObject updated = QJsonDocument::fromJson(core.wallpaperColorsJson().toUtf8()).object();
         QCOMPARE(updated.value(QStringLiteral("dark")).toObject().value(QStringLiteral("primary")).toString(), QStringLiteral("#445566"));
+
+        if (oldXdg.isEmpty())
+            ::unsetenv("XDG_CONFIG_HOME");
+        else
+            ::setenv("XDG_CONFIG_HOME", oldXdg.constData(), 1);
+    }
+
+    void CThemeEngineTest::detectsDarkModeWithoutGuiApplication() {
+        QTemporaryDir tmpDir;
+        QVERIFY(tmpDir.isValid());
+        const QByteArray oldXdg = qgetenv("XDG_CONFIG_HOME");
+        ::setenv("XDG_CONFIG_HOME", tmpDir.path().toUtf8().constData(), 1);
+
+        const std::filesystem::path gtkIni = std::filesystem::path(tmpDir.path().toStdString()) / "gtk-3.0" / "settings.ini";
+        std::filesystem::create_directories(gtkIni.parent_path());
+        QVERIFY(writeAtomic(gtkIni, std::string_view{"[Settings]\ngtk-application-prefer-dark-theme=0\n"}).has_value());
+        (void)CThemeEngine::detectSystemDarkMode();
 
         if (oldXdg.isEmpty())
             ::unsetenv("XDG_CONFIG_HOME");

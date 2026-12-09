@@ -44,7 +44,7 @@ namespace loaf {
         [[nodiscard]] static std::vector<std::pair<std::string, std::string>>              installedThemes();
         [[nodiscard]] static std::vector<std::string>                                      themeIconNames(std::string_view theme);
         static void                                                                        reloadSystemTheme();
-        [[nodiscard]] static std::string                                                   systemTheme();
+        [[nodiscard]] static std::string                                                   systemTheme(std::string_view qtThemeHint = {});
         [[nodiscard]] static std::size_t                                                   cacheSize();
         static void                                                                        clearCache();
     };

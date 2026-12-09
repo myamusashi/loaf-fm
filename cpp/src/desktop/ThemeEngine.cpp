@@ -2,12 +2,16 @@
 
 #include "../core/Util.hpp"
 
+#include "qcoreapplication.h"
 #include "qdbusconnection.h"
 #include "qdbusextratypes.h"
 #include "qdbusmessage.h"
+#include "qguiapplication.h"
 #include "qjsonarray.h"
 #include "qjsondocument.h"
 #include "qjsonobject.h"
+#include "qstylehints.h"
+#include "qthread.h"
 
 #include <algorithm>
 #include <array>
@@ -56,16 +60,6 @@ namespace loaf {
             if (!out.empty() && !in.read(out.data(), static_cast<std::streamsize>(out.size())))
                 return std::nullopt;
             return out;
-        }
-
-        std::optional<std::string> runToolStdout(std::string_view program, const QStringList& args) {
-            const auto bin = which(program);
-            if (!bin.has_value())
-                return std::nullopt;
-            const auto res = runCapture(QString::fromStdString(bin->string()), args);
-            if (!res.ok)
-                return std::nullopt;
-            return std::string(trimView(res.stdoutText));
         }
 
         SHsl rgbToHsl(SRgb rgb) {
@@ -170,42 +164,55 @@ namespace loaf {
             return std::nullopt;
         }
 
-        std::optional<bool> darkFromGsettings() {
-            const auto out = runToolStdout("gsettings", {QStringLiteral("get"), QStringLiteral("org.gnome.desktop.interface"), QStringLiteral("color-scheme")});
-            if (!out.has_value())
+        std::optional<bool> darkFromQtStyleHints() {
+            auto* app = qobject_cast<QGuiApplication*>(QCoreApplication::instance());
+            if (app == nullptr || QThread::currentThread() != app->thread())
                 return std::nullopt;
-            const std::string low = toLowerAscii(*out);
-            if (low.find("prefer-dark") != std::string::npos)
+            const Qt::ColorScheme scheme = app->styleHints()->colorScheme();
+            if (scheme == Qt::ColorScheme::Dark)
                 return true;
-            if (low.find("prefer-light") != std::string::npos)
+            if (scheme == Qt::ColorScheme::Light)
                 return false;
             return std::nullopt;
         }
 
-        std::optional<bool> darkFromPortal() {
+        QVariant readPortalSetting(const QString& ns, const QString& key) {
             QDBusConnection bus = QDBusConnection::sessionBus();
             if (!bus.isConnected())
-                return std::nullopt;
+                return {};
             QDBusMessage call = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.portal.Desktop"), QStringLiteral("/org/freedesktop/portal/desktop"),
                                                                QStringLiteral("org.freedesktop.portal.Settings"), QStringLiteral("Read"));
-            call << QStringLiteral("org.freedesktop.appearance") << QStringLiteral("color-scheme");
+            call << ns << key;
             const QDBusMessage reply = bus.call(call, QDBus::Block, 500);
             if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty())
-                return std::nullopt;
+                return {};
 
             QVariant outer = reply.arguments().constFirst();
             if (outer.canConvert<QDBusVariant>())
                 outer = outer.value<QDBusVariant>().variant();
             if (outer.canConvert<QDBusVariant>())
                 outer = outer.value<QDBusVariant>().variant();
-            bool       ok  = false;
-            const uint val = outer.toUInt(&ok);
-            if (!ok)
-                return std::nullopt;
-            if (val == 1U)
-                return true;
-            if (val == 2U)
-                return false;
+            return outer;
+        }
+
+        std::optional<bool> darkFromPortal() {
+            if (const QVariant valVar = readPortalSetting(QStringLiteral("org.freedesktop.appearance"), QStringLiteral("color-scheme")); valVar.isValid()) {
+                bool       ok  = false;
+                const uint val = valVar.toUInt(&ok);
+                if (ok) {
+                    if (val == 1U)
+                        return true;
+                    if (val == 2U)
+                        return false;
+                }
+            }
+            if (const QVariant gnomeVar = readPortalSetting(QStringLiteral("org.gnome.desktop.interface"), QStringLiteral("color-scheme")); gnomeVar.isValid()) {
+                const std::string low = toLowerAscii(gnomeVar.toString().toStdString());
+                if (low.find("prefer-dark") != std::string::npos)
+                    return true;
+                if (low.find("prefer-light") != std::string::npos)
+                    return false;
+            }
             return std::nullopt;
         }
 
@@ -293,7 +300,7 @@ namespace loaf {
     } // namespace
 
     bool CThemeEngine::detectSystemDarkMode() {
-        if (const auto dark = darkFromGsettings(); dark.has_value())
+        if (const auto dark = darkFromQtStyleHints(); dark.has_value())
             return *dark;
         if (const auto dark = darkFromPortal(); dark.has_value())
             return *dark;
