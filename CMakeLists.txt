@@ -366,6 +366,8 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/network/NetworkKeyring.cpp
     cpp/src/network/NetworkService.hpp
     cpp/src/network/NetworkService.cpp
+    cpp/src/network/AvahiSmbBrowser.hpp
+    cpp/src/network/AvahiSmbBrowser.cpp
     cpp/src/network/SmbDiscovery.hpp
     cpp/src/network/SmbDiscovery.cpp
     cpp/src/network/MtpService.hpp

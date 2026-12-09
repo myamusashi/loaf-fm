@@ -1,10 +1,12 @@
 #include "../src/core/Util.hpp"
+#include "../src/network/AvahiSmbBrowser.hpp"
 #include "../src/network/NetworkKeyring.hpp"
 #include "../src/network/NetworkService.hpp"
 #include "../src/network/ShareService.hpp"
 #include "../src/network/SmbDiscovery.hpp"
 
 #include "qelapsedtimer.h"
+#include "qeventloop.h"
 #include "qhostaddress.h"
 #include "qtcpsocket.h"
 #include "qtemporarydir.h"
@@ -71,6 +73,7 @@ class CNetworkServiceTest : public QObject {
     // Passwordless / guest SMB & GVfs matching
     void matchesGioPromptsAuthErrorsAndGuestProfile();
     void findsPercentEncodedGvfsMountsAndUnmountTarget();
+    void avahiBrowserAndKeyringFailGracefullyWithoutDaemon();
 };
 
 void CNetworkServiceTest::buildsUris() {
@@ -131,9 +134,9 @@ void CNetworkServiceTest::labelsFallBackToServerAndShare() {
 
 void CNetworkServiceTest::readsAvahiRecords() {
     std::map<std::string, SDiscoveredServer> found;
-    CSmbDiscovery::parseAvahiLine("=;eth0;IPv4;NAS;_smb._tcp;local;nas.local;192.168.1.5;445;", found);
-    CSmbDiscovery::parseAvahiLine("=;eth0;IPv4;NAS;_smb._tcp;local;nas.local;fe80::1;445;", found);
-    CSmbDiscovery::parseAvahiLine("=;eth0;IPv4;Printer;_ipp._tcp;local;printer.local;192.168.1.9;631;", found);
+    CSmbDiscovery::addAvahiRecord("NAS", "_smb._tcp", "nas.local.", "192.168.1.5", found);
+    CSmbDiscovery::addAvahiRecord("NAS", "_smb._tcp", "nas.local", "fe80::1", found);
+    CSmbDiscovery::addAvahiRecord("Printer", "_ipp._tcp", "printer.local", "192.168.1.9", found);
     QCOMPARE(found.size(), std::size_t{1});
     const auto& first = found.begin()->second;
     QCOMPARE(first.server, std::string("nas.local"));
@@ -160,7 +163,7 @@ void CNetworkServiceTest::readsNmblookupHostsAndMergesByAddress() {
 void CNetworkServiceTest::mergesMdnsNamesWithNetbiosAddresses() {
     std::map<std::string, SDiscoveredServer> found;
     CSmbDiscovery::parseNmblookup("192.168.1.5 NAS<00>\n", found);
-    CSmbDiscovery::parseAvahiLine("=;eth0;IPv4;NAS;_smb._tcp;local;nas.local;192.168.1.5;445;", found);
+    CSmbDiscovery::addAvahiRecord("NAS", "_smb._tcp", "nas.local", "192.168.1.5", found);
     QCOMPARE(found.size(), std::size_t{1});
     QCOMPARE(found.begin()->second.server, std::string("nas.local"));
     QCOMPARE(found.begin()->second.name, std::string("NAS"));
@@ -443,6 +446,44 @@ void CNetworkServiceTest::findsPercentEncodedGvfsMountsAndUnmountTarget() {
         qunsetenv("XDG_RUNTIME_DIR");
     else
         qputenv("XDG_RUNTIME_DIR", oldRt);
+}
+
+void CNetworkServiceTest::avahiBrowserAndKeyringFailGracefullyWithoutDaemon() {
+    bool       done = false;
+    QEventLoop loop;
+    CAvahiSmbBrowser::start(400, [&done, &loop](std::vector<SAvahiServiceRecord>) {
+        done = true;
+        loop.quit();
+    });
+    if (!done)
+        loop.exec();
+    QVERIFY(done);
+
+    const SNetworkProfile probe{
+        .id       = "nonexistent-probe",
+        .protocol = ENetworkProtocol::Smb,
+        .name     = "Probe",
+        .server   = "loaf-nonexistent-test-host.invalid",
+        .share    = "none",
+        .username = "loaf-test-nobody",
+        .domain   = {},
+        .port     = std::nullopt,
+        .ssl      = false,
+        .remember = false,
+    };
+    QVERIFY(!CNetworkKeyring::storePassword(probe, ""));
+    QVERIFY(!CNetworkKeyring::lookupPassword(probe).has_value());
+
+    bool       lookupDone = false;
+    QEventLoop lookupLoop;
+    CNetworkKeyring::startLookupPassword(probe, [&lookupDone, &lookupLoop](std::optional<std::string> pw) {
+        QVERIFY(!pw.has_value());
+        lookupDone = true;
+        lookupLoop.quit();
+    });
+    if (!lookupDone)
+        lookupLoop.exec();
+    QVERIFY(lookupDone);
 }
 
 QTEST_GUILESS_MAIN(CNetworkServiceTest)

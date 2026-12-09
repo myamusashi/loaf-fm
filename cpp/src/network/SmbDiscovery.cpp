@@ -2,6 +2,7 @@
 
 #include "../core/AsyncProcess.hpp"
 #include "../core/Util.hpp"
+#include "AvahiSmbBrowser.hpp"
 #include "NetworkService.hpp"
 
 #include <algorithm>
@@ -115,32 +116,20 @@ namespace loaf {
 
     } // namespace
 
-    void CSmbDiscovery::parseAvahiLine(std::string_view line, std::map<std::string, SDiscoveredServer>& found) {
-        std::vector<std::string_view> parts;
-        std::size_t                   start = 0;
-        while (start <= line.size()) {
-            std::size_t sep = line.find(';', start);
-            if (sep == std::string_view::npos)
-                sep = line.size();
-            parts.push_back(line.substr(start, sep - start));
-            if (sep == line.size())
-                break;
-            start = sep + 1;
-        }
-        if (parts.size() < 8 || parts[0] != "=")
+    void CSmbDiscovery::addAvahiRecord(std::string_view name, std::string_view service, std::string_view host, std::string_view address,
+                                       std::map<std::string, SDiscoveredServer>& found) {
+        const std::string_view trimmedService = trimView(service);
+        if (trimmedService != "_smb._tcp" && trimmedService != "_nmb._tcp" && trimmedService != "_workstation._tcp")
             return;
-        const std::string      name    = trimCopy(parts[3]);
-        const std::string_view service = trimView(parts[4]);
-        const std::string      host    = trimCopy(parts[6]);
-        const std::string      address = trimCopy(parts[7]);
-        if (service != "_smb._tcp" && service != "_nmb._tcp" && service != "_workstation._tcp")
-            return;
-        std::string server = host.empty() ? address : host;
+        const std::string trimmedName    = trimCopy(name);
+        const std::string trimmedHost    = trimCopy(host);
+        const std::string trimmedAddress = trimCopy(address);
+        std::string       server         = trimmedHost.empty() ? trimmedAddress : trimmedHost;
         while (!server.empty() && server.back() == '.')
             server.pop_back();
         if (server.empty())
             return;
-        addFoundServer(found, std::move(server), name, address, "mdns");
+        addFoundServer(found, std::move(server), trimmedName, trimmedAddress, "mdns");
     }
 
     void CSmbDiscovery::parseNmblookup(std::string_view output, std::map<std::string, SDiscoveredServer>& found) {
@@ -280,15 +269,8 @@ namespace loaf {
     std::vector<SDiscoveredServer> CSmbDiscovery::discoverSmbServers() {
         std::map<std::string, SDiscoveredServer> found;
 
-        if (const auto avahi = which("avahi-browse")) {
-            const auto res = runCapture(QString::fromStdString(avahi->string()), {QStringLiteral("-rtpk"), QStringLiteral("_smb._tcp")}, std::nullopt, 3500, true);
-            if (res.ok || !res.stdoutText.empty()) {
-                std::istringstream ss(res.stdoutText);
-                std::string        line;
-                while (std::getline(ss, line))
-                    parseAvahiLine(line, found);
-            }
-        }
+        for (const SAvahiServiceRecord& rec : CAvahiSmbBrowser::discoverSync(3500))
+            addAvahiRecord(rec.name, rec.service, rec.host, rec.address, found);
 
         if (const auto nmb = which("nmblookup")) {
             const auto res = runCapture(QString::fromStdString(nmb->string()), {QStringLiteral("-S"), QStringLiteral("*")}, std::nullopt, 2500, true);
@@ -324,33 +306,16 @@ namespace loaf {
         auto state        = std::make_shared<SDiscoverState>();
         state->onFinished = std::move(onFinished);
 
-        const auto avahi = which("avahi-browse");
-        const auto nmb   = which("nmblookup");
-        const auto gio   = which("gio");
+        const auto nmb = which("nmblookup");
+        const auto gio = which("gio");
 
-        state->pendingProbes = (avahi ? 1 : 0) + (nmb ? 1 : 0) + (gio ? 1 : 0);
-        if (state->pendingProbes == 0) {
-            if (state->onFinished)
-                state->onFinished({});
-            return;
-        }
+        state->pendingProbes = 1 + (nmb ? 1 : 0) + (gio ? 1 : 0);
 
-        if (avahi) {
-            SAsyncProcessSpec spec;
-            spec.program   = QString::fromStdString(avahi->string());
-            spec.args      = {QStringLiteral("-rtpk"), QStringLiteral("_smb._tcp")};
-            spec.timeoutMs = 3500;
-            spec.cLocale   = true;
-            CAsyncProcess::start(std::move(spec), [state](SAsyncProcessResult res) {
-                if (res.ok || !res.stdoutText.empty()) {
-                    std::istringstream ss(res.stdoutText);
-                    std::string        line;
-                    while (std::getline(ss, line))
-                        parseAvahiLine(line, state->found);
-                }
-                finishDiscoveryStage(state);
-            });
-        }
+        CAvahiSmbBrowser::start(3500, [state](std::vector<SAvahiServiceRecord> records) {
+            for (const SAvahiServiceRecord& rec : records)
+                addAvahiRecord(rec.name, rec.service, rec.host, rec.address, state->found);
+            finishDiscoveryStage(state);
+        });
         if (nmb) {
             SAsyncProcessSpec spec;
             spec.program   = QString::fromStdString(nmb->string());

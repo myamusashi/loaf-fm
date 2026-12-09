@@ -19,7 +19,8 @@ namespace loaf {
 
     class CSmbDiscovery {
       public:
-        static void                                          parseAvahiLine(std::string_view line, std::map<std::string, SDiscoveredServer>& found);
+        static void                                          addAvahiRecord(std::string_view name, std::string_view service, std::string_view host, std::string_view address,
+                                                                            std::map<std::string, SDiscoveredServer>& found);
         static void                                          parseNmblookup(std::string_view output, std::map<std::string, SDiscoveredServer>& found);
         static void                                          parseGioNetwork(std::string_view output, std::map<std::string, SDiscoveredServer>& found);
         [[nodiscard]] static std::vector<std::string>        parseSmbclientShares(std::string_view output);
