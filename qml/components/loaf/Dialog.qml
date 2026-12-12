@@ -23,8 +23,11 @@ Controls.Popup {
     anchors.centerIn: Controls.Overlay.overlay
 
     transformOrigin: Item.Center
-    scale: 0.9
-    opacity: 0.0
+
+    onClosed: {
+        scale = 1.0;
+        opacity = 1.0;
+    }
 
     enter: Transition {
         ParallelAnimation {

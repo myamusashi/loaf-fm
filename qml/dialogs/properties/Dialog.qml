@@ -82,7 +82,7 @@ Loaf.Dialog {
         return t;
     }
 
-    dialogWidth: Math.min(window.width - 64, 640 + 220 * storageExpansion)
+    dialogWidth: Math.min(window.width - 64, 640 + 140 * storageExpansion)
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
     function resizeForTab() {
@@ -282,6 +282,7 @@ Loaf.Dialog {
     }
 
     Loaf.Segmented {
+        id: tabBar
         visible: dlg.tabs.length > 1
         Layout.fillWidth: true
         options: dlg.tabs
@@ -293,10 +294,12 @@ Loaf.Dialog {
 
     Flickable {
         id: body
-        readonly property real overviewHeight: Math.min(window.height * 0.52, 460)
-        readonly property real storageHeight: Math.min(window.height * 0.68, 640)
+        readonly property real overviewHeight: Math.min(window.height * 0.46, 420)
+        readonly property real storageHeight: Math.min(window.height * 0.56, 500)
+        readonly property real chromeHeight: dlg.topPadding + dlg.bottomPadding + heroCard.implicitHeight + (tabBar.visible ? tabBar.implicitHeight + 12 : 0) + footerRow.implicitHeight + 24
+        readonly property real maxBodyHeight: Math.max(80, window.height - chromeHeight - 48)
         Layout.fillWidth: true
-        Layout.preferredHeight: Math.max(80, Math.min(window.height - 300, overviewHeight + (storageHeight - overviewHeight) * dlg.storageExpansion))
+        Layout.preferredHeight: Math.max(80, Math.min(maxBodyHeight, overviewHeight + (storageHeight - overviewHeight) * dlg.storageExpansion))
         contentWidth: width
         contentHeight: tabBodyLoader.implicitHeight
         flickableDirection: Flickable.VerticalFlick
@@ -444,6 +447,7 @@ Loaf.Dialog {
     }
 
     RowLayout {
+        id: footerRow
         Layout.fillWidth: true
 
         Item {

@@ -132,22 +132,23 @@ Item {
             id: track
             Layout.fillWidth: true
             Layout.preferredHeight: root.height
+            clip: true
 
             readonly property int count: Math.max(1, (root.options ? root.options.length : 1))
             readonly property real gap: 2
+            readonly property real baseWidth: Math.max(0, (width - gap * (count - 1)) / count)
             // Pressing a segment widens it 15% and its neighbours give up
             // the room (M3 Expressive button group width interaction).
             property int pressedIndex: -1
-            function segWidth(i) {
-                var base = (width - gap * (count - 1)) / count;
+            function segFactor(i) {
                 var p = pressedIndex;
-                if (p < 0)
-                    return base;
-                var extra = base * 0.15;
+                if (p < 0 || count <= 1)
+                    return 1.0;
+                var extra = 0.15;
                 if (i === p)
-                    return base + extra;
+                    return 1.0 + extra;
                 var neighbours = (p > 0 ? 1 : 0) + (p < count - 1 ? 1 : 0);
-                return Math.abs(i - p) === 1 ? base - extra / neighbours : base;
+                return Math.abs(i - p) === 1 ? 1.0 - extra / neighbours : 1.0;
             }
 
             Row {
@@ -159,15 +160,20 @@ Item {
 
                     delegate: Item {
                         id: segItem
-                        width: track.segWidth(index)
-                        height: track.height
-                        Behavior on width {
+                        // Animate only the dimensionless press factor so layout/window
+                        // resizes track immediately without lagging or overflowing.
+                        property real widthFactor: track.segFactor(index)
+                        Behavior on widthFactor {
                             enabled: theme.animate
                             SpringAnimation {
                                 spring: theme.springFast
                                 damping: theme.springFastDamping
                             }
                         }
+
+                        width: track.baseWidth * segItem.widthFactor
+                        height: track.height
+                        clip: true
 
                         readonly property bool isCurrent: index === root.currentIndex
                         readonly property bool hasIcon: !!(modelData && modelData.icon && String(modelData.icon).length > 0)
@@ -182,7 +188,7 @@ Item {
                         // full label alone, short label, then elide.
                         readonly property string fullText: modelData && modelData.label ? modelData.label : ""
                         readonly property string shortText: modelData && modelData.shortLabel ? modelData.shortLabel : fullText
-                        readonly property real avail: (track.width - track.gap * (track.count - 1)) / track.count - 16
+                        readonly property real avail: track.baseWidth - 16
                         readonly property bool fullFits: fullMetrics.advanceWidth <= avail
                         readonly property string shownText: fullFits ? fullText : shortText
                         readonly property bool showIcon: hasIcon && (root.effectiveIconOnly || (fullFits ? fullMetrics.advanceWidth : shortMetrics.advanceWidth) + 20 <= avail)

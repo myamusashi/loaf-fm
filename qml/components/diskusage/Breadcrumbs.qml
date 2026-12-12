@@ -31,6 +31,7 @@ RowLayout {
         id: crumbFlow
         Layout.fillWidth: true
         spacing: 4
+        clip: true
 
         Repeater {
             model: crumbBar.breadcrumbs
@@ -42,9 +43,10 @@ RowLayout {
                 readonly property bool isCurrent: index === crumbBar.breadcrumbs.length - 1
 
                 objectName: "diskUsageCrumb_" + index
-                implicitWidth: Math.min(crumbFlow.width, crumbLabel.implicitWidth + 14)
+                implicitWidth: Math.max(0, Math.min(crumbFlow.width, crumbLabel.implicitWidth + 14))
                 implicitHeight: 24
                 radius: 12
+                clip: true
                 color: crumbPill.isCurrent ? crumbBar.appTheme.primaryContainer : (crumbMouse.containsMouse ? crumbBar.appTheme.hoverOverlay : crumbBar.appTheme.surfaceContainerHighest)
 
                 Text {

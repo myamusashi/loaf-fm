@@ -43,6 +43,7 @@ namespace loaf {
         void placesControllerReportsConnectedNetworkProfiles();
         void fileOperationsControllerCreatesRenamesAndChecksConflicts();
         void fileOperationsControllerFormatsReadOnlyPermissionErrors();
+        void fileOperationsControllerDirSizeReportsItemsCount();
     };
 
     void CLoafCoreTest::fileOperationsAcceptOnlyLocalPaths() {
@@ -481,6 +482,29 @@ namespace loaf {
         QCOMPARE(keyOf(ops.renameItem(roPath + QStringLiteral("/existing.txt"), QStringLiteral("moved.txt"))), QStringLiteral("notify.write-forbidden"));
 
         QCOMPARE(::chmod(roDir.c_str(), 0755), 0);
+    }
+
+    void CLoafCoreTest::fileOperationsControllerDirSizeReportsItemsCount() {
+        QTemporaryDir tmpDir;
+        QVERIFY(tmpDir.isValid());
+        const std::filesystem::path root(tmpDir.path().toStdString());
+        QVERIFY(writeAtomic(root / "a.txt", std::string_view{"hello"}).has_value());
+        QVERIFY(writeAtomic(root / "b.txt", std::string_view{"world!"}).has_value());
+
+        COperationTracker         tracker;
+        CFileOperationsController ops(&tracker);
+        QSignalSpy                spy(&ops, &CFileOperationsController::dirSizeReady);
+        const QString             pathsJson = QString::fromUtf8(QJsonDocument(QJsonArray{tmpDir.path()}).toJson(QJsonDocument::Compact));
+        ops.startDirSize(QStringLiteral("props:test"), pathsJson);
+        QVERIFY(spy.wait(5000));
+        QCOMPARE(spy.size(), 1);
+        QCOMPARE(spy.at(0).at(0).toString(), QStringLiteral("props:test"));
+
+        const QJsonObject payload = QJsonDocument::fromJson(spy.at(0).at(1).toString().toUtf8()).object();
+        QVERIFY(payload.value(QStringLiteral("items")).isDouble());
+        QCOMPARE(payload.value(QStringLiteral("items")).toInteger(), 3);
+        QCOMPARE(payload.value(QStringLiteral("bytes")).toInteger(), 11);
+        QVERIFY(!payload.value(QStringLiteral("text")).toString().isEmpty());
     }
 
 } // namespace loaf

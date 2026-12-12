@@ -652,7 +652,7 @@ namespace loaf {
             const auto  measured    = measureDetailed(paths, isCancelled);
             QJsonObject o;
             o.insert(QStringLiteral("bytes"), static_cast<qint64>(measured.bytes));
-            o.insert(QStringLiteral("count"), static_cast<qint64>(measured.count));
+            o.insert(QStringLiteral("items"), static_cast<qint64>(measured.count));
             o.insert(QStringLiteral("text"), QString::fromStdString(formatSize(measured.bytes)));
             const QString json = QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
             CGuiDispatcher::post(token, [this, key, json]() { emit dirSizeReady(key, json); });
