@@ -2,7 +2,7 @@
 
 #include "../core/Message.hpp"
 #include "../core/Util.hpp"
-#include "../fs/file/FileOperationRunner.hpp"
+#include "../fs/file/OperationRunner.hpp"
 #include "../network/MtpService.hpp"
 
 #include "qjsonarray.h"

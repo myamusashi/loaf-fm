@@ -3,9 +3,10 @@ import QtQuick.Layouts
 import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
+import Loaf.Components.Loaf as Loaf
 
 // Edit a custom sidebar bookmark's display name and target directory.
-LoafDialog {
+Loaf.Dialog {
     id: placeEdit
     title: qsTr("Edit Sidebar Entry")
     dialogWidth: 440
@@ -29,7 +30,7 @@ LoafDialog {
         color: theme.textMuted
         font.pixelSize: theme.fs(12)
     }
-    LoafTextField {
+    Loaf.TextField {
         id: nameField
         Layout.fillWidth: true
         color: theme.textMain
@@ -39,7 +40,7 @@ LoafDialog {
         color: theme.textMuted
         font.pixelSize: theme.fs(12)
     }
-    LoafTextField {
+    Loaf.TextField {
         id: pathField
         Layout.fillWidth: true
         color: theme.textMain
@@ -54,12 +55,12 @@ LoafDialog {
         Item {
             Layout.fillWidth: true
         }
-        LoafButton {
+        Loaf.Button {
             text: qsTr("Cancel")
             variant: "text"
             onClicked: placeEdit.close()
         }
-        LoafButton {
+        Loaf.Button {
             text: qsTr("Save")
             variant: "filled"
             onClicked: {

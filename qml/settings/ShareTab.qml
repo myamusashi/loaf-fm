@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
+import Loaf.Components.Loaf as Loaf
 
 ColumnLayout {
     id: root
@@ -42,7 +43,7 @@ ColumnLayout {
             title: qsTr("Provider")
             subtitle: qsTr("Host directly from your machine or use hosted cloud relay")
 
-            LoafSegmented {
+            Loaf.Segmented {
                 segmentWidth: (typeof settingsView !== "undefined" ? settingsView.segmentWidth : 92)
                 options: [
                     {
@@ -107,7 +108,7 @@ ColumnLayout {
                 Layout.fillWidth: true
             }
 
-            LoafButton {
+            Loaf.Button {
                 text: qsTr("Refresh")
                 icon: "arrow-clockwise"
                 variant: "tonal"
@@ -133,7 +134,7 @@ ColumnLayout {
                     anchors.margins: 12
                     spacing: 12
 
-                    LoafIcon {
+                    Loaf.Icon {
                         name: modelData.is_archive ? "file-archive" : "file"
                         size: 24
                         color: theme.primary
@@ -178,7 +179,7 @@ ColumnLayout {
                         }
                     }
 
-                    LoafButton {
+                    Loaf.Button {
                         visible: modelData.url && modelData.url.length > 0
                         icon: "copy"
                         variant: "ghost"
@@ -187,7 +188,7 @@ ColumnLayout {
                             core.copy_text(modelData.url)
                     }
 
-                    LoafButton {
+                    Loaf.Button {
                         text: qsTr("Stop")
                         icon: "x"
                         variant: "tonal"
@@ -216,7 +217,7 @@ ColumnLayout {
             title: qsTr("Folder compression")
             subtitle: qsTr("Select archive format for shared folders or stream raw files")
 
-            LoafSegmented {
+            Loaf.Segmented {
                 segmentWidth: (typeof settingsView !== "undefined" ? settingsView.segmentWidth : 92)
                 options: [
                     {
@@ -259,7 +260,7 @@ ColumnLayout {
             title: qsTr("Single file compression")
             subtitle: qsTr("Compress standalone files into an archive before uploading")
 
-            LoafSegmented {
+            Loaf.Segmented {
                 segmentWidth: (typeof settingsView !== "undefined" ? settingsView.segmentWidth : 92)
                 options: [
                     {
@@ -306,7 +307,7 @@ ColumnLayout {
             title: qsTr("Archive password")
             subtitle: qsTr("Password protection for generated .zip and .7z packages")
 
-            LoafTextField {
+            Loaf.TextField {
                 Layout.preferredWidth: (typeof settingsView !== "undefined" && settingsView.isCompact) ? 140 : 220
                 echoMode: TextInput.Password
                 placeholderText: qsTr("No password")
@@ -344,7 +345,7 @@ ColumnLayout {
                         anchors.centerIn: parent
                         spacing: 6
 
-                        LoafIcon {
+                        Loaf.Icon {
                             name: (typeof core !== "undefined" && core && core.cloudflared_ready) ? "check-circle" : "arrow-circle-down"
                             size: 14
                             color: (typeof core !== "undefined" && core && core.cloudflared_ready) ? theme.primaryContainerFg : theme.textMuted
@@ -358,7 +359,7 @@ ColumnLayout {
                     }
                 }
 
-                LoafButton {
+                Loaf.Button {
                     text: (typeof core !== "undefined" && core && core.cloudflared_ready) ? qsTr("Reinstall") : qsTr("Install Now")
                     variant: "tonal"
                     icon: "download-simple"
@@ -375,7 +376,7 @@ ColumnLayout {
             title: qsTr("Link expiration period")
             subtitle: qsTr("Automatically terminate the stream and revoke the link after this period")
 
-            LoafSegmented {
+            Loaf.Segmented {
                 segmentWidth: (typeof settingsView !== "undefined" ? settingsView.segmentWidth : 92)
                 options: [
                     //: Short label for 1 Hour expiration. Must stay short.
@@ -421,7 +422,7 @@ ColumnLayout {
                 spacing: 8
                 Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
 
-                LoafTextField {
+                Loaf.TextField {
                     Layout.preferredWidth: (typeof settingsView !== "undefined" && settingsView.isCompact) ? 90 : 120
                     placeholderText: qsTr("Unlimited")
                     text: theme.shareThrottleKbps > 0 ? theme.shareThrottleKbps.toString() : ""

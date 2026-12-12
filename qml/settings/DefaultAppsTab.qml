@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
+import Loaf.Components.Loaf as Loaf
 
 ColumnLayout {
     id: root
@@ -141,7 +142,7 @@ ColumnLayout {
             title: qsTr("Terminal emulator")
             subtitle: qsTr("Used by Open in Terminal")
 
-            LoafSelect {
+            Loaf.Select {
                 Layout.preferredWidth: (typeof settingsView !== "undefined" && settingsView.isCompact) ? 180 : 320
                 options: root.terminalEmulatorOptions
                 value: root.selectedTerminalEmulator
@@ -194,7 +195,7 @@ ColumnLayout {
                 title: modelData.label
                 subtitle: modelData.mime
 
-                LoafSelect {
+                Loaf.Select {
                     Layout.preferredWidth: (typeof settingsView !== "undefined" && settingsView.isCompact) ? 180 : 320
                     options: mimeRow.appOptions
                     value: mimeRow.currentApp

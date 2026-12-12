@@ -5,10 +5,11 @@ import M3Shapes
 import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
+import Loaf.Components.Loaf as Loaf
 
 // Shown from "Share via Link": a loading state while the share starts, then
 // every address it can be opened at, each with its own QR code.
-LoafDialog {
+Loaf.Dialog {
     id: dialog
 
     property string phase: "loading" // "loading", "ready", "error"
@@ -139,7 +140,7 @@ LoafDialog {
             Item {
                 Layout.fillWidth: true
             }
-            LoafButton {
+            Loaf.Button {
                 text: qsTr("Hide")
                 variant: "text"
                 onClicked: dialog.close()
@@ -153,7 +154,7 @@ LoafDialog {
         Layout.fillWidth: true
         spacing: 16
 
-        LoafSegmented {
+        Loaf.Segmented {
             visible: dialog.links.length > 1
             Layout.fillWidth: true
             options: dialog.links.map(function (l, i) {
@@ -171,7 +172,7 @@ LoafDialog {
             }
         }
 
-        LoafQrCode {
+        Loaf.QrCode {
             Layout.alignment: Qt.AlignHCenter
             Layout.preferredWidth: 244
             Layout.preferredHeight: 244
@@ -185,7 +186,7 @@ LoafDialog {
             Layout.alignment: Qt.AlignHCenter
             spacing: 6
 
-            LoafIcon {
+            Loaf.Icon {
                 name: dialog.currentLink ? dialog.kindIcon(dialog.currentLink.kind) : "link"
                 size: 16
                 color: theme.textMuted
@@ -217,7 +218,7 @@ LoafDialog {
                     elide: Text.ElideMiddle
                     textFormat: Text.PlainText
                 }
-                LoafButton {
+                Loaf.Button {
                     text: dialog.copied ? qsTr("Copied") : qsTr("Copy")
                     icon: dialog.copied ? "check" : "copy-simple"
                     variant: "tonal"
@@ -229,7 +230,7 @@ LoafDialog {
         RowLayout {
             Layout.fillWidth: true
             spacing: 8
-            LoafButton {
+            Loaf.Button {
                 text: qsTr("Open")
                 icon: "arrow-square-out"
                 variant: "text"
@@ -239,7 +240,7 @@ LoafDialog {
             Item {
                 Layout.fillWidth: true
             }
-            LoafButton {
+            Loaf.Button {
                 text: qsTr("Done")
                 variant: "filled"
                 onClicked: dialog.close()
@@ -261,7 +262,7 @@ LoafDialog {
                 Layout.preferredHeight: 44
                 radius: 14
                 color: theme.dangerContainer
-                LoafIcon {
+                Loaf.Icon {
                     anchors.centerIn: parent
                     name: "warning-circle"
                     size: 22
@@ -282,7 +283,7 @@ LoafDialog {
             Item {
                 Layout.fillWidth: true
             }
-            LoafButton {
+            Loaf.Button {
                 text: qsTr("Close")
                 variant: "filled"
                 onClicked: dialog.close()

@@ -1,6 +1,6 @@
 #include "DiskUsageController.hpp"
 
-#include "../fs/diskusage/DiskUsageScanner.hpp"
+#include "../fs/diskusage/Scanner.hpp"
 #include "Util.hpp"
 
 #include "qjsondocument.h"

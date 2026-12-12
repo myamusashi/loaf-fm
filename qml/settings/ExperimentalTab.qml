@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
+import Loaf.Components.Loaf as Loaf
 
 ColumnLayout {
     id: root
@@ -34,7 +35,7 @@ ColumnLayout {
             title: qsTr("Extended icon styles")
             subtitle: qsTr("Adds the icon set picker to Appearance")
 
-            LoafSwitch {
+            Loaf.Switch {
                 id: expIconSwitch
                 checked: theme.showExperimentalIcons
                 onToggled: theme.showExperimentalIcons = checked
@@ -51,7 +52,7 @@ ColumnLayout {
             title: qsTr("Advanced archive formats")
             subtitle: qsTr(".7z, .tar.xz, .tar.zst and more in Compress")
 
-            LoafSwitch {
+            Loaf.Switch {
                 id: expArchSwitch
                 checked: theme.showAdvancedArchives
                 onToggled: theme.showAdvancedArchives = checked
@@ -68,7 +69,7 @@ ColumnLayout {
             title: qsTr("P2P share via link")
             subtitle: qsTr("Share files from your machine over a Cloudflare tunnel")
 
-            LoafSwitch {
+            Loaf.Switch {
                 id: shareViaLinkSwitch
                 checked: theme.shareViaLinkEnabled
                 onToggled: {

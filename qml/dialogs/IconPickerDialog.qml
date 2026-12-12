@@ -5,12 +5,13 @@ import M3Shapes
 import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
+import Loaf.Components.Loaf as Loaf
 
 // Icon picker for a file or folder. The left column previews the choice
 // with its options (Phosphor weight and style, color); the right side lists
 // every icon of the active icon set. Phosphor glyphs and system theme icons
 // are both stored as a spec handed to core.set_custom_icon_spec().
-LoafDialog {
+Loaf.Dialog {
     id: picker
     dialogWidth: Math.min(window.width - 64, 860)
 
@@ -109,7 +110,7 @@ LoafDialog {
                     color: theme.surfaceContainerHighest
                     animationDuration: theme.animate ? 450 : 0
                 }
-                LoafIcon {
+                Loaf.Icon {
                     visible: picker.usesGlyphs
                     anchors.centerIn: parent
                     name: picker.selected || picker.fallbackIcon
@@ -139,7 +140,7 @@ LoafDialog {
                 Layout.fillWidth: true
                 spacing: 10
 
-                LoafSegmented {
+                Loaf.Segmented {
                     Layout.fillWidth: true
                     options: [
                         {
@@ -169,13 +170,13 @@ LoafDialog {
                     spacing: 10
                     opacity: picker.style === "outline" ? 1 : 0.4
                     enabled: picker.style === "outline"
-                    LoafIcon {
+                    Loaf.Icon {
                         name: "line-segment"
                         size: 16
                         weight: "thin"
                         color: theme.textMuted
                     }
-                    LoafSlider {
+                    Loaf.Slider {
                         Layout.fillWidth: true
                         from: 0
                         to: 3
@@ -187,7 +188,7 @@ LoafDialog {
                             picker.weightIndex = Math.round(v);
                         }
                     }
-                    LoafIcon {
+                    Loaf.Icon {
                         name: "line-segment"
                         size: 16
                         weight: "bold"
@@ -227,7 +228,7 @@ LoafDialog {
                                     damping: theme.springFastDamping
                                 }
                             }
-                            LoafIcon {
+                            Loaf.Icon {
                                 anchors.centerIn: parent
                                 visible: swatch.current || swatch.modelData.length === 0
                                 name: swatch.modelData.length === 0 ? "prohibit" : "check"
@@ -253,7 +254,7 @@ LoafDialog {
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 6
-                LoafButton {
+                Loaf.Button {
                     text: qsTr("Reset")
                     icon: "arrow-counter-clockwise"
                     variant: "text"
@@ -265,12 +266,12 @@ LoafDialog {
                 Item {
                     Layout.fillWidth: true
                 }
-                LoafButton {
+                Loaf.Button {
                     text: qsTr("Cancel")
                     variant: "text"
                     onClicked: picker.close()
                 }
-                LoafButton {
+                Loaf.Button {
                     text: qsTr("Apply")
                     variant: "filled"
                     enabled: picker.selected.length > 0
@@ -293,7 +294,7 @@ LoafDialog {
                 anchors.margins: 12
                 spacing: 10
 
-                LoafTextField {
+                Loaf.TextField {
                     id: search
                     Layout.fillWidth: true
                     placeholderText: qsTr("Search %n icon(s)", "", picker.allNames.length)
@@ -348,7 +349,7 @@ LoafDialog {
                                 }
                             }
                         }
-                        LoafIcon {
+                        Loaf.Icon {
                             visible: picker.usesGlyphs
                             anchors.centerIn: parent
                             name: cell.modelData

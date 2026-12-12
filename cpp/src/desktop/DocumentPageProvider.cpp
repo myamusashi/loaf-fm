@@ -2,8 +2,8 @@
 
 #include "../core/GuiDispatcher.hpp"
 #include "../core/Util.hpp"
-#include "mupdf/MupdfDocument.hpp"
-#include "thumbnail/ThumbnailMemoryCache.hpp"
+#include "mupdf/Document.hpp"
+#include "thumbnail/MemoryCache.hpp"
 
 #include "qfile.h"
 #include "qmetaobject.h"

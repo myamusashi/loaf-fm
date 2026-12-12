@@ -142,10 +142,10 @@ namespace loaf {
         const std::uint64_t gen = mProbeGeneration->fetch_add(1, std::memory_order_seq_cst) + 1;
         if (mProfiles.empty())
             return;
-        const auto profiles = mProfiles;
-        auto       genPtr   = mProbeGeneration;
-        const auto token    = mDispatcher.token();
-        runInteractive([this, token, gen, genPtr, profiles]() {
+        auto profiles = mProfiles;
+        auto genPtr   = mProbeGeneration;
+        auto token    = mDispatcher.token();
+        runInteractive([this, token = std::move(token), gen, genPtr = std::move(genPtr), profiles = std::move(profiles)]() {
             if (genPtr->load(std::memory_order_seq_cst) != gen)
                 return;
             QJsonArray allArr;

@@ -1,7 +1,7 @@
 #include "PlacesController.hpp"
 
-#include "../desktop/xdg/XdgCollectionsStore.hpp"
-#include "../desktop/xdg/XdgUserDirs.hpp"
+#include "../desktop/xdg/CollectionsStore.hpp"
+#include "../desktop/xdg/UserDirs.hpp"
 #include "CoreHelpers.hpp"
 #include "Message.hpp"
 #include "SettingsStore.hpp"

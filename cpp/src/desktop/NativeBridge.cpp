@@ -5,7 +5,7 @@
 #include "AppDbusService.hpp"
 #include "ClipboardService.hpp"
 #include "InputEventFilter.hpp"
-#include "portal/PortalService.hpp"
+#include "portal/Service.hpp"
 
 #include "qcoreapplication.h"
 #include "qcryptographichash.h"

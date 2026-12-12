@@ -4,6 +4,7 @@ import QtQuick
 import Loaf.Theme
 import Loaf.FilePane
 import Loaf.Settings
+import Loaf.App.Pc as Pc
 
 // Main content stage hosting single/split FilePanes, lazy SettingsView, and lazy PCView.
 Item {
@@ -221,7 +222,7 @@ Item {
             anchors.fill: parent
             anchors.margins: 22
             active: stage.pcOpened
-            sourceComponent: PCView {
+            sourceComponent: Pc.View {
                 id: pcView
             }
         }

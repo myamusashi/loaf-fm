@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Loaf.Theme
 import Loaf.Components
+import Loaf.Components.Loaf as Loaf
 
 // Navigation rail button shared by main settings tabs and the pinned About tab.
 Item {
@@ -65,7 +66,7 @@ Item {
             }
         }
 
-        LoafIcon {
+        Loaf.Icon {
             anchors.centerIn: parent
             name: root.iconName
             size: 20

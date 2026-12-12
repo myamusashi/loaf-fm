@@ -1,7 +1,7 @@
 #include "../src/core/Util.hpp"
-#include "../src/fs/archive/ArchiveEntries.hpp"
-#include "../src/fs/file/FileFilter.hpp"
-#include "../src/fs/file/FilePaneModel.hpp"
+#include "../src/fs/archive/Entries.hpp"
+#include "../src/fs/file/Filter.hpp"
+#include "../src/fs/file/PaneModel.hpp"
 #include "../src/fs/GroupedRowsModel.hpp"
 #include "../src/fs/PickerFilter.hpp"
 

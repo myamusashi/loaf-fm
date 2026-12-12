@@ -59,7 +59,10 @@ namespace loaf {
             return false;
         if (mFilter.has_value() && !mFilter->patterns.empty() && !entry.isDir) {
             return mFilter->matches(entry.name, [&](std::string_view fname, const portal::SFilter&) {
-                return mMimeMatcher.has_value() && mMimeMatcher->matches(QString::fromUtf8(fname.data(), static_cast<qsizetype>(fname.size())));
+                if (!mMimeMatcher.has_value())
+                    return false;
+                const QString name = QString::fromUtf8(fname.data(), static_cast<qsizetype>(fname.size()));
+                return mMimeMatcher->matches(name);
             });
         }
         return true;

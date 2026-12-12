@@ -4,9 +4,10 @@ import QtQuick.Layouts
 import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
+import Loaf.Components.Loaf as Loaf
 
 // Rename several items at once: find & replace, numbered pattern, or case.
-LoafDialog {
+Loaf.Dialog {
     id: dlg
     title: qsTr("Rename %n item(s)", "", itemCount)
     dialogWidth: Math.min((Window.window ? Window.window.width : 900) - 80, 620)
@@ -46,7 +47,7 @@ LoafDialog {
         open();
     }
 
-    LoafSegmented {
+    Loaf.Segmented {
         options: [
             {
                 value: 0,
@@ -76,7 +77,7 @@ LoafDialog {
             color: theme.textMuted
             font.pixelSize: theme.fs(12)
         }
-        LoafTextField {
+        Loaf.TextField {
             Layout.fillWidth: true
             text: dlg.findText
             onTextChanged: dlg.findText = text
@@ -87,7 +88,7 @@ LoafDialog {
             color: theme.textMuted
             font.pixelSize: theme.fs(12)
         }
-        LoafTextField {
+        Loaf.TextField {
             Layout.fillWidth: true
             text: dlg.replaceText
             onTextChanged: dlg.replaceText = text
@@ -98,12 +99,12 @@ LoafDialog {
             height: 1
         }
         RowLayout {
-            LoafCheckBox {
+            Loaf.CheckBox {
                 text: qsTr("Regular expression")
                 checked: dlg.useRegex
                 onToggled: dlg.useRegex = checked
             }
-            LoafCheckBox {
+            Loaf.CheckBox {
                 text: qsTr("Match case")
                 checked: dlg.matchCase
                 onToggled: dlg.matchCase = checked
@@ -120,7 +121,7 @@ LoafDialog {
             color: theme.textMuted
             font.pixelSize: theme.fs(12)
         }
-        LoafTextField {
+        Loaf.TextField {
             Layout.fillWidth: true
             text: dlg.pattern
             onTextChanged: dlg.pattern = text
@@ -131,7 +132,7 @@ LoafDialog {
             color: theme.textMuted
             font.pixelSize: theme.fs(12)
         }
-        LoafTextField {
+        Loaf.TextField {
             Layout.preferredWidth: 120
             text: String(dlg.startNumber)
             validator: IntValidator {
@@ -152,7 +153,7 @@ LoafDialog {
         }
     }
 
-    LoafSegmented {
+    Loaf.Segmented {
         visible: dlg.mode === 2
         options: [
             {
@@ -179,7 +180,7 @@ LoafDialog {
         Layout.preferredHeight: Math.min(240, Math.max(60, contentHeight))
         clip: true
         model: renameModel
-        ScrollBar.vertical: LoafScrollBar {}
+        ScrollBar.vertical: Loaf.ScrollBar {}
         delegate: RowLayout {
             required property string originalName
             required property string newName
@@ -194,7 +195,7 @@ LoafDialog {
                 font.pixelSize: theme.fs(12)
                 elide: Text.ElideMiddle
             }
-            LoafIcon {
+            Loaf.Icon {
                 name: "arrow-right"
                 size: 12
                 color: theme.outline
@@ -221,12 +222,12 @@ LoafDialog {
         Item {
             Layout.fillWidth: true
         }
-        LoafButton {
+        Loaf.Button {
             text: qsTr("Cancel")
             variant: "text"
             onClicked: dlg.close()
         }
-        LoafButton {
+        Loaf.Button {
             text: qsTr("Rename")
             variant: "filled"
             enabled: renameModel.valid

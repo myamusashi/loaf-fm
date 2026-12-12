@@ -1,7 +1,7 @@
 #pragma once
 
-#include "file/FileEntry.hpp"
-#include "file/FileSorter.hpp"
+#include "file/Entry.hpp"
+#include "file/Sorter.hpp"
 
 #include "qjsonobject.h"
 #include "qstring.h"

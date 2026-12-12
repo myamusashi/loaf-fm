@@ -4,6 +4,7 @@ import QtQuick
 import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
+import Loaf.Components.Loaf as Loaf
 
 // Coordinates drag-and-drop state, drag ghost rendering, URI mime data, and spring-open folder hover.
 Item {
@@ -103,7 +104,7 @@ Item {
             id: ghostRow
             anchors.centerIn: parent
             spacing: 10
-            LoafIcon {
+            Loaf.Icon {
                 anchors.verticalCenter: parent.verticalCenter
                 name: dragManager.paths.length > 1 ? "files" : "file"
                 size: 22

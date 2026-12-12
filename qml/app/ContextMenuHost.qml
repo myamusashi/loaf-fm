@@ -4,6 +4,7 @@ import QtQuick
 import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
+import Loaf.Components.Loaf as Loaf
 
 // Hosts all popup context menus for main.qml behind LazyOverlayLoaders and delegates filtering/ordering to CContextMenuController.
 Item {
@@ -187,7 +188,7 @@ Item {
         id: contextMenuLoader
         unloadDelayMs: 5000
         sourceComponent: Component {
-            LoafMenu {
+            Loaf.Menu {
                 menuMinWidth: 230
                 menuMaxWidth: 340
             }
@@ -197,7 +198,7 @@ Item {
     LazyOverlayLoader {
         id: crumbMenuLoader
         sourceComponent: Component {
-            LoafMenu {
+            Loaf.Menu {
                 menuMinWidth: 200
                 function showFor(path: string, x: real, y: real): void {
                     if (path.indexOf("/") !== 0)
@@ -251,7 +252,7 @@ Item {
     LazyOverlayLoader {
         id: sidebarMenuLoader
         sourceComponent: Component {
-            LoafMenu {
+            Loaf.Menu {
                 menuMinWidth: 210
                 function showAt(px: real, py: real): void {
                     model = [
@@ -310,7 +311,7 @@ Item {
     LazyOverlayLoader {
         id: placeMenuLoader
         sourceComponent: Component {
-            LoafMenu {
+            Loaf.Menu {
                 menuMinWidth: 220
                 function showFor(place: var, x: real, y: real): void {
                     var all = JSON.parse(host.coreBackend.all_places_json() || "[]");
@@ -533,7 +534,7 @@ Item {
     LazyOverlayLoader {
         id: rmbDropMenuLoader
         sourceComponent: Component {
-            LoafMenu {
+            Loaf.Menu {
                 id: rmbDropMenu
                 property var dropPaths: []
                 property string dropDest: ""

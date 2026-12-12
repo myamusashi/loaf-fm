@@ -2,9 +2,9 @@
 
 #include "core/LoafCore.hpp"
 #include "desktop/NativeBridge.hpp"
-#include "fs/file/FilePaneModel.hpp"
+#include "fs/file/PaneModel.hpp"
 #include "graphics/DiskUsageChartItem.hpp"
-#include "graphics/qr/QrCodeItem.hpp"
+#include "graphics/qr/CodeItem.hpp"
 #include "graphics/SelectionOverlayItem.hpp"
 #include "ui/AppPreferences.hpp"
 #include "ui/BatchRenameModel.hpp"
@@ -17,8 +17,8 @@
 #include "ui/PickerController.hpp"
 #include "ui/PropertiesController.hpp"
 #include "ui/SessionController.hpp"
-#include "ui/sidebar/SidebarModel.hpp"
-#include "ui/sidebar/SidebarPreferences.hpp"
+#include "ui/sidebar/Model.hpp"
+#include "ui/sidebar/Preferences.hpp"
 #include "ui/ThemePalette.hpp"
 #include "ui/ViewPrefsController.hpp"
 

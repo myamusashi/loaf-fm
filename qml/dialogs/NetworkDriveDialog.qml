@@ -3,9 +3,10 @@ import QtQuick.Layouts
 import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
+import Loaf.Components.Loaf as Loaf
 
 // Add or edit a saved SMB or WebDAV network drive profile.
-LoafDialog {
+Loaf.Dialog {
     id: networkDialog
     dialogWidth: 460
 
@@ -28,7 +29,7 @@ LoafDialog {
         open();
     }
 
-    LoafSegmented {
+    Loaf.Segmented {
         id: networkProtocolSelect
         Layout.fillWidth: true
         options: [
@@ -60,7 +61,7 @@ LoafDialog {
         color: theme.textMuted
         font.pixelSize: theme.fs(12)
     }
-    LoafTextField {
+    Loaf.TextField {
         id: networkNameField
         Layout.fillWidth: true
         color: theme.textMain
@@ -78,7 +79,7 @@ LoafDialog {
                 color: theme.textMuted
                 font.pixelSize: theme.fs(12)
             }
-            LoafTextField {
+            Loaf.TextField {
                 id: networkServerField
                 Layout.fillWidth: true
                 color: theme.textMain
@@ -93,7 +94,7 @@ LoafDialog {
                 color: theme.textMuted
                 font.pixelSize: theme.fs(12)
             }
-            LoafTextField {
+            Loaf.TextField {
                 id: networkPortField
                 Layout.fillWidth: true
                 color: theme.textMain
@@ -107,7 +108,7 @@ LoafDialog {
         color: theme.textMuted
         font.pixelSize: theme.fs(12)
     }
-    LoafTextField {
+    Loaf.TextField {
         id: networkShareField
         Layout.fillWidth: true
         color: theme.textMain
@@ -124,7 +125,7 @@ LoafDialog {
             font.pixelSize: theme.fs(13)
             Layout.fillWidth: true
         }
-        LoafSwitch {
+        Loaf.Switch {
             id: networkSslSwitch
             checked: true
         }
@@ -141,7 +142,7 @@ LoafDialog {
                 color: theme.textMuted
                 font.pixelSize: theme.fs(12)
             }
-            LoafTextField {
+            Loaf.TextField {
                 id: networkUserField
                 Layout.fillWidth: true
                 color: theme.textMain
@@ -157,7 +158,7 @@ LoafDialog {
                 color: theme.textMuted
                 font.pixelSize: theme.fs(12)
             }
-            LoafTextField {
+            Loaf.TextField {
                 id: networkDomainField
                 Layout.fillWidth: true
                 color: theme.textMain
@@ -171,12 +172,12 @@ LoafDialog {
         Item {
             Layout.fillWidth: true
         }
-        LoafButton {
+        Loaf.Button {
             text: qsTr("Cancel")
             variant: "text"
             onClicked: networkDialog.close()
         }
-        LoafButton {
+        Loaf.Button {
             text: networkDialog.editingId.length > 0 ? qsTr("Save") : qsTr("Add")
             variant: "filled"
             enabled: networkServerField.text.trim().length > 0 && (networkDialog.editingProtocol === "webdav" || networkShareField.text.trim().length > 0)

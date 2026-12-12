@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
+import Loaf.Components.Loaf as Loaf
 
 // Empty, error, and loading spinner overlays for FilePane stage.
 Item {
@@ -21,7 +22,7 @@ Item {
         spacing: 10
         visible: emptyState.engineModel.item_count === 0 && (!emptyState.engineModel.loading || emptyState.engineModel.error_text.length > 0)
 
-        LoafIcon {
+        Loaf.Icon {
             Layout.alignment: Qt.AlignHCenter
             name: emptyState.engineModel.error_text.length > 0 ? "warning" : (emptyState.engineModel.location_kind === "trash" ? "trash" : (emptyState.engineModel.is_searching_everywhere ? "magnifying-glass" : "folder-open"))
             size: 44
@@ -36,7 +37,7 @@ Item {
         }
     }
 
-    LoafIcon {
+    Loaf.Icon {
         id: spinner
         visible: emptyState.engineModel.loading && emptyState.engineModel.item_count === 0 && emptyState.engineModel.error_text.length === 0
         anchors.centerIn: parent

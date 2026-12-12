@@ -4,6 +4,9 @@ import QtQuick.Layouts
 import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
+import Loaf.FilePane.Grid as FileGrid
+import Loaf.FilePane.List as FileList
+import Loaf.Components.Loaf as Loaf
 
 // One file view (grid + list) bound to its own LoafEngine model. Used for
 // every tab and for both sides of the split view.
@@ -669,7 +672,7 @@ Item {
                 }
 
                 sourceComponent: Component {
-                    FileGridView {
+                    FileGrid.View {
                         appTheme: theme
                         viewPane: pane
                         hostWindow: window
@@ -792,7 +795,7 @@ Item {
                 }
 
                 sourceComponent: Component {
-                    FileListView {
+                    FileList.View {
                         appTheme: theme
                         viewPane: pane
                         hostWindow: window
@@ -816,7 +819,7 @@ Item {
     LazyOverlayLoader {
         id: headerColumnMenuLoader
         sourceComponent: Component {
-            LoafMenu {
+            Loaf.Menu {
                 id: headerColumnMenu
                 parent: Overlay.overlay
                 model: []

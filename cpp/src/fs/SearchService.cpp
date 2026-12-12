@@ -2,7 +2,7 @@
 
 #include "../core/MountUriUtil.hpp"
 #include "../core/Util.hpp"
-#include "file/FileFilter.hpp"
+#include "file/Filter.hpp"
 
 #include <algorithm>
 #include <array>

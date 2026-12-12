@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
+import Loaf.Components.Loaf as Loaf
 
 // Reorderable, drop-accepting tab strip for main.qml.
 ListView {
@@ -321,7 +322,7 @@ ListView {
             anchors.rightMargin: 6
             spacing: 6
 
-            LoafIcon {
+            Loaf.Icon {
                 name: tabDelegate.current ? (tabStrip.activeView === "settings" ? "gear" : (tabStrip.activeView === "pc" ? "desktop" : (tabDelegate.isSplit ? "columns" : "folder"))) : (tabStrip.tabs[tabDelegate.index] && tabStrip.tabs[tabDelegate.index].view === "settings" ? "gear" : (tabStrip.tabs[tabDelegate.index] && tabStrip.tabs[tabDelegate.index].view === "pc" ? "desktop" : (tabDelegate.isSplit ? "columns" : "folder")))
                 size: 14
                 color: tabDelegate.current ? tabStrip.appTheme.secondaryContainerFg : tabStrip.appTheme.textMuted

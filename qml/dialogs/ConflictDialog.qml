@@ -4,9 +4,10 @@ import QtQuick.Layouts
 import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
+import Loaf.Components.Loaf as Loaf
 
 // Shown when pasting / dropping onto names that already exist.
-LoafDialog {
+Loaf.Dialog {
     id: dlg
     title: conflicts.length === 1 ? qsTr("Replace “%1”?").arg(conflicts[0].name) : qsTr("%n item(s) already exist", "", conflicts.length)
     dialogWidth: Math.min(window.width - 80, 480)
@@ -71,7 +72,7 @@ LoafDialog {
                     anchors.fill: parent
                     anchors.margins: 12
                     spacing: 10
-                    LoafIcon {
+                    Loaf.Icon {
                         name: modelData.dir ? "folder" : "file"
                         size: 22
                         color: theme.primary
@@ -103,7 +104,7 @@ LoafDialog {
     RowLayout {
         Layout.fillWidth: true
         spacing: 8
-        LoafButton {
+        Loaf.Button {
             text: qsTr("Cancel")
             variant: "text"
             onClicked: dlg.close()
@@ -111,17 +112,17 @@ LoafDialog {
         Item {
             Layout.fillWidth: true
         }
-        LoafButton {
+        Loaf.Button {
             text: qsTr("Skip")
             variant: "tonal"
             onClicked: dlg.apply("skip")
         }
-        LoafButton {
+        Loaf.Button {
             text: qsTr("Keep Both")
             variant: "tonal"
             onClicked: dlg.apply("rename")
         }
-        LoafButton {
+        Loaf.Button {
             text: qsTr("Replace")
             variant: "filled"
             onClicked: dlg.apply("overwrite")

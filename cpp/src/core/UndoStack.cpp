@@ -1,6 +1,6 @@
 #include "UndoStack.hpp"
 
-#include "../fs/file/FileOperationRunner.hpp"
+#include "../fs/file/OperationRunner.hpp"
 #include "CoreHelpers.hpp"
 #include "Util.hpp"
 

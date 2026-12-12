@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Loaf.Theme
+import Loaf.Components.Loaf as Loaf
 
 // Shared breadcrumb + direct-edit path bar used by main.qml and PickerWindow.qml.
 Rectangle {
@@ -101,7 +102,7 @@ Rectangle {
         spacing: 8
         visible: root.editing || root.appTheme.pathBarMode === "text"
 
-        LoafIcon {
+        Loaf.Icon {
             name: root.editIconName
             size: 16
             color: root.appTheme.primary
@@ -306,7 +307,7 @@ Rectangle {
                 }
             }
 
-            LoafIcon {
+            Loaf.Icon {
                 visible: crumbDelegate.index < breadcrumbs.count - 1
                 name: "caret-right"
                 size: 11
@@ -326,7 +327,7 @@ Rectangle {
         RowLayout {
             visible: root.nonFileView === "settings"
             spacing: 6
-            LoafIcon {
+            Loaf.Icon {
                 name: "gear"
                 size: 15
                 color: root.appTheme.textMuted
@@ -337,7 +338,7 @@ Rectangle {
                 font.pixelSize: root.appTheme.fs(12)
             }
         }
-        LoafIcon {
+        Loaf.Icon {
             visible: root.nonFileView === "settings"
             name: "caret-right"
             size: 11
@@ -353,7 +354,7 @@ Rectangle {
                 id: curCrumb
                 anchors.centerIn: parent
                 spacing: 6
-                LoafIcon {
+                Loaf.Icon {
                     visible: root.nonFileView === "pc"
                     name: root.nonFileIconName
                     size: 15

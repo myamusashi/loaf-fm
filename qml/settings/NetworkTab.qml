@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
+import Loaf.Components.Loaf as Loaf
 
 ColumnLayout {
     id: root
@@ -113,7 +114,7 @@ ColumnLayout {
             title: root.profiles.length === 0 ? qsTr("No saved drives yet") : qsTr("Add a drive")
             subtitle: qsTr("SMB, SFTP, WebDAV or cloud storage")
 
-            LoafButton {
+            Loaf.Button {
                 text: qsTr("Add Drive")
                 icon: "plus"
                 variant: "filled"
@@ -136,7 +137,7 @@ ColumnLayout {
                     title: modelData.label || qsTr("Network Drive")
                     subtitle: root.driveSubtitle(modelData)
 
-                    LoafButton {
+                    Loaf.Button {
                         icon: "tag"
                         variant: "ghost"
                         Accessible.name: qsTr("Rename drive")
@@ -144,7 +145,7 @@ ColumnLayout {
                         onClicked: root.openRename(modelData)
                     }
 
-                    LoafButton {
+                    Loaf.Button {
                         icon: "pencil-simple"
                         variant: "ghost"
                         Accessible.name: qsTr("Edit drive")
@@ -152,7 +153,7 @@ ColumnLayout {
                         onClicked: root.openNetworkEditorRequested(modelData)
                     }
 
-                    LoafButton {
+                    Loaf.Button {
                         icon: "trash"
                         variant: "ghost"
                         Accessible.name: qsTr("Remove drive")
@@ -160,7 +161,7 @@ ColumnLayout {
                         onClicked: root.removeNetworkDriveRequested(modelData.id, modelData.label)
                     }
 
-                    LoafButton {
+                    Loaf.Button {
                         text: modelData.connected ? qsTr("Disconnect") : qsTr("Connect")
                         icon: modelData.connected ? "plug-slash" : "plug"
                         variant: modelData.connected ? "tonal" : "filled"
@@ -190,7 +191,7 @@ ColumnLayout {
             title: qsTr("Scan the local network")
             subtitle: !root.discoveryEnabled ? qsTr("Off. Turn on to look for NAS and shared folders on your LAN") : (root.scanning ? qsTr("Scanning…") : (root.discovered.length === 0 ? qsTr("Nothing found. Check that file sharing is on, then scan again") : qsTr("%n device(s) found", "", root.discovered.length)))
 
-            LoafButton {
+            Loaf.Button {
                 id: refreshDiscoveryBtn
                 visible: root.discoveryEnabled
                 icon: "arrows-clockwise"
@@ -214,7 +215,7 @@ ColumnLayout {
                 }
             }
 
-            LoafSwitch {
+            Loaf.Switch {
                 checked: theme.smbAutoDiscovery
                 Accessible.name: qsTr("Auto discovery")
                 onToggled: function (c) {
@@ -244,7 +245,7 @@ ColumnLayout {
                     // share list go through the editor instead.
                     Repeater {
                         model: !entry.ignored && entry.shares ? entry.shares : []
-                        delegate: LoafButton {
+                        delegate: Loaf.Button {
                             required property string modelData
                             text: modelData
                             icon: "plus"
@@ -253,7 +254,7 @@ ColumnLayout {
                         }
                     }
 
-                    LoafButton {
+                    Loaf.Button {
                         icon: entry.ignored ? "eye" : "eye-slash"
                         variant: "ghost"
                         Accessible.name: entry.ignored ? qsTr("Show drive") : qsTr("Ignore drive")
@@ -268,7 +269,7 @@ ColumnLayout {
                         }
                     }
 
-                    LoafButton {
+                    Loaf.Button {
                         visible: !entry.ignored && (!entry.shares || entry.shares.length === 0)
                         text: qsTr("Connect")
                         icon: "plug"
@@ -281,7 +282,7 @@ ColumnLayout {
     }
 
     // Single dialog for quick rename
-    LoafTextPrompt {
+    Loaf.TextPrompt {
         id: renamePrompt
         title: qsTr("Rename Drive")
         label: qsTr("Display name:")

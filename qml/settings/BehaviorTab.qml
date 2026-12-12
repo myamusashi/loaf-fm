@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
+import Loaf.Components.Loaf as Loaf
 
 ColumnLayout {
     id: root
@@ -40,7 +41,7 @@ ColumnLayout {
             icon: "folder-open"
             title: qsTr("Open folders in")
 
-            LoafSegmented {
+            Loaf.Segmented {
                 segmentWidth: (typeof settingsView !== "undefined" ? settingsView.segmentWidth : 92)
                 options: [
                     {
@@ -79,7 +80,7 @@ ColumnLayout {
             icon: "cursor-click"
             title: qsTr("Click to open")
 
-            LoafSegmented {
+            Loaf.Segmented {
                 segmentWidth: (typeof settingsView !== "undefined" ? settingsView.segmentWidth : 92)
                 options: [
                     {
@@ -111,7 +112,7 @@ ColumnLayout {
             icon: "archive"
             title: qsTr("Open archives on Enter")
 
-            LoafSegmented {
+            Loaf.Segmented {
                 segmentWidth: (typeof settingsView !== "undefined" ? settingsView.segmentWidth : 92)
                 options: [
                     {
@@ -150,7 +151,7 @@ ColumnLayout {
             title: qsTr("Quick Look")
             subtitle: qsTr("Floating windows can be moved and opened in multiples")
 
-            LoafSegmented {
+            Loaf.Segmented {
                 segmentWidth: (typeof settingsView !== "undefined" ? settingsView.segmentWidth : 92)
                 options: [
                     {
@@ -183,7 +184,7 @@ ColumnLayout {
             title: qsTr("Open in new window")
             subtitle: qsTr("Otherwise opens as a tab in the running window")
 
-            LoafSwitch {
+            Loaf.Switch {
                 checked: typeof core !== "undefined" && core ? core.get_setting("openInNewWindow") !== "false" : true
                 onToggled: if (typeof core !== "undefined" && core)
                     core.set_setting("openInNewWindow", checked ? "true" : "false")
@@ -204,7 +205,7 @@ ColumnLayout {
             title: qsTr("Left-click drag action")
             subtitle: qsTr("Dragging on empty space")
 
-            LoafSegmented {
+            Loaf.Segmented {
                 segmentWidth: (typeof settingsView !== "undefined" ? settingsView.segmentWidth : 92)
                 options: [
                     {
@@ -235,7 +236,7 @@ ColumnLayout {
             title: qsTr("Scroll strength")
             subtitle: qsTr("33% is the default speed")
 
-            LoafSlider {
+            Loaf.Slider {
                 Layout.preferredWidth: (typeof settingsView !== "undefined" && settingsView.isCompact) ? 170 : 260
                 from: 1
                 to: 100
@@ -260,7 +261,7 @@ ColumnLayout {
             title: qsTr("Click selected item to rename")
             subtitle: qsTr("F2 always renames")
 
-            LoafSwitch {
+            Loaf.Switch {
                 checked: theme.clickToRename
                 onToggled: function (c) {
                     theme.clickToRename = c;
@@ -282,7 +283,7 @@ ColumnLayout {
             title: qsTr("Restore session on launch")
             subtitle: qsTr("Reopen tabs and split panes on launch")
 
-            LoafSwitch {
+            Loaf.Switch {
                 checked: typeof core !== "undefined" && core ? core.get_setting("restoreSession") !== "false" : true
                 onToggled: if (typeof core !== "undefined" && core)
                     core.set_setting("restoreSession", checked ? "true" : "false")

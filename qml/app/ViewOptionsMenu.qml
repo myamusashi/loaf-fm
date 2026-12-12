@@ -3,8 +3,9 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Loaf.Theme
 import Loaf.Components
+import Loaf.Components.Loaf as Loaf
 
-LoafMenu {
+Loaf.Menu {
     id: viewMenu
 
     required property Theme appTheme
@@ -21,7 +22,7 @@ LoafMenu {
 
     // Scope pill: which scope the active folder's edits land in, and
     // whether it inherits an ancestor's scope at all.
-    headerBar: LoafSegmented {
+    headerBar: Loaf.Segmented {
         id: viewScopeToggle
         visible: true
         Accessible.name: qsTr("View options scope")

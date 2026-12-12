@@ -2,8 +2,8 @@
 #include "../src/desktop/DesktopIntegration.hpp"
 #include "../src/desktop/DesktopLauncher.hpp"
 #include "../src/desktop/TerminalResolver.hpp"
-#include "../src/desktop/xdg/XdgCollectionsStore.hpp"
-#include "../src/desktop/xdg/XdgUserDirs.hpp"
+#include "../src/desktop/xdg/CollectionsStore.hpp"
+#include "../src/desktop/xdg/UserDirs.hpp"
 #include "../src/core/Util.hpp"
 
 #include "qprocess.h"

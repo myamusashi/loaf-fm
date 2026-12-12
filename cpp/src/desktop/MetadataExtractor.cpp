@@ -2,7 +2,7 @@
 
 #include "../core/AsyncProcess.hpp"
 #include "../core/Util.hpp"
-#include "../fs/file/FileClassifier.hpp"
+#include "../fs/file/Classifier.hpp"
 
 #include "qimagereader.h"
 #include "qjsonarray.h"

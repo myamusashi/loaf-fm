@@ -2,7 +2,7 @@
 #include "../src/core/Util.hpp"
 #include "../src/desktop/FileInfoProvider.hpp"
 #include "../src/desktop/MetadataExtractor.hpp"
-#include "../src/desktop/thumbnail/ThumbnailProvider.hpp"
+#include "../src/desktop/thumbnail/Provider.hpp"
 #include "../src/network/NetworkService.hpp"
 
 #include "qfile.h"

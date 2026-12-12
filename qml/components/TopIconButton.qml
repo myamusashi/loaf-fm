@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import Loaf.Core
 import Loaf.Theme
+import Loaf.Components.Loaf as Loaf
 
 Item {
     id: button
@@ -62,7 +63,7 @@ Item {
         }
     }
 
-    LoafIcon {
+    Loaf.Icon {
         visible: theme.iconSource === "phosphor" || button.systemIcon.length === 0
         anchors.centerIn: parent
         name: button.iconName

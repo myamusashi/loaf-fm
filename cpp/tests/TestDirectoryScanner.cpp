@@ -1,7 +1,7 @@
 #include "../src/fs/DirectoryScanner.hpp"
-#include "../src/fs/file/FileClassifier.hpp"
-#include "../src/fs/file/FileFilter.hpp"
-#include "../src/fs/file/FileSorter.hpp"
+#include "../src/fs/file/Classifier.hpp"
+#include "../src/fs/file/Filter.hpp"
+#include "../src/fs/file/Sorter.hpp"
 #include "../src/fs/ListDiff.hpp"
 
 #include "../src/core/Util.hpp"

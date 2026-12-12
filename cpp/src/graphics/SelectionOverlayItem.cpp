@@ -1,6 +1,6 @@
 #include "SelectionOverlayItem.hpp"
 
-#include "../fs/file/FilePaneModel.hpp"
+#include "../fs/file/PaneModel.hpp"
 #include "../fs/GroupedRowsModel.hpp"
 #include "SceneGraphGeometryUtil.hpp"
 

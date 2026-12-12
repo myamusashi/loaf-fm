@@ -1,6 +1,6 @@
 #include "ShareController.hpp"
 
-#include "../graphics/qr/QrEncoder.hpp"
+#include "../graphics/qr/Encoder.hpp"
 #include "../network/ShareService.hpp"
 #include "CoreHelpers.hpp"
 #include "Util.hpp"

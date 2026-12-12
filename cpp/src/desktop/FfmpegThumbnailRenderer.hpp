@@ -1,6 +1,6 @@
 #pragma once
 
-#include "thumbnail/ThumbnailRenderer.hpp"
+#include "thumbnail/Renderer.hpp"
 
 namespace loaf {
 

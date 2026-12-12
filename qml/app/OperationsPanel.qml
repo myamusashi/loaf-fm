@@ -6,6 +6,7 @@ import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
 import Loaf.Shaders
+import Loaf.Components.Loaf as Loaf
 
 // Bottom-right progress pill for running file operations; click to expand
 // the list, each entry can be cancelled.
@@ -103,7 +104,7 @@ Item {
             font.family: theme.fontFamily
             font.pixelSize: theme.fs(11)
         }
-        LoafIcon {
+        Loaf.Icon {
             name: "caret-up"
             size: 14
             color: theme.textMuted
@@ -135,7 +136,7 @@ Item {
                 font.bold: true
                 Layout.fillWidth: true
             }
-            LoafButton {
+            Loaf.Button {
                 icon: "caret-down"
                 variant: "text"
                 onClicked: panel.expanded = false
@@ -158,7 +159,7 @@ Item {
                         elide: Text.ElideMiddle
                         Layout.fillWidth: true
                     }
-                    LoafButton {
+                    Loaf.Button {
                         icon: "x"
                         variant: "text"
                         Accessible.name: qsTr("Cancel")

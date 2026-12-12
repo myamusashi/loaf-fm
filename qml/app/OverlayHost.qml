@@ -5,6 +5,10 @@ import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
 import Loaf.Dialogs
+import Loaf.App.Search as Search
+import Loaf.Dialogs.QuickLook as QuickLook
+import Loaf.Dialogs.Properties as Properties
+import Loaf.Dialogs.Customize as Customize
 
 // Hosts all lazy dialogs, popups, operations panel, toast, and Quick Look z-order manager for main.qml.
 Item {
@@ -267,7 +271,7 @@ Item {
     LazyOverlayLoader {
         id: searchSettingsMenuLoader
         sourceComponent: Component {
-            SearchSettingsMenu {
+            Search.SettingsMenu {
                 appTheme: overlays.appTheme
                 engine: overlays.engine
                 searchScope: overlays.searchScope
@@ -329,14 +333,14 @@ Item {
 
     Component {
         id: quickLookComponent
-        QuickLook {}
+        QuickLook.Preview {}
     }
 
     // Rarely used dialogs: unloaded again a moment after they close so their
     // item trees (and bindings) don't stay alive for the rest of the session.
     LazyOverlayLoader {
         id: propsDialogLoader
-        sourceComponent: PropertiesDialog {}
+        sourceComponent: Properties.Dialog {}
     }
     LazyOverlayLoader {
         id: batchRenameLoader
@@ -395,7 +399,7 @@ Item {
     LazyOverlayLoader {
         id: customizePlacesLoader
         sourceComponent: Component {
-            CustomizeSidebarDialog {
+            Customize.SidebarDialog {
                 appTheme: overlays.appTheme
                 coreBackend: overlays.coreBackend
                 hostWidth: overlays.hostWidth
@@ -418,7 +422,7 @@ Item {
     LazyOverlayLoader {
         id: customizeContextMenuDialogLoader
         sourceComponent: Component {
-            CustomizeContextMenuDialog {
+            Customize.ContextMenuDialog {
                 appTheme: overlays.appTheme
                 coreBackend: overlays.coreBackend
             }

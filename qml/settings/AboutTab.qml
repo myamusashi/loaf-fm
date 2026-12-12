@@ -5,6 +5,7 @@ import Loaf.Core
 import Loaf.Theme
 import Loaf.Shaders
 import Loaf.Components
+import Loaf.Components.Loaf as Loaf
 
 ColumnLayout {
     id: root
@@ -229,7 +230,7 @@ ColumnLayout {
                     border.width: 2
                     border.color: theme.primary
 
-                    LoafIcon {
+                    Loaf.Icon {
                         anchors.centerIn: parent
                         name: "bread"
                         size: Math.round(parent.width * 0.52)
@@ -285,7 +286,7 @@ ColumnLayout {
             }
 
             // Actions: one connected, expressive button row.
-            LoafButtonGroup {
+            Loaf.ButtonGroup {
                 Layout.preferredWidth: Math.min(implicitWidth, parent.width)
                 Layout.alignment: Qt.AlignHCenter
                 Layout.preferredHeight: implicitHeight
@@ -333,7 +334,7 @@ ColumnLayout {
             wrapMode: Text.Wrap
         }
 
-        LoafButtonGroup {
+        Loaf.ButtonGroup {
             Layout.preferredWidth: Math.min(implicitWidth, parent.width)
             Layout.preferredHeight: implicitHeight
             buttons: [

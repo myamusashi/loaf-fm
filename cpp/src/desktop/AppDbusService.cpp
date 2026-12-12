@@ -1,6 +1,6 @@
 #include "AppDbusService.hpp"
 
-#include "portal/PortalFilter.hpp"
+#include "portal/Filter.hpp"
 
 #include "qdbusconnection.h"
 #include "qdbusmessage.h"

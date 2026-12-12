@@ -2,8 +2,8 @@
 #include "../src/core/Util.hpp"
 #include "../src/core/WorkerThread.hpp"
 #include "../src/desktop/FileInfoProvider.hpp"
-#include "../src/fs/diskusage/DiskUsageScanner.hpp"
-#include "../src/fs/diskusage/DiskUsageTree.hpp"
+#include "../src/fs/diskusage/Scanner.hpp"
+#include "../src/fs/diskusage/Tree.hpp"
 #include "../src/graphics/DiskUsageChartItem.hpp"
 #include "../src/ui/DiskUsageViewController.hpp"
 

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../fs/file/FileOperationRunner.hpp"
+#include "../fs/file/OperationRunner.hpp"
 
 #include "qobject.h"
 #include "qstring.h"

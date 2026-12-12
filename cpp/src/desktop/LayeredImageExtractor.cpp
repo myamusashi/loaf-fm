@@ -1,8 +1,8 @@
 #include "LayeredImageExtractor.hpp"
 
 #include "../core/Util.hpp"
-#include "../fs/archive/ArchiveService.hpp"
-#include "../fs/file/FileClassifier.hpp"
+#include "../fs/archive/Service.hpp"
+#include "../fs/file/Classifier.hpp"
 #include "FfmpegThumbnailRenderer.hpp"
 
 #include "qbuffer.h"

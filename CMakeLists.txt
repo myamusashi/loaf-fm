@@ -265,13 +265,13 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/core/DiskUsageController.cpp
     cpp/src/core/LoafCore.hpp
     cpp/src/core/LoafCore.cpp
-    cpp/src/fs/file/FileEntry.hpp
-    cpp/src/fs/file/FileClassifier.hpp
-    cpp/src/fs/file/FileClassifier.cpp
-    cpp/src/fs/file/FileFilter.hpp
-    cpp/src/fs/file/FileFilter.cpp
-    cpp/src/fs/file/FileSorter.hpp
-    cpp/src/fs/file/FileSorter.cpp
+    cpp/src/fs/file/Entry.hpp
+    cpp/src/fs/file/Classifier.hpp
+    cpp/src/fs/file/Classifier.cpp
+    cpp/src/fs/file/Filter.hpp
+    cpp/src/fs/file/Filter.cpp
+    cpp/src/fs/file/Sorter.hpp
+    cpp/src/fs/file/Sorter.cpp
     cpp/src/fs/ListDiff.hpp
     cpp/src/fs/ListDiff.cpp
     cpp/src/fs/DirectoryScanner.hpp
@@ -280,34 +280,34 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/fs/FolderWatcher.cpp
     cpp/src/fs/SizeTotals.hpp
     cpp/src/fs/SizeTotals.cpp
-    cpp/src/fs/diskusage/DiskUsageTree.hpp
-    cpp/src/fs/diskusage/DiskUsageTree.cpp
-    cpp/src/fs/diskusage/DiskUsageScanner.hpp
-    cpp/src/fs/diskusage/DiskUsageScanner.cpp
-    cpp/src/fs/file/FileOperationRunner.hpp
-    cpp/src/fs/file/FileOperationRunner.cpp
+    cpp/src/fs/diskusage/Tree.hpp
+    cpp/src/fs/diskusage/Tree.cpp
+    cpp/src/fs/diskusage/Scanner.hpp
+    cpp/src/fs/diskusage/Scanner.cpp
+    cpp/src/fs/file/OperationRunner.hpp
+    cpp/src/fs/file/OperationRunner.cpp
     cpp/src/fs/TrashService.hpp
     cpp/src/fs/TrashService.cpp
-    cpp/src/fs/archive/ArchiveEntries.hpp
-    cpp/src/fs/archive/ArchiveEntries.cpp
-    cpp/src/fs/archive/ArchiveService.hpp
-    cpp/src/fs/archive/ArchiveService.cpp
+    cpp/src/fs/archive/Entries.hpp
+    cpp/src/fs/archive/Entries.cpp
+    cpp/src/fs/archive/Service.hpp
+    cpp/src/fs/archive/Service.cpp
     cpp/src/fs/SearchService.hpp
     cpp/src/fs/SearchService.cpp
     cpp/src/fs/GroupedRowsModel.hpp
     cpp/src/fs/GroupedRowsModel.cpp
-    cpp/src/fs/pane/PaneLocation.hpp
-    cpp/src/fs/pane/PaneLocation.cpp
+    cpp/src/fs/pane/Location.hpp
+    cpp/src/fs/pane/Location.cpp
     cpp/src/fs/EntrySerializer.hpp
     cpp/src/fs/EntrySerializer.cpp
-    cpp/src/fs/pane/PaneSelection.hpp
-    cpp/src/fs/pane/PaneSelection.cpp
+    cpp/src/fs/pane/Selection.hpp
+    cpp/src/fs/pane/Selection.cpp
     cpp/src/fs/PickerFilter.hpp
     cpp/src/fs/PickerFilter.cpp
-    cpp/src/fs/pane/PaneDataLoader.hpp
-    cpp/src/fs/pane/PaneDataLoader.cpp
-    cpp/src/fs/file/FilePaneModel.hpp
-    cpp/src/fs/file/FilePaneModel.cpp
+    cpp/src/fs/pane/DataLoader.hpp
+    cpp/src/fs/pane/DataLoader.cpp
+    cpp/src/fs/file/PaneModel.hpp
+    cpp/src/fs/file/PaneModel.cpp
     cpp/src/desktop/ThemeEngine.hpp
     cpp/src/desktop/ThemeEngine.cpp
     cpp/src/desktop/AppDbusService.hpp
@@ -320,37 +320,37 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/desktop/NativeBridge.cpp
     cpp/src/desktop/MimeMatcher.hpp
     cpp/src/desktop/MimeMatcher.cpp
-    cpp/src/desktop/thumbnail/ThumbnailRenderer.hpp
+    cpp/src/desktop/thumbnail/Renderer.hpp
     cpp/src/desktop/ExternalThumbnailerRunner.hpp
     cpp/src/desktop/ExternalThumbnailerRunner.cpp
     cpp/src/desktop/FfmpegThumbnailRenderer.hpp
     cpp/src/desktop/FfmpegThumbnailRenderer.cpp
-    cpp/src/desktop/mupdf/MupdfDocument.hpp
-    cpp/src/desktop/mupdf/MupdfDocument.cpp
-    cpp/src/desktop/mupdf/MupdfThumbnailRenderer.hpp
-    cpp/src/desktop/mupdf/MupdfThumbnailRenderer.cpp
+    cpp/src/desktop/mupdf/Document.hpp
+    cpp/src/desktop/mupdf/Document.cpp
+    cpp/src/desktop/mupdf/ThumbnailRenderer.hpp
+    cpp/src/desktop/mupdf/ThumbnailRenderer.cpp
     cpp/src/desktop/DocumentPageProvider.hpp
     cpp/src/desktop/DocumentPageProvider.cpp
     cpp/src/desktop/AudioMetadataReader.hpp
     cpp/src/desktop/AudioMetadataReader.cpp
     cpp/src/desktop/LayeredImageExtractor.hpp
     cpp/src/desktop/LayeredImageExtractor.cpp
-    cpp/src/desktop/thumbnail/ThumbnailMemoryCache.hpp
-    cpp/src/desktop/thumbnail/ThumbnailMemoryCache.cpp
-    cpp/src/desktop/thumbnail/ThumbnailDiskCache.hpp
-    cpp/src/desktop/thumbnail/ThumbnailDiskCache.cpp
-    cpp/src/desktop/thumbnail/ThumbnailPngCodec.hpp
-    cpp/src/desktop/thumbnail/ThumbnailPngCodec.cpp
-    cpp/src/desktop/thumbnail/ThumbnailProvider.hpp
-    cpp/src/desktop/thumbnail/ThumbnailProvider.cpp
+    cpp/src/desktop/thumbnail/MemoryCache.hpp
+    cpp/src/desktop/thumbnail/MemoryCache.cpp
+    cpp/src/desktop/thumbnail/DiskCache.hpp
+    cpp/src/desktop/thumbnail/DiskCache.cpp
+    cpp/src/desktop/thumbnail/PngCodec.hpp
+    cpp/src/desktop/thumbnail/PngCodec.cpp
+    cpp/src/desktop/thumbnail/Provider.hpp
+    cpp/src/desktop/thumbnail/Provider.cpp
     cpp/src/desktop/CustomIconStore.hpp
     cpp/src/desktop/CustomIconStore.cpp
     cpp/src/desktop/IconResolver.hpp
     cpp/src/desktop/IconResolver.cpp
-    cpp/src/desktop/xdg/XdgCollectionsStore.hpp
-    cpp/src/desktop/xdg/XdgCollectionsStore.cpp
-    cpp/src/desktop/xdg/XdgUserDirs.hpp
-    cpp/src/desktop/xdg/XdgUserDirs.cpp
+    cpp/src/desktop/xdg/CollectionsStore.hpp
+    cpp/src/desktop/xdg/CollectionsStore.cpp
+    cpp/src/desktop/xdg/UserDirs.hpp
+    cpp/src/desktop/xdg/UserDirs.cpp
     cpp/src/desktop/DesktopAppRegistry.hpp
     cpp/src/desktop/DesktopAppRegistry.cpp
     cpp/src/desktop/DesktopLauncher.hpp
@@ -369,14 +369,14 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/desktop/MetadataExtractor.cpp
     cpp/src/desktop/QuickLookProvider.hpp
     cpp/src/desktop/QuickLookProvider.cpp
-    cpp/src/desktop/portal/PortalFilter.hpp
-    cpp/src/desktop/portal/PortalFilter.cpp
-    cpp/src/desktop/portal/PortalRequestNormalizer.hpp
-    cpp/src/desktop/portal/PortalRequestNormalizer.cpp
-    cpp/src/desktop/portal/PortalDbusCodec.hpp
-    cpp/src/desktop/portal/PortalDbusCodec.cpp
-    cpp/src/desktop/portal/PortalService.hpp
-    cpp/src/desktop/portal/PortalService.cpp
+    cpp/src/desktop/portal/Filter.hpp
+    cpp/src/desktop/portal/Filter.cpp
+    cpp/src/desktop/portal/RequestNormalizer.hpp
+    cpp/src/desktop/portal/RequestNormalizer.cpp
+    cpp/src/desktop/portal/DbusCodec.hpp
+    cpp/src/desktop/portal/DbusCodec.cpp
+    cpp/src/desktop/portal/Service.hpp
+    cpp/src/desktop/portal/Service.cpp
     cpp/src/network/NetworkKeyring.hpp
     cpp/src/network/NetworkKeyring.cpp
     cpp/src/network/NetworkService.hpp
@@ -389,12 +389,12 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/network/MtpService.cpp
     cpp/src/network/ShareService.hpp
     cpp/src/network/ShareService.cpp
-    cpp/src/graphics/qr/QrEncoder.hpp
-    cpp/src/graphics/qr/QrEncoder.cpp
+    cpp/src/graphics/qr/Encoder.hpp
+    cpp/src/graphics/qr/Encoder.cpp
     cpp/src/graphics/SceneGraphGeometryUtil.hpp
     cpp/src/graphics/SceneGraphGeometryUtil.cpp
-    cpp/src/graphics/qr/QrCodeItem.hpp
-    cpp/src/graphics/qr/QrCodeItem.cpp
+    cpp/src/graphics/qr/CodeItem.hpp
+    cpp/src/graphics/qr/CodeItem.cpp
     cpp/src/graphics/SelectionOverlayItem.hpp
     cpp/src/graphics/SelectionOverlayItem.cpp
     cpp/src/graphics/DiskUsageChartItem.hpp
@@ -419,18 +419,18 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/ui/PickerController.cpp
     cpp/src/ui/PropertiesController.hpp
     cpp/src/ui/PropertiesController.cpp
-    cpp/src/ui/quicklook/QuickLookFormatter.hpp
-    cpp/src/ui/quicklook/QuickLookFormatter.cpp
-    cpp/src/ui/quicklook/QuickLookHighlighter.hpp
-    cpp/src/ui/quicklook/QuickLookHighlighter.cpp
-    cpp/src/ui/quicklook/QuickLookMarkdown.hpp
-    cpp/src/ui/quicklook/QuickLookMarkdown.cpp
+    cpp/src/ui/quicklook/Formatter.hpp
+    cpp/src/ui/quicklook/Formatter.cpp
+    cpp/src/ui/quicklook/Highlighter.hpp
+    cpp/src/ui/quicklook/Highlighter.cpp
+    cpp/src/ui/quicklook/Markdown.hpp
+    cpp/src/ui/quicklook/Markdown.cpp
     cpp/src/ui/SessionController.hpp
     cpp/src/ui/SessionController.cpp
-    cpp/src/ui/sidebar/SidebarModel.hpp
-    cpp/src/ui/sidebar/SidebarModel.cpp
-    cpp/src/ui/sidebar/SidebarPreferences.hpp
-    cpp/src/ui/sidebar/SidebarPreferences.cpp
+    cpp/src/ui/sidebar/Model.hpp
+    cpp/src/ui/sidebar/Model.cpp
+    cpp/src/ui/sidebar/Preferences.hpp
+    cpp/src/ui/sidebar/Preferences.cpp
     cpp/src/ui/ThemePalette.hpp
     cpp/src/ui/ThemePalette.cpp
     cpp/src/ui/ViewPrefsController.hpp
@@ -560,116 +560,200 @@ target_include_directories(m3shapes_lib
 target_link_libraries(m3shapes_lib PUBLIC Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick)
 loaf_pch(m3shapes_lib SET m3shapes)
 
+qt_add_library(loaf_qml_components_loaf STATIC)
+target_link_libraries(loaf_qml_components_loaf PUBLIC loaf_qml_core loaf_qml_theme m3shapes_lib PRIVATE loaf_compile_options)
+loaf_pch(loaf_qml_components_loaf SET qml)
+qt_add_qml_module(loaf_qml_components_loaf
+    URI Loaf.Components.Loaf
+    VERSION 1.0
+    RESOURCE_PREFIX /qt/qml
+    OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/Loaf/Components/Loaf"
+    DEPENDENCIES Loaf.Core Loaf.Theme M3Shapes
+    QML_FILES
+        qml/components/loaf/Button.qml
+        qml/components/loaf/ButtonGroup.qml
+        qml/components/loaf/CheckBox.qml
+        qml/components/loaf/Dialog.qml
+        qml/components/loaf/Icon.qml
+        qml/components/loaf/ListGroup.qml
+        qml/components/loaf/ListRow.qml
+        qml/components/loaf/Menu.qml
+        qml/components/loaf/MenuItem.qml
+        qml/components/loaf/Popup.qml
+        qml/components/loaf/QrCode.qml
+        qml/components/loaf/Radio.qml
+        qml/components/loaf/ScrollBar.qml
+        qml/components/loaf/Segmented.qml
+        qml/components/loaf/Select.qml
+        qml/components/loaf/Slider.qml
+        qml/components/loaf/Switch.qml
+        qml/components/loaf/TextField.qml
+        qml/components/loaf/TextPrompt.qml
+        qml/components/loaf/Tooltip.qml
+)
+
 qt_add_library(loaf_qml_components STATIC)
-target_link_libraries(loaf_qml_components PUBLIC loaf_qml_core loaf_qml_theme loaf_qml_shaders m3shapes_lib PRIVATE loaf_compile_options)
+target_link_libraries(loaf_qml_components PUBLIC loaf_qml_components_loaf loaf_qml_shaders PRIVATE loaf_compile_options)
 loaf_pch(loaf_qml_components SET qml)
 qt_add_qml_module(loaf_qml_components
     URI Loaf.Components
     VERSION 1.0
     RESOURCE_PREFIX /qt/qml
     OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/Loaf/Components"
-    DEPENDENCIES Loaf.Core Loaf.Theme Loaf.Shaders M3Shapes
+    DEPENDENCIES Loaf.Core Loaf.Theme Loaf.Shaders Loaf.Components.Loaf M3Shapes
     QML_FILES
-        qml/components/diskusage/DiskUsageBreadcrumbs.qml
-        qml/components/diskusage/DiskUsageChart.qml
-        qml/components/diskusage/DiskUsageEntryList.qml
-        qml/components/diskusage/DiskUsageView.qml
         qml/components/ExpressiveSpinner.qml
         qml/components/InlineRename.qml
         qml/components/LazyOverlayLoader.qml
-        qml/components/loaf/LoafButton.qml
-        qml/components/loaf/LoafButtonGroup.qml
-        qml/components/loaf/LoafCheckBox.qml
-        qml/components/loaf/LoafDialog.qml
-        qml/components/loaf/LoafIcon.qml
-        qml/components/loaf/LoafListGroup.qml
-        qml/components/loaf/LoafListRow.qml
-        qml/components/loaf/LoafMenu.qml
-        qml/components/loaf/LoafMenuItem.qml
-        qml/components/loaf/LoafPopup.qml
-        qml/components/loaf/LoafQrCode.qml
-        qml/components/loaf/LoafRadio.qml
-        qml/components/loaf/LoafScrollBar.qml
-        qml/components/loaf/LoafSegmented.qml
-        qml/components/loaf/LoafSelect.qml
-        qml/components/loaf/LoafSlider.qml
-        qml/components/loaf/LoafSwitch.qml
-        qml/components/loaf/LoafTextField.qml
-        qml/components/loaf/LoafTextPrompt.qml
-        qml/components/loaf/LoafTooltip.qml
         qml/components/PathBar.qml
         qml/components/PopInBehavior.qml
+        qml/components/RubberBandArea.qml
         qml/components/SectionHeader.qml
         qml/components/ThemedIcon.qml
         qml/components/TopIconButton.qml
         qml/components/UsageBar.qml
 )
 
+qt_add_library(loaf_qml_components_diskusage STATIC)
+target_link_libraries(loaf_qml_components_diskusage PUBLIC loaf_qml_components PRIVATE loaf_compile_options)
+loaf_pch(loaf_qml_components_diskusage SET qml)
+qt_add_qml_module(loaf_qml_components_diskusage
+    URI Loaf.Components.DiskUsage
+    VERSION 1.0
+    RESOURCE_PREFIX /qt/qml
+    OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/Loaf/Components/DiskUsage"
+    DEPENDENCIES Loaf.Core Loaf.Theme Loaf.Components.Loaf Loaf.Components
+    QML_FILES
+        qml/components/diskusage/Breadcrumbs.qml
+        qml/components/diskusage/Chart.qml
+        qml/components/diskusage/EntryList.qml
+        qml/components/diskusage/View.qml
+)
+
+qt_add_library(loaf_qml_filepane_grid STATIC)
+target_link_libraries(loaf_qml_filepane_grid PUBLIC loaf_qml_components PRIVATE loaf_compile_options)
+loaf_pch(loaf_qml_filepane_grid SET qml)
+qt_add_qml_module(loaf_qml_filepane_grid
+    URI Loaf.FilePane.Grid
+    VERSION 1.0
+    RESOURCE_PREFIX /qt/qml
+    OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/Loaf/FilePane/Grid"
+    DEPENDENCIES Loaf.Core Loaf.Theme Loaf.Components.Loaf Loaf.Components
+    QML_FILES
+        qml/filepane/grid/Card.qml
+        qml/filepane/grid/View.qml
+)
+
+qt_add_library(loaf_qml_filepane_list STATIC)
+target_link_libraries(loaf_qml_filepane_list PUBLIC loaf_qml_components PRIVATE loaf_compile_options)
+loaf_pch(loaf_qml_filepane_list SET qml)
+qt_add_qml_module(loaf_qml_filepane_list
+    URI Loaf.FilePane.List
+    VERSION 1.0
+    RESOURCE_PREFIX /qt/qml
+    OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/Loaf/FilePane/List"
+    DEPENDENCIES Loaf.Core Loaf.Theme Loaf.Components.Loaf Loaf.Components
+    QML_FILES
+        qml/filepane/list/Header.qml
+        qml/filepane/list/Row.qml
+        qml/filepane/list/View.qml
+)
+
 qt_add_library(loaf_qml_filepane STATIC)
-target_link_libraries(loaf_qml_filepane PUBLIC loaf_qml_components PRIVATE loaf_compile_options)
+target_link_libraries(loaf_qml_filepane PUBLIC loaf_qml_filepane_grid loaf_qml_filepane_list PRIVATE loaf_compile_options)
 loaf_pch(loaf_qml_filepane SET qml)
 qt_add_qml_module(loaf_qml_filepane
     URI Loaf.FilePane
     VERSION 1.0
     RESOURCE_PREFIX /qt/qml
     OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/Loaf/FilePane"
-    DEPENDENCIES Loaf.Core Loaf.Theme Loaf.Shaders Loaf.Components M3Shapes
+    DEPENDENCIES Loaf.Core Loaf.Theme Loaf.Shaders Loaf.Components.Loaf Loaf.Components Loaf.FilePane.Grid Loaf.FilePane.List M3Shapes
     QML_FILES
         qml/filepane/ColumnPickerDialog.qml
-        qml/filepane/grid/FileGridCard.qml
-        qml/filepane/grid/FileGridView.qml
         qml/filepane/FileGroupedGridView.qml
-        qml/filepane/list/FileListHeader.qml
-        qml/filepane/list/FileListRow.qml
-        qml/filepane/list/FileListView.qml
         qml/filepane/FilePane.qml
         qml/filepane/FilePaneEmptyState.qml
         qml/filepane/FilePaneHeader.qml
         qml/filepane/FilePaneSelectionOverlay.qml
-        qml/filepane/RubberBandArea.qml
 )
 
 qt_add_library(loaf_qml_dialogs STATIC)
-target_link_libraries(loaf_qml_dialogs PUBLIC loaf_qml_components Qt6::Multimedia PRIVATE loaf_compile_options)
+target_link_libraries(loaf_qml_dialogs PUBLIC loaf_qml_components PRIVATE loaf_compile_options)
 loaf_pch(loaf_qml_dialogs SET qml)
 qt_add_qml_module(loaf_qml_dialogs
     URI Loaf.Dialogs
     VERSION 1.0
     RESOURCE_PREFIX /qt/qml
     OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/Loaf/Dialogs"
-    DEPENDENCIES Loaf.Core Loaf.Theme Loaf.Shaders Loaf.Components M3Shapes QtMultimedia
+    DEPENDENCIES Loaf.Core Loaf.Theme Loaf.Shaders Loaf.Components.Loaf Loaf.Components M3Shapes
     QML_FILES
         qml/dialogs/BatchRenameDialog.qml
         qml/dialogs/ConfirmDialog.qml
         qml/dialogs/ConflictDialog.qml
-        qml/dialogs/customize/CustomizeContextMenuDialog.qml
-        qml/dialogs/customize/CustomizeSidebarDialog.qml
         qml/dialogs/IconPickerDialog.qml
         qml/dialogs/MainTextPrompts.qml
         qml/dialogs/NetworkDriveDialog.qml
         qml/dialogs/PasswordDialog.qml
         qml/dialogs/PlaceEditDialog.qml
-        qml/dialogs/properties/PropertiesChecksumsTab.qml
-        qml/dialogs/properties/PropertiesDetailsTab.qml
-        qml/dialogs/properties/PropertiesDialog.qml
-        qml/dialogs/properties/PropertiesHeroCard.qml
-        qml/dialogs/properties/PropertiesInfoRow.qml
-        qml/dialogs/properties/PropertiesOpenWithTab.qml
-        qml/dialogs/properties/PropertiesOverviewTab.qml
-        qml/dialogs/properties/PropertiesPermissionsTab.qml
-        qml/dialogs/properties/PropertiesStatTile.qml
-        qml/dialogs/properties/PropertiesStorageTab.qml
-        qml/dialogs/quicklook/QuickLook.qml
-        qml/dialogs/quicklook/QuickLookDocumentView.qml
-        qml/dialogs/quicklook/QuickLookFallbackView.qml
-        qml/dialogs/quicklook/QuickLookFolderView.qml
-        qml/dialogs/quicklook/QuickLookImageView.qml
-        qml/dialogs/quicklook/QuickLookMediaControls.qml
-        qml/dialogs/quicklook/QuickLookMediaView.qml
-        qml/dialogs/quicklook/QuickLookPropertiesCard.qml
-        qml/dialogs/quicklook/QuickLookTextView.qml
         qml/dialogs/ShareLinkDialog.qml
         qml/dialogs/SymlinkDialog.qml
+)
+
+qt_add_library(loaf_qml_dialogs_customize STATIC)
+target_link_libraries(loaf_qml_dialogs_customize PUBLIC loaf_qml_components PRIVATE loaf_compile_options)
+loaf_pch(loaf_qml_dialogs_customize SET qml)
+qt_add_qml_module(loaf_qml_dialogs_customize
+    URI Loaf.Dialogs.Customize
+    VERSION 1.0
+    RESOURCE_PREFIX /qt/qml
+    OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/Loaf/Dialogs/Customize"
+    DEPENDENCIES Loaf.Core Loaf.Theme Loaf.Components.Loaf Loaf.Components
+    QML_FILES
+        qml/dialogs/customize/ContextMenuDialog.qml
+        qml/dialogs/customize/SidebarDialog.qml
+)
+
+qt_add_library(loaf_qml_dialogs_properties STATIC)
+target_link_libraries(loaf_qml_dialogs_properties PUBLIC loaf_qml_dialogs loaf_qml_components_diskusage PRIVATE loaf_compile_options)
+loaf_pch(loaf_qml_dialogs_properties SET qml)
+qt_add_qml_module(loaf_qml_dialogs_properties
+    URI Loaf.Dialogs.Properties
+    VERSION 1.0
+    RESOURCE_PREFIX /qt/qml
+    OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/Loaf/Dialogs/Properties"
+    DEPENDENCIES Loaf.Core Loaf.Theme Loaf.Components.Loaf Loaf.Components Loaf.Components.DiskUsage Loaf.Dialogs
+    QML_FILES
+        qml/dialogs/properties/ChecksumsTab.qml
+        qml/dialogs/properties/DetailsTab.qml
+        qml/dialogs/properties/Dialog.qml
+        qml/dialogs/properties/HeroCard.qml
+        qml/dialogs/properties/InfoRow.qml
+        qml/dialogs/properties/OpenWithTab.qml
+        qml/dialogs/properties/OverviewTab.qml
+        qml/dialogs/properties/PermissionsTab.qml
+        qml/dialogs/properties/StatTile.qml
+        qml/dialogs/properties/StorageTab.qml
+)
+
+qt_add_library(loaf_qml_dialogs_quicklook STATIC)
+target_link_libraries(loaf_qml_dialogs_quicklook PUBLIC loaf_qml_components Qt6::Multimedia PRIVATE loaf_compile_options)
+loaf_pch(loaf_qml_dialogs_quicklook SET qml)
+qt_add_qml_module(loaf_qml_dialogs_quicklook
+    URI Loaf.Dialogs.QuickLook
+    VERSION 1.0
+    RESOURCE_PREFIX /qt/qml
+    OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/Loaf/Dialogs/QuickLook"
+    DEPENDENCIES Loaf.Core Loaf.Theme Loaf.Shaders Loaf.Components.Loaf Loaf.Components QtMultimedia
+    QML_FILES
+        qml/dialogs/quicklook/DocumentView.qml
+        qml/dialogs/quicklook/FallbackView.qml
+        qml/dialogs/quicklook/FolderView.qml
+        qml/dialogs/quicklook/ImageView.qml
+        qml/dialogs/quicklook/MediaControls.qml
+        qml/dialogs/quicklook/MediaView.qml
+        qml/dialogs/quicklook/Preview.qml
+        qml/dialogs/quicklook/PropertiesCard.qml
+        qml/dialogs/quicklook/TextView.qml
 )
 
 set_source_files_properties(qml/settings/SettingsSearch.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
@@ -682,7 +766,7 @@ qt_add_qml_module(loaf_qml_settings
     VERSION 1.0
     RESOURCE_PREFIX /qt/qml
     OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/Loaf/Settings"
-    DEPENDENCIES Loaf.Core Loaf.Theme Loaf.Shaders Loaf.Components M3Shapes
+    DEPENDENCIES Loaf.Core Loaf.Theme Loaf.Shaders Loaf.Components.Loaf Loaf.Components M3Shapes
     QML_FILES
         qml/settings/AboutTab.qml
         qml/settings/AccessibilityTab.qml
@@ -703,40 +787,114 @@ qt_add_qml_module(loaf_qml_settings
         qml/settings/TextTab.qml
 )
 
+qt_add_library(loaf_qml_app_pc STATIC)
+target_link_libraries(loaf_qml_app_pc PUBLIC loaf_qml_components PRIVATE loaf_compile_options)
+loaf_pch(loaf_qml_app_pc SET qml)
+qt_add_qml_module(loaf_qml_app_pc
+    URI Loaf.App.Pc
+    VERSION 1.0
+    RESOURCE_PREFIX /qt/qml
+    OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/Loaf/App/Pc"
+    DEPENDENCIES Loaf.Core Loaf.Theme Loaf.Components.Loaf Loaf.Components M3Shapes
+    QML_FILES
+        qml/app/pc/CustomizePanel.qml
+        qml/app/pc/DriveCard.qml
+        qml/app/pc/FrequentSection.qml
+        qml/app/pc/HeroHeader.qml
+        qml/app/pc/NetworkSection.qml
+        qml/app/pc/PlacesSection.qml
+        qml/app/pc/RemoteCard.qml
+        qml/app/pc/View.qml
+)
+
+qt_add_library(loaf_qml_app_search STATIC)
+target_link_libraries(loaf_qml_app_search PUBLIC loaf_qml_components PRIVATE loaf_compile_options)
+loaf_pch(loaf_qml_app_search SET qml)
+qt_add_qml_module(loaf_qml_app_search
+    URI Loaf.App.Search
+    VERSION 1.0
+    RESOURCE_PREFIX /qt/qml
+    OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/Loaf/App/Search"
+    DEPENDENCIES Loaf.Theme Loaf.Components.Loaf Loaf.Components
+    QML_FILES
+        qml/app/search/Bar.qml
+        qml/app/search/SettingsMenu.qml
+)
+
+qt_add_library(loaf_qml_app_sidebar STATIC)
+target_link_libraries(loaf_qml_app_sidebar PUBLIC loaf_qml_components PRIVATE loaf_compile_options)
+loaf_pch(loaf_qml_app_sidebar SET qml)
+qt_add_qml_module(loaf_qml_app_sidebar
+    URI Loaf.App.Sidebar
+    VERSION 1.0
+    RESOURCE_PREFIX /qt/qml
+    OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/Loaf/App/Sidebar"
+    DEPENDENCIES Loaf.Core Loaf.Theme Loaf.Components.Loaf Loaf.Components
+    QML_FILES
+        qml/app/sidebar/HeaderToggle.qml
+        qml/app/sidebar/Rail.qml
+        qml/app/sidebar/RailButton.qml
+        qml/app/sidebar/ResizeHandle.qml
+        qml/app/sidebar/SectionDivider.qml
+)
+
+qt_add_library(loaf_qml_app_picker STATIC)
+target_link_libraries(loaf_qml_app_picker PUBLIC loaf_qml_filepane loaf_qml_app_sidebar PRIVATE loaf_compile_options)
+loaf_pch(loaf_qml_app_picker SET qml)
+qt_add_qml_module(loaf_qml_app_picker
+    URI Loaf.App.Picker
+    VERSION 1.0
+    RESOURCE_PREFIX /qt/qml
+    OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/Loaf/App/Picker"
+    DEPENDENCIES Loaf.Core Loaf.Theme Loaf.Components.Loaf Loaf.Components Loaf.FilePane Loaf.App.Sidebar
+    QML_FILES
+        qml/app/picker/Footer.qml
+        qml/app/picker/OverwriteDialog.qml
+        qml/app/picker/SearchBox.qml
+        qml/app/picker/Window.qml
+)
+
 qt_add_library(loaf_qml_app STATIC)
-target_link_libraries(loaf_qml_app PUBLIC loaf_qml_filepane loaf_qml_dialogs loaf_qml_settings PRIVATE loaf_compile_options)
+target_link_libraries(loaf_qml_app
+    PUBLIC
+        loaf_qml_filepane
+        loaf_qml_dialogs
+        loaf_qml_dialogs_customize
+        loaf_qml_dialogs_properties
+        loaf_qml_dialogs_quicklook
+        loaf_qml_settings
+        loaf_qml_app_pc
+        loaf_qml_app_search
+    PRIVATE
+        loaf_compile_options
+)
 loaf_pch(loaf_qml_app SET qml)
 qt_add_qml_module(loaf_qml_app
     URI Loaf.App
     VERSION 1.0
     RESOURCE_PREFIX /qt/qml
     OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/Loaf/App"
-    DEPENDENCIES Loaf.Core Loaf.Theme Loaf.Shaders Loaf.Components Loaf.FilePane Loaf.Dialogs Loaf.Settings M3Shapes
+    DEPENDENCIES
+        Loaf.Core
+        Loaf.Theme
+        Loaf.Shaders
+        Loaf.Components.Loaf
+        Loaf.Components
+        Loaf.FilePane
+        Loaf.Dialogs
+        Loaf.Dialogs.Customize
+        Loaf.Dialogs.Properties
+        Loaf.Dialogs.QuickLook
+        Loaf.Settings
+        Loaf.App.Pc
+        Loaf.App.Search
+        M3Shapes
     QML_FILES
         qml/app/ContextMenuHost.qml
         qml/app/DragCoordinator.qml
-        qml/app/DriveCard.qml
         qml/app/GlobalShortcuts.qml
         qml/app/OperationsPanel.qml
         qml/app/OverlayHost.qml
-        qml/app/pc/PCView.qml
-        qml/app/pc/PcCustomizePanel.qml
-        qml/app/pc/PcFrequentSection.qml
-        qml/app/pc/PcHeroHeader.qml
-        qml/app/pc/PcNetworkSection.qml
-        qml/app/pc/PcPlacesSection.qml
-        qml/app/picker/PickerFooter.qml
-        qml/app/picker/PickerOverwriteDialog.qml
-        qml/app/picker/PickerSearchBox.qml
-        qml/app/picker/PickerWindow.qml
-        qml/app/RemoteCard.qml
-        qml/app/search/SearchBar.qml
-        qml/app/search/SearchSettingsMenu.qml
-        qml/app/sidebar/Sidebar.qml
-        qml/app/sidebar/SidebarHeaderToggle.qml
-        qml/app/sidebar/SidebarRailButton.qml
-        qml/app/sidebar/SidebarResizeHandle.qml
-        qml/app/sidebar/SidebarSectionDivider.qml
         qml/app/TabStrip.qml
         qml/app/Toast.qml
         qml/app/TopToolbar.qml
@@ -749,6 +907,8 @@ qt_add_library(loaf_backend STATIC)
 target_link_libraries(loaf_backend
     PUBLIC
         loaf_qml_app
+        loaf_qml_app_sidebar
+        loaf_qml_app_picker
     PRIVATE
         loaf_compile_options
 )
@@ -759,7 +919,27 @@ qt_add_qml_module(loaf_backend
     VERSION 1.0
     RESOURCE_PREFIX /qt/qml
     OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/Loaf"
-    DEPENDENCIES Loaf.Core Loaf.Theme Loaf.Shaders Loaf.Components Loaf.FilePane Loaf.Dialogs Loaf.Settings Loaf.App M3Shapes
+    DEPENDENCIES
+        Loaf.Core
+        Loaf.Theme
+        Loaf.Shaders
+        Loaf.Components.Loaf
+        Loaf.Components
+        Loaf.Components.DiskUsage
+        Loaf.FilePane.Grid
+        Loaf.FilePane.List
+        Loaf.FilePane
+        Loaf.Dialogs
+        Loaf.Dialogs.Customize
+        Loaf.Dialogs.Properties
+        Loaf.Dialogs.QuickLook
+        Loaf.Settings
+        Loaf.App.Pc
+        Loaf.App.Search
+        Loaf.App.Sidebar
+        Loaf.App.Picker
+        Loaf.App
+        M3Shapes
     QML_FILES
         qml/main.qml
 )
@@ -778,10 +958,21 @@ foreach(LOAF_QML_MOD IN ITEMS
     loaf_qml_theme
     loaf_qml_shaders
     m3shapes_lib
+    loaf_qml_components_loaf
     loaf_qml_components
+    loaf_qml_components_diskusage
+    loaf_qml_filepane_grid
+    loaf_qml_filepane_list
     loaf_qml_filepane
     loaf_qml_dialogs
+    loaf_qml_dialogs_customize
+    loaf_qml_dialogs_properties
+    loaf_qml_dialogs_quicklook
     loaf_qml_settings
+    loaf_qml_app_pc
+    loaf_qml_app_search
+    loaf_qml_app_sidebar
+    loaf_qml_app_picker
     loaf_qml_app
     loaf_backend
 )
@@ -813,14 +1004,36 @@ target_link_libraries(loaf
         loaf_qml_themeplugin
         loaf_qml_shaders
         loaf_qml_shadersplugin
+        loaf_qml_components_loaf
+        loaf_qml_components_loafplugin
         loaf_qml_components
         loaf_qml_componentsplugin
+        loaf_qml_components_diskusage
+        loaf_qml_components_diskusageplugin
+        loaf_qml_filepane_grid
+        loaf_qml_filepane_gridplugin
+        loaf_qml_filepane_list
+        loaf_qml_filepane_listplugin
         loaf_qml_filepane
         loaf_qml_filepaneplugin
         loaf_qml_dialogs
         loaf_qml_dialogsplugin
+        loaf_qml_dialogs_customize
+        loaf_qml_dialogs_customizeplugin
+        loaf_qml_dialogs_properties
+        loaf_qml_dialogs_propertiesplugin
+        loaf_qml_dialogs_quicklook
+        loaf_qml_dialogs_quicklookplugin
         loaf_qml_settings
         loaf_qml_settingsplugin
+        loaf_qml_app_pc
+        loaf_qml_app_pcplugin
+        loaf_qml_app_search
+        loaf_qml_app_searchplugin
+        loaf_qml_app_sidebar
+        loaf_qml_app_sidebarplugin
+        loaf_qml_app_picker
+        loaf_qml_app_pickerplugin
         loaf_qml_app
         loaf_qml_appplugin
         m3shapes_lib

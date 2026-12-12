@@ -1,6 +1,6 @@
 #include "../src/core/SettingsStore.hpp"
 #include "../src/ui/AppPreferences.hpp"
-#include "../src/ui/sidebar/SidebarPreferences.hpp"
+#include "../src/ui/sidebar/Preferences.hpp"
 #include "../src/ui/ViewPrefsController.hpp"
 
 #include "qtemporarydir.h"

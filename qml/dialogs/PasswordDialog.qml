@@ -3,9 +3,10 @@ import QtQuick.Layouts
 import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
+import Loaf.Components.Loaf as Loaf
 
 // Password prompt for LUKS drives, encrypted archives, and SMB/WebDAV mounts.
-LoafDialog {
+Loaf.Dialog {
     id: passwordModal
     dialogWidth: 400
 
@@ -82,7 +83,7 @@ LoafDialog {
         font.pixelSize: theme.fs(12)
         text: passwordModal.promptText()
     }
-    LoafTextField {
+    Loaf.TextField {
         id: pwField
         Layout.fillWidth: true
         echoMode: TextInput.Password
@@ -90,7 +91,7 @@ LoafDialog {
         color: theme.textMain
         onAccepted: passwordModal.needsRepeat ? pwRepeat.forceActiveFocus() : passwordModal.accept()
     }
-    LoafTextField {
+    Loaf.TextField {
         id: pwRepeat
         visible: passwordModal.needsRepeat
         Layout.fillWidth: true
@@ -105,14 +106,14 @@ LoafDialog {
         color: theme.danger
         font.pixelSize: theme.fs(11)
     }
-    LoafCheckBox {
+    Loaf.CheckBox {
         id: rememberBox
         visible: passwordModal.request.kind === "luks" || passwordModal.request.kind === "smb" || passwordModal.request.kind === "network"
         text: qsTr("Remember in the keyring")
     }
     RowLayout {
         Layout.fillWidth: true
-        LoafButton {
+        Loaf.Button {
             visible: passwordModal.request.kind === "smb"
             text: qsTr("Connect as Guest")
             variant: "tonal"
@@ -121,12 +122,12 @@ LoafDialog {
         Item {
             Layout.fillWidth: true
         }
-        LoafButton {
+        Loaf.Button {
             text: qsTr("Cancel")
             variant: "text"
             onClicked: passwordModal.close()
         }
-        LoafButton {
+        Loaf.Button {
             text: passwordModal.request.kind === "compress" ? qsTr("Create") : ((passwordModal.request.kind === "smb" || passwordModal.request.kind === "network") ? qsTr("Connect") : qsTr("Unlock"))
             variant: "filled"
             enabled: passwordModal.canAccept

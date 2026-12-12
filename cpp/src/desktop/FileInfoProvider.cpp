@@ -2,8 +2,8 @@
 
 #include "../core/MountUriUtil.hpp"
 #include "../core/Util.hpp"
-#include "../fs/diskusage/DiskUsageScanner.hpp"
-#include "../fs/file/FileClassifier.hpp"
+#include "../fs/diskusage/Scanner.hpp"
+#include "../fs/file/Classifier.hpp"
 #include "CustomIconStore.hpp"
 #include "DriveManager.hpp"
 

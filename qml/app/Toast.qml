@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
+import Loaf.Components.Loaf as Loaf
 
 // Snackbar for short messages; "undo" messages carry an Undo button.
 Rectangle {
@@ -79,7 +80,7 @@ Rectangle {
         id: row
         anchors.centerIn: parent
         spacing: 12
-        LoafIcon {
+        Loaf.Icon {
             name: toast.kind === "error" ? "warning" : ((toast.kind === "undo" || toast.kind === "success") ? "check-circle" : "info")
             size: 18
             color: toast.kind === "error" ? theme.danger : (toast.kind === "success" ? theme.success : theme.primary)
@@ -91,7 +92,7 @@ Rectangle {
             elide: Text.ElideRight
             Layout.maximumWidth: 520
         }
-        LoafButton {
+        Loaf.Button {
             visible: toast.kind === "undo" && core.can_undo
             text: qsTr("Undo")
             variant: "tonal"
@@ -100,7 +101,7 @@ Rectangle {
                 toast.dismiss();
             }
         }
-        LoafButton {
+        Loaf.Button {
             icon: "x"
             variant: "text"
             Accessible.name: qsTr("Dismiss")

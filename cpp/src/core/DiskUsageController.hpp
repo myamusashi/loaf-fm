@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../fs/diskusage/DiskUsageTree.hpp"
+#include "../fs/diskusage/Tree.hpp"
 #include "GuiDispatcher.hpp"
 
 #include "qobject.h"

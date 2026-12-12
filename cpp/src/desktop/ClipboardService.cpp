@@ -1,6 +1,6 @@
 #include "ClipboardService.hpp"
 
-#include "portal/PortalFilter.hpp"
+#include "portal/Filter.hpp"
 
 #include "qbytearray.h"
 #include "qclipboard.h"

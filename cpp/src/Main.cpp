@@ -5,7 +5,7 @@
 #include "core/WorkerThread.hpp"
 #include "desktop/DocumentPageProvider.hpp"
 #include "desktop/NativeBridge.hpp"
-#include "desktop/thumbnail/ThumbnailProvider.hpp"
+#include "desktop/thumbnail/Provider.hpp"
 
 #include "qguiapplication.h"
 #include "qloggingcategory.h"

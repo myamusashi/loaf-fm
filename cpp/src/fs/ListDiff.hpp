@@ -1,6 +1,6 @@
 #pragma once
 
-#include "file/FileEntry.hpp"
+#include "file/Entry.hpp"
 
 #include <cstddef>
 #include <span>

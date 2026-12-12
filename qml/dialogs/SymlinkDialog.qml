@@ -5,8 +5,9 @@ import QtQuick.Layouts
 import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
+import Loaf.Components.Loaf as Loaf
 
-LoafDialog {
+Loaf.Dialog {
     id: symlinkModal
 
     required property Theme appTheme
@@ -36,7 +37,7 @@ LoafDialog {
             color: symlinkModal.appTheme.textMain
             font.pixelSize: symlinkModal.appTheme.fs(12)
         }
-        LoafTextField {
+        Loaf.TextField {
             id: targetField
             Layout.fillWidth: true
             placeholderText: "/path/to/target/file"
@@ -61,7 +62,7 @@ LoafDialog {
             elide: Text.ElideMiddle
             Layout.fillWidth: true
         }
-        LoafTextField {
+        Loaf.TextField {
             id: linkNameField
             property bool autoNamed: false
             Layout.fillWidth: true
@@ -75,12 +76,12 @@ LoafDialog {
             Item {
                 Layout.fillWidth: true
             }
-            LoafButton {
+            Loaf.Button {
                 text: qsTr("Cancel")
                 variant: "text"
                 onClicked: symlinkModal.close()
             }
-            LoafButton {
+            Loaf.Button {
                 text: qsTr("Create Link")
                 variant: "filled"
                 enabled: targetField.text.trim().length > 0 && linkNameField.text.trim().length > 0

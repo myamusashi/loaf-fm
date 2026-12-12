@@ -1,6 +1,6 @@
 #include "../src/desktop/CustomIconStore.hpp"
 #include "../src/desktop/IconResolver.hpp"
-#include "../src/desktop/thumbnail/ThumbnailProvider.hpp"
+#include "../src/desktop/thumbnail/Provider.hpp"
 
 #include "qdir.h"
 #include "qfile.h"

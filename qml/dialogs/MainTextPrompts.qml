@@ -4,6 +4,7 @@ import QtQuick
 import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
+import Loaf.Components.Loaf as Loaf
 
 // Consolidates all nine single-input text prompts of the main window behind one LazyOverlayLoader.
 Item {
@@ -134,7 +135,7 @@ Item {
     LazyOverlayLoader {
         id: promptLoader
         sourceComponent: Component {
-            LoafTextPrompt {
+            Loaf.TextPrompt {
                 onAccepted: function (text) {
                     root.handleAccepted(text);
                 }

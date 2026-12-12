@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
+import Loaf.Components.Loaf as Loaf
 
 // SettingCard -- grouped, collapsible category card.
 Rectangle {
@@ -93,7 +94,7 @@ Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 12
 
-                LoafIcon {
+                Loaf.Icon {
                     visible: root.icon.length > 0
                     name: root.icon
                     size: root.isCompact ? 18 : 20
@@ -135,7 +136,7 @@ Rectangle {
                     Layout.alignment: Qt.AlignVCenter
                 }
 
-                LoafIcon {
+                Loaf.Icon {
                     visible: root.collapsible
                     name: "caret-down"
                     size: 14

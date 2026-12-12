@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
+import Loaf.Components.Loaf as Loaf
 
 Item {
     id: settingsView
@@ -284,7 +285,7 @@ Item {
                             width: 44
                             height: 44
 
-                            LoafIcon {
+                            Loaf.Icon {
                                 anchors.centerIn: parent
                                 name: "gear"
                                 size: 20
@@ -321,7 +322,7 @@ Item {
                     spacing: 4
                     boundsBehavior: Flickable.StopAtBounds
                     model: settingsView.mainTabsModel
-                    ScrollBar.vertical: LoafScrollBar {
+                    ScrollBar.vertical: Loaf.ScrollBar {
                         policy: ScrollBar.AsNeeded
                     }
 
@@ -431,7 +432,7 @@ Item {
                 flickableDirection: Flickable.VerticalFlick
                 boundsBehavior: Flickable.StopAtBounds
 
-                ScrollBar.vertical: LoafScrollBar {
+                ScrollBar.vertical: Loaf.ScrollBar {
                     policy: ScrollBar.AsNeeded
                 }
 
@@ -449,7 +450,7 @@ Item {
                             Layout.fillWidth: true
                             spacing: 12
 
-                            LoafIcon {
+                            Loaf.Icon {
                                 visible: settingsView.searchQuery.length === 0 && currentTabInfo.iconName.length > 0
                                 name: currentTabInfo.iconName
                                 size: settingsView.isCompact ? 22 : 26
@@ -502,7 +503,7 @@ Item {
                         visible: settingsView.searchQuery.length > 0 && settingsView.totalMatches === 0
                         spacing: 14
 
-                        LoafIcon {
+                        Loaf.Icon {
                             Layout.alignment: Qt.AlignHCenter
                             name: "magnifying-glass"
                             size: 48
@@ -517,7 +518,7 @@ Item {
                             font.bold: true
                         }
 
-                        LoafButton {
+                        Loaf.Button {
                             Layout.alignment: Qt.AlignHCenter
                             text: qsTr("Clear search")
                             icon: "x"

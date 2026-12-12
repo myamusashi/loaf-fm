@@ -1,7 +1,7 @@
-#include "../src/desktop/portal/PortalDbusCodec.hpp"
-#include "../src/desktop/portal/PortalFilter.hpp"
-#include "../src/desktop/portal/PortalRequestNormalizer.hpp"
-#include "../src/desktop/portal/PortalService.hpp"
+#include "../src/desktop/portal/DbusCodec.hpp"
+#include "../src/desktop/portal/Filter.hpp"
+#include "../src/desktop/portal/RequestNormalizer.hpp"
+#include "../src/desktop/portal/Service.hpp"
 #include "../src/ui/PickerController.hpp"
 
 #include "qdir.h"

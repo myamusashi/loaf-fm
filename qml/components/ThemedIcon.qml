@@ -1,6 +1,7 @@
 import QtQuick
 import Loaf.Core
 import Loaf.Theme
+import Loaf.Components.Loaf as Loaf
 
 // Renders either a Phosphor glyph via LoafIcon or a freedesktop system icon Image.
 Item {
@@ -18,7 +19,7 @@ Item {
     implicitWidth: size
     implicitHeight: size
 
-    LoafIcon {
+    Loaf.Icon {
         anchors.centerIn: parent
         visible: !root.useSystemIcon || root.resolvedSystemUrl.length === 0
         name: root.iconName

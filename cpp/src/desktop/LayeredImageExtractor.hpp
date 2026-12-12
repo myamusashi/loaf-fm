@@ -1,6 +1,6 @@
 #pragma once
 
-#include "thumbnail/ThumbnailRenderer.hpp"
+#include "thumbnail/Renderer.hpp"
 
 #include "qimage.h"
 #include "qstring.h"

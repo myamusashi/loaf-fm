@@ -2,9 +2,10 @@ import QtQuick
 import QtQuick.Layouts
 import Loaf.Theme
 import Loaf.Components
+import Loaf.Components.Loaf as Loaf
 
 // Reusable queued confirmation dialog for destructive actions.
-LoafDialog {
+Loaf.Dialog {
     id: confirmDialog
     dialogWidth: 420
 
@@ -48,12 +49,12 @@ LoafDialog {
         Item {
             Layout.fillWidth: true
         }
-        LoafButton {
+        Loaf.Button {
             text: qsTr("Cancel")
             variant: "text"
             onClicked: confirmDialog.close()
         }
-        LoafButton {
+        Loaf.Button {
             text: confirmDialog.actionText
             variant: "danger"
             onClicked: {

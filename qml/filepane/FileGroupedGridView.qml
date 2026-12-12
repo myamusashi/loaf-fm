@@ -6,6 +6,8 @@ import QtQuick.Layouts
 import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
+import Loaf.Components.Loaf as Loaf
+import Loaf.FilePane.Grid as FileGrid
 
 // Virtualized grouped grid view rendering section headers and horizontal rows of FileGridCards.
 ListView {
@@ -35,7 +37,7 @@ ListView {
     Accessible.role: Accessible.List
     Accessible.name: groupedListView.engineModel.current_dir_name
 
-    ScrollBar.vertical: LoafScrollBar {
+    ScrollBar.vertical: Loaf.ScrollBar {
         id: groupedGridScroll
         policy: ScrollBar.AsNeeded
     }
@@ -124,7 +126,7 @@ ListView {
                 spacing: 0
                 Repeater {
                     model: cardRowItem.rowItems
-                    delegate: FileGridCard {
+                    delegate: FileGrid.Card {
                         required property var modelData
                         viewPane: groupedListView.viewPane
                         hostWindow: groupedListView.hostWindow

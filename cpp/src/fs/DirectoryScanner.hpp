@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../core/Error.hpp"
-#include "file/FileEntry.hpp"
+#include "file/Entry.hpp"
 
 #include <filesystem>
 #include <functional>

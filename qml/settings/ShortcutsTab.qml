@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
+import Loaf.Components.Loaf as Loaf
 
 ColumnLayout {
     id: root
@@ -307,7 +308,7 @@ ColumnLayout {
             title: qsTr("Reset all shortcuts")
             subtitle: qsTr("Restore every keyboard shortcut back to Loaf defaults")
 
-            LoafButton {
+            Loaf.Button {
                 text: qsTr("Reset Defaults")
                 icon: "arrow-counter-clockwise"
                 variant: "tonal"
@@ -349,7 +350,7 @@ ColumnLayout {
                         RowLayout {
                             spacing: 6
 
-                            LoafButton {
+                            Loaf.Button {
                                 readonly property bool isCapturing: root.capturingId === modelData.id
                                 readonly property string seq: theme.shortcutFor(modelData.id)
                                 text: isCapturing ? qsTr("Press keys…") : seq
@@ -361,7 +362,7 @@ ColumnLayout {
                                 }
                             }
 
-                            LoafButton {
+                            Loaf.Button {
                                 visible: theme.keybindings && theme.keybindings[modelData.id] !== undefined
                                 icon: "arrow-counter-clockwise"
                                 variant: "text"

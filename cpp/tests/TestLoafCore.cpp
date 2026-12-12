@@ -391,7 +391,15 @@ namespace loaf {
         offlineProf.server   = "offline.local";
         offlineProf.share    = "Data";
 
-        CPlacesController places([&]() { return SPlacesContext{QStringLiteral("Workstation"), QStringLiteral("host"), QStringLiteral("desktop"), {connectedProf, offlineProf}}; });
+        CPlacesController places([&]() {
+            SPlacesContext ctx;
+            ctx.pcName     = QStringLiteral("Workstation");
+            ctx.hostname   = QStringLiteral("host");
+            ctx.deviceType = QStringLiteral("desktop");
+            ctx.profiles.push_back(connectedProf);
+            ctx.profiles.push_back(offlineProf);
+            return ctx;
+        });
         QSignalSpy        spy(&places, &CPlacesController::placesJsonChanged);
         places.loadPlaces();
         QVERIFY(spy.wait(3000));

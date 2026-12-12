@@ -6,9 +6,10 @@ import QtQuick.Layouts
 import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
+import Loaf.Components.Loaf as Loaf
 
 // "Choose Details" dialog allowing users to toggle extra metadata columns for list view.
-LoafDialog {
+Loaf.Dialog {
     id: columnPickerDialog
 
     required property Theme appTheme
@@ -45,7 +46,7 @@ LoafDialog {
         spacing: 6
         Repeater {
             model: ["All", "Basic", "File System", "Camera & Photo", "Audio & Video", "Document"]
-            delegate: LoafButton {
+            delegate: Loaf.Button {
                 required property string modelData
                 text: modelData
                 variant: columnPickerDialog.activeCat === modelData ? "filled" : "tonal"
@@ -75,7 +76,7 @@ LoafDialog {
                 anchors.leftMargin: 10
                 anchors.rightMargin: 10
                 spacing: 10
-                LoafIcon {
+                Loaf.Icon {
                     name: colRow.isOn ? "check-square" : "square"
                     size: 16
                     color: colRow.isOn ? columnPickerDialog.appTheme.primary : columnPickerDialog.appTheme.textMuted
@@ -105,7 +106,7 @@ LoafDialog {
 
     RowLayout {
         Layout.fillWidth: true
-        LoafButton {
+        Loaf.Button {
             text: qsTr("Reset Defaults")
             variant: "ghost"
             onClicked: columnPickerDialog.columnsController.resetColumns()
@@ -113,7 +114,7 @@ LoafDialog {
         Item {
             Layout.fillWidth: true
         }
-        LoafButton {
+        Loaf.Button {
             text: qsTr("Done")
             variant: "filled"
             onClicked: columnPickerDialog.close()

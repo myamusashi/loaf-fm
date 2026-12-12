@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
+import Loaf.Components.Loaf as Loaf
 
 ColumnLayout {
     id: root
@@ -40,7 +41,7 @@ ColumnLayout {
             icon: "text-t"
             title: qsTr("Font chooser")
 
-            LoafSegmented {
+            Loaf.Segmented {
                 segmentWidth: (typeof settingsView !== "undefined" ? settingsView.segmentWidth : 92)
                 options: [
                     {
@@ -76,7 +77,7 @@ ColumnLayout {
             icon: "text-aa"
             title: qsTr("Custom font family")
 
-            LoafSelect {
+            Loaf.Select {
                 Layout.preferredWidth: (typeof settingsView !== "undefined" && settingsView.isCompact) ? 180 : 260
                 accessibleName: qsTr("Custom font family")
                 options: (theme.fontChoice === "custom" && typeof NativeBridge !== "undefined" && NativeBridge) ? [
@@ -112,7 +113,7 @@ ColumnLayout {
             title: qsTr("Monospace font")
             subtitle: qsTr("Used for paths, checksums and commands")
 
-            LoafSelect {
+            Loaf.Select {
                 Layout.preferredWidth: (typeof settingsView !== "undefined" && settingsView.isCompact) ? 180 : 260
                 accessibleName: qsTr("Monospace font")
                 options: (typeof NativeBridge !== "undefined" && NativeBridge) ? [
@@ -147,7 +148,7 @@ ColumnLayout {
             icon: "text-b"
             title: qsTr("Font weight")
 
-            LoafSlider {
+            Loaf.Slider {
                 Layout.preferredWidth: (typeof settingsView !== "undefined" && settingsView.isCompact) ? 170 : 260
                 from: 200
                 to: 800
@@ -170,7 +171,7 @@ ColumnLayout {
             icon: "text-aa"
             title: qsTr("Text scaling")
 
-            LoafSlider {
+            Loaf.Slider {
                 Layout.preferredWidth: (typeof settingsView !== "undefined" && settingsView.isCompact) ? 170 : 260
                 from: 0.85
                 to: 1.30
@@ -196,7 +197,7 @@ ColumnLayout {
             title: qsTr("Interface language")
             subtitle: core.language_overridden_by_env() ? qsTr("Set by the LOAF_LANG environment variable") : ""
 
-            LoafSelect {
+            Loaf.Select {
                 Layout.preferredWidth: (typeof settingsView !== "undefined" && settingsView.isCompact) ? 180 : 260
                 accessibleName: qsTr("Language")
                 options: root.languageOptions

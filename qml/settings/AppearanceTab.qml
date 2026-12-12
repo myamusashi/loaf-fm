@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
+import Loaf.Components.Loaf as Loaf
 
 ColumnLayout {
     id: root
@@ -77,7 +78,7 @@ ColumnLayout {
             icon: "circle-half"
             title: qsTr("Color scheme")
 
-            LoafSegmented {
+            Loaf.Segmented {
                 segmentWidth: (typeof settingsView !== "undefined" ? settingsView.segmentWidth : 92)
                 options: [
                     {
@@ -180,7 +181,7 @@ ColumnLayout {
                                 color: palSwatch.primaryColor
                             }
 
-                            LoafIcon {
+                            Loaf.Icon {
                                 anchors.centerIn: parent
                                 visible: modelData.id === "wallpaper" || palSwatch.isSelected
                                 name: palSwatch.isSelected ? "check" : "image"
@@ -222,7 +223,7 @@ ColumnLayout {
             title: qsTr("Background opacity")
             subtitle: theme.lowPower ? qsTr("Disabled in low-power mode") : (theme.backgroundOpacity < 0.999 && !NativeBridge.alphaBuffer ? qsTr("Restart Loaf to apply transparency") : qsTr("Lets the desktop show through"))
 
-            LoafSlider {
+            Loaf.Slider {
                 Layout.preferredWidth: (typeof settingsView !== "undefined" && settingsView.isCompact) ? 170 : 260
                 from: 0.0
                 to: 1.0
@@ -247,7 +248,7 @@ ColumnLayout {
             title: qsTr("Panel backing opacity")
             subtitle: theme.lowPower ? qsTr("Disabled in low-power mode") : qsTr("Also used for menus")
 
-            LoafSlider {
+            Loaf.Slider {
                 Layout.preferredWidth: (typeof settingsView !== "undefined" && settingsView.isCompact) ? 170 : 260
                 from: 0.0
                 to: 1.0
@@ -272,7 +273,7 @@ ColumnLayout {
             title: qsTr("Outlines")
             subtitle: qsTr("Borders around cards, pills and inputs. 0 turns them off")
 
-            LoafSlider {
+            Loaf.Slider {
                 Layout.preferredWidth: (typeof settingsView !== "undefined" && settingsView.isCompact) ? 170 : 260
                 from: 0
                 to: 100
@@ -298,7 +299,7 @@ ColumnLayout {
             title: qsTr("Corner radius")
             subtitle: qsTr("Surface roundness, from square (0 px) to extra round")
 
-            LoafSlider {
+            Loaf.Slider {
                 Layout.preferredWidth: (typeof settingsView !== "undefined" && settingsView.isCompact) ? 170 : 260
                 from: 0
                 to: 24
@@ -325,7 +326,7 @@ ColumnLayout {
             icon: "app-window"
             title: qsTr("Icon set")
 
-            LoafSegmented {
+            Loaf.Segmented {
                 segmentWidth: (typeof settingsView !== "undefined" ? settingsView.segmentWidth : 92)
                 options: [
                     {
@@ -364,7 +365,7 @@ ColumnLayout {
             icon: "folder-simple"
             title: qsTr("Icon theme")
 
-            LoafSelect {
+            Loaf.Select {
                 Layout.preferredWidth: (typeof settingsView !== "undefined" && settingsView.isCompact) ? 180 : 260
                 accessibleName: qsTr("Icon theme")
                 options: (theme.iconSource === "custom" && typeof core !== "undefined" && core) ? JSON.parse(core.icon_themes_json() || "[]").map(function (t) {
@@ -391,7 +392,7 @@ ColumnLayout {
             icon: "text-b"
             title: qsTr("Icon weight")
 
-            LoafSegmented {
+            Loaf.Segmented {
                 segmentWidth: (typeof settingsView !== "undefined" ? settingsView.segmentWidth : 92)
                 options: [
                     //: Short label for Thin icon weight. Must stay short.
@@ -444,7 +445,7 @@ ColumnLayout {
             title: qsTr("Colorize icons")
             subtitle: qsTr("Which icons get tinted")
 
-            LoafSegmented {
+            Loaf.Segmented {
                 segmentWidth: (typeof settingsView !== "undefined" ? settingsView.segmentWidth : 92)
                 options: [
                     {
@@ -551,7 +552,7 @@ ColumnLayout {
                             }
                         }
 
-                        LoafIcon {
+                        Loaf.Icon {
                             anchors.centerIn: parent
                             name: "check"
                             size: 14
@@ -587,7 +588,7 @@ ColumnLayout {
             icon: "arrow-u-up-left"
             title: qsTr("Back and forward buttons")
 
-            LoafSegmented {
+            Loaf.Segmented {
                 segmentWidth: (typeof settingsView !== "undefined" ? settingsView.segmentWidth : 92)
                 options: [
                     //: Short label for Automatic toolbar buttons. Must stay short.
@@ -625,7 +626,7 @@ ColumnLayout {
             icon: "tabs"
             title: qsTr("New tab button")
 
-            LoafSwitch {
+            Loaf.Switch {
                 checked: theme.showNewTabButton
                 onToggled: function (c) {
                     theme.showNewTabButton = c;
@@ -639,7 +640,7 @@ ColumnLayout {
             icon: "app-window"
             title: qsTr("New window button")
 
-            LoafSwitch {
+            Loaf.Switch {
                 checked: theme.showNewWindowButton
                 onToggled: function (c) {
                     theme.showNewWindowButton = c;
@@ -653,7 +654,7 @@ ColumnLayout {
             icon: "bread"
             title: qsTr("Path bar display")
 
-            LoafSegmented {
+            Loaf.Segmented {
                 segmentWidth: (typeof settingsView !== "undefined" ? settingsView.segmentWidth : 92)
                 options: [
                     //: Short label for Breadcrumbs path bar mode. Must stay short.
@@ -696,7 +697,7 @@ ColumnLayout {
                 spacing: 8
                 Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
 
-                LoafSegmented {
+                Loaf.Segmented {
                     segmentWidth: (typeof settingsView !== "undefined" ? settingsView.segmentWidth : 92)
                     options: [
                         {
@@ -728,7 +729,7 @@ ColumnLayout {
                     }
                 }
 
-                LoafButton {
+                Loaf.Button {
                     visible: theme.contextMenuMode === "custom"
                     text: qsTr("Edit…")
                     icon: "sliders"
@@ -747,7 +748,7 @@ ColumnLayout {
             icon: "sidebar-simple"
             title: qsTr("Navigation sidebar")
 
-            LoafButton {
+            Loaf.Button {
                 text: qsTr("Customize Sidebar…")
                 icon: "sliders-horizontal"
                 variant: "tonal"
@@ -764,7 +765,7 @@ ColumnLayout {
             icon: "hard-drive"
             title: qsTr("Show internal drives")
 
-            LoafSwitch {
+            Loaf.Switch {
                 checked: theme.sidebarShowInternalDrives
                 onToggled: function (c) {
                     theme.sidebarShowInternalDrives = c;

@@ -1,8 +1,8 @@
 #pragma once
 
 #include "../desktop/MimeMatcher.hpp"
-#include "../desktop/portal/PortalFilter.hpp"
-#include "file/FileEntry.hpp"
+#include "../desktop/portal/Filter.hpp"
+#include "file/Entry.hpp"
 
 #include "qstring.h"
 

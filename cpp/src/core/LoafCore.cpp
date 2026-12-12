@@ -2,7 +2,7 @@
 
 #include "../desktop/NativeBridge.hpp"
 #include "../desktop/DocumentPageProvider.hpp"
-#include "../desktop/thumbnail/ThumbnailProvider.hpp"
+#include "../desktop/thumbnail/Provider.hpp"
 #include "AppLaunchService.hpp"
 #include "AppearanceController.hpp"
 #include "CoreHelpers.hpp"

@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
+import Loaf.Components.Loaf as Loaf
 
 ColumnLayout {
     id: root
@@ -36,7 +37,7 @@ ColumnLayout {
             icon: "circle-half"
             title: qsTr("High contrast")
 
-            LoafSwitch {
+            Loaf.Switch {
                 checked: theme.highContrast
                 onToggled: function (c) {
                     theme.highContrast = c;
@@ -54,7 +55,7 @@ ColumnLayout {
             title: qsTr("Show tooltips")
             subtitle: qsTr("On icon-only buttons")
 
-            LoafSwitch {
+            Loaf.Switch {
                 checked: theme.showTooltips
                 onToggled: function (c) {
                     theme.showTooltips = c;
@@ -75,7 +76,7 @@ ColumnLayout {
             icon: "sparkle"
             title: qsTr("Reduce motion")
 
-            LoafSwitch {
+            Loaf.Switch {
                 checked: theme.reduceMotionSetting
                 onToggled: function (c) {
                     theme.reduceMotionSetting = c;
@@ -92,7 +93,7 @@ ColumnLayout {
             icon: "shapes"
             title: qsTr("Background decorative shapes")
 
-            LoafSwitch {
+            Loaf.Switch {
                 checked: theme.showBackgroundShapes
                 onToggled: function (c) {
                     theme.showBackgroundShapes = c;
@@ -114,7 +115,7 @@ ColumnLayout {
             title: qsTr("Low-power mode")
             subtitle: (theme.softwareRendering || (typeof core !== "undefined" && core && core.low_end_hardware)) ? qsTr("Low-end hardware detected (software rendering or constrained resources). Auto keeps performance mode active.") : qsTr("Disables background effects, blur masks, and complex transitions for older machines and battery savings")
 
-            LoafSegmented {
+            Loaf.Segmented {
                 segmentWidth: (typeof settingsView !== "undefined" ? settingsView.segmentWidth : 92)
                 options: [
                     //: Short label for Auto in low-power segment control. Must stay short.

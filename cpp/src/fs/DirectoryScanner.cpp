@@ -1,6 +1,6 @@
 #include "DirectoryScanner.hpp"
 
-#include "file/FileClassifier.hpp"
+#include "file/Classifier.hpp"
 
 #include "qstring.h"
 
@@ -209,7 +209,7 @@ namespace loaf {
     }
 
     void CDirectoryScanner::disambiguateShared(std::span<EntryPtr> entries) {
-        std::unordered_map<std::string_view, std::size_t> counts;
+        std::unordered_map<std::string, std::size_t> counts;
         counts.reserve(entries.size());
         for (const auto& e : entries)
             counts[e->name] += 1;

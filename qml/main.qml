@@ -11,6 +11,9 @@ import Loaf.FilePane
 import Loaf.Dialogs
 import Loaf.Settings
 import Loaf.App
+import Loaf.App.Picker as Picker
+import Loaf.App.Sidebar as Sidebar
+import Loaf.Components.Loaf as Loaf
 
 ApplicationWindow {
     id: window
@@ -562,7 +565,7 @@ ApplicationWindow {
 
     Component {
         id: pickerComponent
-        PickerWindow {}
+        Picker.Window {}
     }
 
     function openPicker(handle, specJson) {
@@ -1669,7 +1672,7 @@ ApplicationWindow {
             Layout.bottomMargin: 20
             spacing: 16
 
-            Sidebar {
+            Sidebar.Rail {
                 id: sidebar
                 Layout.fillHeight: true
                 Layout.preferredWidth: implicitWidth
@@ -2772,7 +2775,7 @@ ApplicationWindow {
     }
 
     // One shared hover tooltip for the whole app (see components/LoafTooltip.qml).
-    LoafTooltip {
+    Loaf.Tooltip {
         id: tooltip
     }
 

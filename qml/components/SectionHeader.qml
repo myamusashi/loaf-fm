@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import Loaf.Core
 import Loaf.Theme
+import Loaf.Components.Loaf as Loaf
 
 // SectionHeader -- title / subtitle block with an optional icon and a
 // right-aligned controls slot (declared children are laid out there).
@@ -23,7 +24,7 @@ Item {
         anchors.fill: parent
         spacing: 10
 
-        LoafIcon {
+        Loaf.Icon {
             visible: root.icon.length > 0
             name: root.icon
             size: 20

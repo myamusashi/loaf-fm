@@ -3,7 +3,7 @@
 #include "../src/desktop/InputEventFilter.hpp"
 #include "../src/desktop/MimeMatcher.hpp"
 #include "../src/desktop/NativeBridge.hpp"
-#include "../src/fs/file/FilePaneModel.hpp"
+#include "../src/fs/file/PaneModel.hpp"
 #include "../src/graphics/SelectionOverlayItem.hpp"
 
 #include "qevent.h"

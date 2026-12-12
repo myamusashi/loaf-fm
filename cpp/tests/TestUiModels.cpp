@@ -7,7 +7,7 @@
 #include "../src/ui/PcDashboardController.hpp"
 #include "../src/ui/PropertiesController.hpp"
 #include "../src/ui/SessionController.hpp"
-#include "../src/ui/sidebar/SidebarModel.hpp"
+#include "../src/ui/sidebar/Model.hpp"
 #include "../src/ui/ThemePalette.hpp"
 
 #include "qsignalspy.h"

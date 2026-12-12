@@ -5,6 +5,8 @@ import QtQuick.Layouts
 import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
+import Loaf.Components.Loaf as Loaf
+import Loaf.App.Search as Search
 
 // Main window top toolbar: Admin badge, navigation pill, tab/window pill, shared PathBar,
 // SearchBar, View segmented button pair, and Trash empty chip.
@@ -68,7 +70,7 @@ RowLayout {
             id: adminRow
             anchors.centerIn: parent
             spacing: 8
-            LoafIcon {
+            Loaf.Icon {
                 name: "shield-check"
                 size: 18
                 color: toolbar.appTheme.danger
@@ -233,7 +235,7 @@ RowLayout {
         }
     }
 
-    SearchBar {
+    Search.Bar {
         id: searchBar
         appTheme: toolbar.appTheme
         engine: toolbar.engine
@@ -301,7 +303,7 @@ RowLayout {
                     color: viewIconArea.containsMouse || viewIconArea.pressed ? toolbar.appTheme.secondaryContainer : "transparent"
                 }
 
-                LoafIcon {
+                Loaf.Icon {
                     anchors.centerIn: parent
                     name: toolbar.engine.view_mode === "list" ? "list" : "squares-four"
                     size: 16
@@ -371,7 +373,7 @@ RowLayout {
                         font.bold: true
                         color: viewTextArea.containsMouse || viewTextArea.pressed || toolbar.viewMenuOpen ? toolbar.appTheme.secondaryContainerFg : toolbar.appTheme.textMain
                     }
-                    LoafIcon {
+                    Loaf.Icon {
                         name: "caret-down"
                         size: 11
                         color: viewTextArea.containsMouse || viewTextArea.pressed || toolbar.viewMenuOpen ? toolbar.appTheme.secondaryContainerFg : toolbar.appTheme.outline
@@ -428,7 +430,7 @@ RowLayout {
             anchors.centerIn: parent
             spacing: 8
 
-            LoafIcon {
+            Loaf.Icon {
                 name: "broom"
                 size: 16
                 color: emptyTrashMouse.containsMouse || toolbar.emptyTrashArmed ? toolbar.appTheme.danger : toolbar.appTheme.textMuted

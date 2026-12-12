@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
+import Loaf.Components.Loaf as Loaf
 
 ColumnLayout {
     id: root
@@ -35,7 +36,7 @@ ColumnLayout {
             icon: "rows"
             title: qsTr("Layout density")
 
-            LoafSegmented {
+            Loaf.Segmented {
                 segmentWidth: (typeof settingsView !== "undefined" ? settingsView.segmentWidth : 92)
                 options: [
                     {
@@ -70,7 +71,7 @@ ColumnLayout {
             icon: "crop"
             title: qsTr("Thumbnail shape")
 
-            LoafSegmented {
+            Loaf.Segmented {
                 segmentWidth: (typeof settingsView !== "undefined" ? settingsView.segmentWidth : 92)
                 enabled: theme.showThumbnails
                 options: [
@@ -108,7 +109,7 @@ ColumnLayout {
             title: qsTr("Picture thumbnails")
             subtitle: qsTr("Previews for images, videos and SVGs")
 
-            LoafSwitch {
+            Loaf.Switch {
                 id: thumbSwitch
                 checked: theme.showThumbnails
                 onToggled: theme.showThumbnails = checked
@@ -125,7 +126,7 @@ ColumnLayout {
             title: qsTr("Search inside file contents")
             subtitle: qsTr("Searches text and code files too; slightly slower")
 
-            LoafSwitch {
+            Loaf.Switch {
                 checked: theme.searchContents
                 onToggled: function (c) {
                     theme.searchContents = c;

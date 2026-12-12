@@ -2,7 +2,7 @@
 
 #include "../core/Message.hpp"
 #include "../core/Util.hpp"
-#include "../fs/file/FileClassifier.hpp"
+#include "../fs/file/Classifier.hpp"
 
 #include "qcoreapplication.h"
 #include "qdbusargument.h"
