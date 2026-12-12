@@ -6,6 +6,7 @@
 #include "AppLaunchService.hpp"
 #include "AppearanceController.hpp"
 #include "CoreHelpers.hpp"
+#include "DiskUsageController.hpp"
 #include "DriveController.hpp"
 #include "FileOperationsController.hpp"
 #include "NetworkController.hpp"
@@ -21,7 +22,7 @@ namespace loaf {
         QObject(parent), mOperationTracker(new COperationTracker(this)), mShareController(new CShareController(this)), mDriveController(new CDriveController(this)),
         mAppearance(new CAppearanceController(this)), mAppLaunch(new CAppLaunchService(this)), mNetwork(new CNetworkController(this)),
         mPlaces(new CPlacesController([this]() { return SPlacesContext{mAppearance->pcName(), mAppearance->hostname(), mAppearance->deviceType(), mNetwork->profiles()}; }, this)),
-        mFileOps(new CFileOperationsController(mOperationTracker, this)) {
+        mFileOps(new CFileOperationsController(mOperationTracker, this)), mDiskUsage(new CDiskUsageController(this)) {
         connect(mOperationTracker, &COperationTracker::operationsJsonChanged, this, &CLoafCore::operations_jsonChanged);
         connect(mOperationTracker, &COperationTracker::busyChanged, this, &CLoafCore::busyChanged);
         connect(mShareController, &CShareController::cloudflaredReadyChanged, this, &CLoafCore::cloudflared_readyChanged);
@@ -69,6 +70,8 @@ namespace loaf {
         connect(mFileOps, &CFileOperationsController::quickLookLinkResolved, this, &CLoafCore::quick_look_link_resolved);
         connect(mFileOps, &CFileOperationsController::permissionsChanged, this, &CLoafCore::permissions_changed);
         connect(mFileOps, &CFileOperationsController::templateCreated, this, &CLoafCore::template_created);
+        connect(mDiskUsage, &CDiskUsageController::progress, this, &CLoafCore::disk_usage_progress);
+        connect(mDiskUsage, &CDiskUsageController::ready, this, &CLoafCore::disk_usage_ready);
 
         load_places();
         refresh_frequent_dirs();
@@ -414,6 +417,22 @@ namespace loaf {
 
     void CLoafCore::start_dir_size(const QString& key, const QString& pathsJson) {
         mFileOps->startDirSize(key, pathsJson);
+    }
+
+    bool CLoafCore::is_disk_usage_supported(const QString& path) const {
+        return mDiskUsage->isSupported(path);
+    }
+
+    int CLoafCore::start_disk_usage(const QString& path) {
+        return mDiskUsage->startScan(path);
+    }
+
+    void CLoafCore::cancel_disk_usage() {
+        mDiskUsage->cancel();
+    }
+
+    QString CLoafCore::focus_disk_usage(int scanId, int nodeId) const {
+        return mDiskUsage->focusNode(scanId, nodeId);
     }
 
     void CLoafCore::start_item_details(const QString& path) {

@@ -186,10 +186,10 @@ Item {
             openLazy(viewMenuLoader, "openViewMenu", [anchorItem]);
     }
 
-    function openPropsDialog(paths: var): void {
+    function openPropsDialog(paths: var, initialAnalysis: bool): void {
         propsDialogLoader.cancelUnload();
         propsDialogLoader.active = true;
-        propsDialogLoader.item.showFor(paths);
+        propsDialogLoader.item.showFor(paths, !!initialAnalysis);
     }
 
     function openBatchRename(items: var): void {

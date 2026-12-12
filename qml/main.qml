@@ -377,8 +377,8 @@ ApplicationWindow {
     function showRmbDropMenu(px, py, paths, dest, supported) {
         contextMenuHost.openRmbDropMenu(px, py, paths, dest, supported);
     }
-    function openPropsDialog(paths) {
-        overlayHost.openPropsDialog(paths);
+    function openPropsDialog(paths, initialAnalysis) {
+        overlayHost.openPropsDialog(paths, !!initialAnalysis);
     }
     function openBatchRename(items) {
         overlayHost.openBatchRename(items);
@@ -774,13 +774,13 @@ ApplicationWindow {
         });
     }
 
-    function showProperties(paths) {
+    function showProperties(paths, initialAnalysis) {
         if (paths.some(function (path) {
             return path.indexOf("mtp:") === 0;
         }))
             return;
         if (paths.length > 0)
-            openPropsDialog(paths);
+            openPropsDialog(paths, !!initialAnalysis);
     }
 
     function startNewFolder() {
@@ -2519,6 +2519,16 @@ ApplicationWindow {
                 window.showProperties(paths);
             }
         });
+        if (single && item.is_dir && !item.is_symlink && !inArchive && core.is_disk_usage_supported(item.path)) {
+            m.push({
+                text: qsTr("Analyze Disk Usage"),
+                icon: "chart-donut",
+                itemKey: "disk_usage",
+                action: function () {
+                    window.showProperties(paths, true);
+                }
+            });
+        }
 
         window.openContextMenu(contextMenuHost.filterAndOrderItems(m), mx, my);
     }
@@ -2693,6 +2703,16 @@ ApplicationWindow {
                     window.showProperties([e.current_path]);
                 }
             });
+            if (core.is_disk_usage_supported(e.current_path)) {
+                m.push({
+                    text: qsTr("Analyze Disk Usage"),
+                    icon: "chart-donut",
+                    itemKey: "disk_usage",
+                    action: function () {
+                        window.showProperties([e.current_path], true);
+                    }
+                });
+            }
         }
 
         window.openContextMenu(contextMenuHost.filterAndOrderItems(m), mx, my);
@@ -2715,8 +2735,8 @@ ApplicationWindow {
         onToastRequested: function (kind, message) {
             window.toast(kind, message);
         }
-        onPropertiesRequested: function (paths) {
-            window.showProperties(paths);
+        onPropertiesRequested: function (paths, initialAnalysis) {
+            window.showProperties(paths, !!initialAnalysis);
         }
         onToggleSidebarRequested: sidebar.expanded = !sidebar.expanded
         onCustomizeSidebarRequested: window.openCustomizeSidebar()

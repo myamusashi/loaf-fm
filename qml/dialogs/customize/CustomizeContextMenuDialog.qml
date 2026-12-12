@@ -165,6 +165,12 @@ LoafDialog {
             shortcut: "Alt+Enter"
         },
         {
+            id: "disk_usage",
+            name: qsTr("Analyze Disk Usage"),
+            icon: "chart-donut",
+            shortcut: ""
+        },
+        {
             id: "new",
             name: qsTr("New…"),
             icon: "plus-circle",

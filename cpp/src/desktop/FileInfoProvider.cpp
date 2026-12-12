@@ -2,6 +2,7 @@
 
 #include "../core/MountUriUtil.hpp"
 #include "../core/Util.hpp"
+#include "../fs/diskusage/DiskUsageScanner.hpp"
 #include "../fs/file/FileClassifier.hpp"
 #include "CustomIconStore.hpp"
 #include "DriveManager.hpp"
@@ -76,20 +77,20 @@ namespace loaf {
             return target.size() > mountPoint.size() && target.starts_with(mountPoint) && target[mountPoint.size()] == '/';
         }
 
-        std::optional<std::tuple<std::string, std::string, std::string>> mountOf(const std::filesystem::path& path) {
-            std::error_code   ec;
-            const auto        canon  = std::filesystem::canonical(path, ec);
-            const std::string target = ec ? path.string() : canon.string();
-
-            std::ifstream     in("/proc/self/mounts");
-            if (!in.is_open())
-                return std::nullopt;
-            std::ostringstream content;
-            content << in.rdbuf();
-            return CFileInfoProvider::matchMountFromTable(target, content.str());
-        }
-
     } // namespace
+
+    std::optional<std::tuple<std::string, std::string, std::string>> CFileInfoProvider::mountOf(const std::filesystem::path& path) {
+        std::error_code   ec;
+        const auto        canon  = std::filesystem::canonical(path, ec);
+        const std::string target = ec ? path.string() : canon.string();
+
+        std::ifstream     in("/proc/self/mounts");
+        if (!in.is_open())
+            return std::nullopt;
+        std::ostringstream content;
+        content << in.rdbuf();
+        return matchMountFromTable(target, content.str());
+    }
 
     std::string CFileInfoProvider::modeString(std::uint32_t mode, bool isDir, bool isLink) {
         std::string out;
@@ -235,6 +236,7 @@ namespace loaf {
         obj.insert(QStringLiteral("device"), mount ? QString::fromStdString(std::get<2>(*mount)) : QString());
         obj.insert(QStringLiteral("total_space"), QString::fromStdString(totalStr));
         obj.insert(QStringLiteral("used_fraction"), usedFraction);
+        obj.insert(QStringLiteral("disk_usage_supported"), !isLink && isDir && CDiskUsageScanner::isSupportedTarget(path));
         obj.insert(QStringLiteral("custom_icon"), QString::fromStdString(customIcon));
         obj.insert(QStringLiteral("custom_icon_spec"), QString::fromStdString(CCustomIconStore::spec(pathStr).value_or("")));
         obj.insert(QStringLiteral("icon"), QString::fromUtf8(classified.icon));

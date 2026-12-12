@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import M3Shapes
+import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
 
@@ -12,10 +13,14 @@ ColumnLayout {
     required property Theme appTheme
     required property var info
     required property var dirSize
+    required property string sizeText
     required property string shortFileSize
     required property string shortDirSize
     required property string deviceShortName
     required property string accessLabel
+    required property string targetPath
+    required property bool diskUsageSupported
+    required property DiskUsageViewController diskUsageController
 
     spacing: 8
 
@@ -58,14 +63,14 @@ ColumnLayout {
                     Layout.fillWidth: true
 
                     Text {
-                        text: storageTab.info.is_dir ? (storageTab.dirSize ? storageTab.shortDirSize : qsTr("Calculating…")) : (storageTab.shortFileSize.length > 0 ? storageTab.shortFileSize : "–")
+                        text: storageTab.info.is_dir ? (storageTab.dirSize ? storageTab.shortDirSize : (storageTab.sizeText.length > 0 ? storageTab.sizeText : "–")) : (storageTab.shortFileSize.length > 0 ? storageTab.shortFileSize : "–")
                         color: storageTab.appTheme.textMain
                         font.pixelSize: storageTab.appTheme.fs(24)
                         font.bold: true
                     }
 
                     Text {
-                        text: storageTab.info.is_dir ? qsTr("total size") : qsTr("size")
+                        text: storageTab.info.is_dir ? qsTr("logical total") : qsTr("size")
                         color: storageTab.appTheme.textMuted
                         font.pixelSize: storageTab.appTheme.fs(13)
                         Layout.alignment: Qt.AlignBaseline
@@ -97,6 +102,15 @@ ColumnLayout {
                 }
             }
         }
+    }
+
+    DiskUsageView {
+        id: diskUsageView
+        visible: storageTab.diskUsageSupported
+        appTheme: storageTab.appTheme
+        controller: storageTab.diskUsageController
+        targetPath: storageTab.targetPath
+        supported: storageTab.diskUsageSupported
     }
 
     GridLayout {

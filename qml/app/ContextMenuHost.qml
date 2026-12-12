@@ -14,11 +14,12 @@ Item {
     required property bool sidebarExpanded
     property var canLinkDropFn: null
     readonly property var rmbDropMenu: rmbDropMenuLoader.item
+    readonly property alias contextMenuLoader: contextMenuLoader
 
     signal newTabRequested(string path)
     signal pasteIntoRequested(string destPath)
     signal toastRequested(string kind, string message)
-    signal propertiesRequested(var paths)
+    signal propertiesRequested(var paths, bool initialAnalysis)
     signal toggleSidebarRequested
     signal customizeSidebarRequested
     signal openNetworkEditorRequested(var entry)
@@ -105,6 +106,15 @@ Item {
                         host.coreBackend.unlock_drive(d.crypt_device, "", false);
                     else if (d.device)
                         host.coreBackend.mount_drive(d.device);
+                }
+            });
+        }
+        if (mounted && !isVirtual && d.mount_point && d.mount_point.indexOf("/") === 0 && host.coreBackend.is_disk_usage_supported(d.mount_point)) {
+            items.push({
+                text: qsTr("Analyze Disk Usage"),
+                icon: "chart-donut",
+                action: function () {
+                    host.propertiesRequested([d.mount_point], true);
                 }
             });
         }
@@ -228,7 +238,7 @@ Item {
                             icon: "info",
                             separatorBefore: true,
                             action: function () {
-                                host.propertiesRequested([path]);
+                                host.propertiesRequested([path], false);
                             }
                         }
                     ];

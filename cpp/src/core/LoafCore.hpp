@@ -9,6 +9,7 @@ namespace loaf {
 
     class CAppLaunchService;
     class CAppearanceController;
+    class CDiskUsageController;
     class CDriveController;
     class CFileOperationsController;
     class CNetworkController;
@@ -149,6 +150,10 @@ namespace loaf {
         Q_INVOKABLE void    start_quick_look(const QString& path);
         Q_INVOKABLE void    start_quick_look_link(const QString& sourcePath, const QString& target);
         Q_INVOKABLE void    start_dir_size(const QString& key, const QString& pathsJson);
+        Q_INVOKABLE bool    is_disk_usage_supported(const QString& path) const;
+        Q_INVOKABLE int     start_disk_usage(const QString& path);
+        Q_INVOKABLE void    cancel_disk_usage();
+        Q_INVOKABLE QString focus_disk_usage(int scanId, int nodeId) const;
         Q_INVOKABLE void    start_item_details(const QString& path);
         Q_INVOKABLE QString complete_path(const QString& input, bool showHidden) const;
         Q_INVOKABLE void    copy_text(const QString& text) const;
@@ -227,6 +232,8 @@ namespace loaf {
         void starred_changed();
         void mtp_preview_ready(const QString& path);
         void dir_size_ready(const QString& key, const QString& json);
+        void disk_usage_progress(int scanId, const QString& infoJson);
+        void disk_usage_ready(int scanId, const QString& focusJson);
         void item_details_ready(const QString& path, const QString& json);
         void quick_look_ready(const QString& path, const QString& json);
         void quick_look_link_resolved(const QString& sourcePath, const QString& resolvedPath);
@@ -242,6 +249,7 @@ namespace loaf {
         CNetworkController*        mNetwork          = nullptr;
         CPlacesController*         mPlaces           = nullptr;
         CFileOperationsController* mFileOps          = nullptr;
+        CDiskUsageController*      mDiskUsage        = nullptr;
     };
 
 } // namespace loaf

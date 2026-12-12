@@ -3,11 +3,13 @@
 #include "core/LoafCore.hpp"
 #include "desktop/NativeBridge.hpp"
 #include "fs/file/FilePaneModel.hpp"
+#include "graphics/DiskUsageChartItem.hpp"
 #include "graphics/qr/QrCodeItem.hpp"
 #include "graphics/SelectionOverlayItem.hpp"
 #include "ui/AppPreferences.hpp"
 #include "ui/BatchRenameModel.hpp"
 #include "ui/ContextMenuController.hpp"
+#include "ui/DiskUsageViewController.hpp"
 #include "ui/KeymapRegistry.hpp"
 #include "ui/ListColumnsController.hpp"
 #include "ui/LoafFormat.hpp"
@@ -71,6 +73,12 @@ namespace loaf {
         Q_GADGET
         QML_FOREIGN(CPropertiesController)
         QML_NAMED_ELEMENT(PropertiesController)
+    };
+
+    struct SDiskUsageViewControllerForeign {
+        Q_GADGET
+        QML_FOREIGN(CDiskUsageViewController)
+        QML_NAMED_ELEMENT(DiskUsageViewController)
     };
 
     struct SPcDashboardControllerForeign {
@@ -161,6 +169,12 @@ namespace loaf {
         Q_GADGET
         QML_FOREIGN(CSelectionOverlayItem)
         QML_NAMED_ELEMENT(SelectionOverlay)
+    };
+
+    struct SDiskUsageChartItemForeign {
+        Q_GADGET
+        QML_FOREIGN(CDiskUsageChartItem)
+        QML_NAMED_ELEMENT(DiskUsageChartItem)
     };
 
 } // namespace loaf

@@ -261,6 +261,8 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/core/PlacesController.cpp
     cpp/src/core/FileOperationsController.hpp
     cpp/src/core/FileOperationsController.cpp
+    cpp/src/core/DiskUsageController.hpp
+    cpp/src/core/DiskUsageController.cpp
     cpp/src/core/LoafCore.hpp
     cpp/src/core/LoafCore.cpp
     cpp/src/fs/file/FileEntry.hpp
@@ -278,6 +280,10 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/fs/FolderWatcher.cpp
     cpp/src/fs/SizeTotals.hpp
     cpp/src/fs/SizeTotals.cpp
+    cpp/src/fs/diskusage/DiskUsageTree.hpp
+    cpp/src/fs/diskusage/DiskUsageTree.cpp
+    cpp/src/fs/diskusage/DiskUsageScanner.hpp
+    cpp/src/fs/diskusage/DiskUsageScanner.cpp
     cpp/src/fs/file/FileOperationRunner.hpp
     cpp/src/fs/file/FileOperationRunner.cpp
     cpp/src/fs/TrashService.hpp
@@ -391,12 +397,16 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/graphics/qr/QrCodeItem.cpp
     cpp/src/graphics/SelectionOverlayItem.hpp
     cpp/src/graphics/SelectionOverlayItem.cpp
+    cpp/src/graphics/DiskUsageChartItem.hpp
+    cpp/src/graphics/DiskUsageChartItem.cpp
     cpp/src/ui/AppPreferences.hpp
     cpp/src/ui/AppPreferences.cpp
     cpp/src/ui/BatchRenameModel.hpp
     cpp/src/ui/BatchRenameModel.cpp
     cpp/src/ui/ContextMenuController.hpp
     cpp/src/ui/ContextMenuController.cpp
+    cpp/src/ui/DiskUsageViewController.hpp
+    cpp/src/ui/DiskUsageViewController.cpp
     cpp/src/ui/KeymapRegistry.hpp
     cpp/src/ui/KeymapRegistry.cpp
     cpp/src/ui/ListColumnsController.hpp
@@ -560,6 +570,10 @@ qt_add_qml_module(loaf_qml_components
     OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/Loaf/Components"
     DEPENDENCIES Loaf.Core Loaf.Theme Loaf.Shaders M3Shapes
     QML_FILES
+        qml/components/diskusage/DiskUsageBreadcrumbs.qml
+        qml/components/diskusage/DiskUsageChart.qml
+        qml/components/diskusage/DiskUsageEntryList.qml
+        qml/components/diskusage/DiskUsageView.qml
         qml/components/ExpressiveSpinner.qml
         qml/components/InlineRename.qml
         qml/components/LazyOverlayLoader.qml

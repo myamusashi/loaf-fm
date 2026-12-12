@@ -10,11 +10,13 @@ import Loaf.Components
 // Properties dialog shell: hero summary card + lazily loaded tabs backed by PropertiesController.
 LoafDialog {
     id: dlg
+    objectName: "propertiesDialog"
 
     property var paths: []
     property var info: ({})
     property string sizeText: ""
     property var dirSize: null
+    property bool dirSizeRequested: false
     property int tab: 0
     property var apps: []
     property string defaultApp: ""
@@ -30,6 +32,9 @@ LoafDialog {
     property alias compareHash: controller.compareHash
     readonly property bool multiple: paths.length > 1
     readonly property bool isFile: !multiple && info.is_dir !== true
+    readonly property bool diskUsageSupported: !multiple && info.disk_usage_supported === true
+    readonly property bool expandedStorage: tab === 5 && diskUsageSupported
+    property real storageExpansion: 0
     readonly property string sizeKey: "props:" + paths.join("\n")
     readonly property bool hasCustomIcon: (info.custom_icon || "").length > 0
     readonly property var iconSpec: controller.hasIconSpec ? controller.iconSpec : null
@@ -75,8 +80,44 @@ LoafDialog {
         return t;
     }
 
-    dialogWidth: Math.min(window.width - 64, 640)
+    dialogWidth: Math.min(window.width - 64, 640 + 220 * storageExpansion)
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+
+    function resizeForTab() {
+        var target = expandedStorage ? 1 : 0;
+        storageResize.stop();
+        if (opened && theme.animate) {
+            storageResize.to = target;
+            storageResize.start();
+        } else {
+            storageExpansion = target;
+        }
+    }
+
+    onExpandedStorageChanged: resizeForTab()
+
+    onAboutToHide: diskUsageController.reset()
+
+    onClosed: {
+        resizeForTab();
+        diskUsageController.reset();
+    }
+
+    NumberAnimation {
+        id: storageResize
+        target: dlg
+        property: "storageExpansion"
+        duration: theme.durationNormal
+        easing.type: Easing.OutCubic
+    }
+
+    Connections {
+        target: theme
+        function onAnimateChanged() {
+            if (!theme.animate)
+                dlg.resizeForTab();
+        }
+    }
 
     function reloadInfo() {
         info = multiple ? ({}) : JSON.parse(core.get_item_info(paths[0]) || "{}");
@@ -84,28 +125,40 @@ LoafDialog {
         heroCard.nameText = info.name || "";
     }
 
-    function showFor(list) {
+    function ensureDirSize() {
+        if (!dirSizeRequested && (multiple || info.is_dir) && paths.length > 0) {
+            dirSizeRequested = true;
+            if (sizeText.length === 0)
+                sizeText = qsTr("Calculating…");
+            core.start_dir_size(sizeKey, JSON.stringify(paths));
+        }
+    }
+
+    function showFor(list, startDiskUsage) {
+        diskUsageController.reset();
         paths = list;
-        tab = 0;
         body.contentY = 0;
         sizeText = "";
         dirSize = null;
+        dirSizeRequested = false;
         details = [];
         detailsLoading = false;
         detailsLoaded = false;
         controller.resetForSelection();
         reloadInfo();
+        var analyze = !!startDiskUsage && diskUsageSupported;
+        tab = analyze ? 5 : 0;
         apps = [];
         defaultApp = "";
         if (isFile) {
             apps = JSON.parse(core.open_with_apps(list[0]) || "[]");
             defaultApp = core.default_app_for(list[0]);
         }
-        if (multiple || info.is_dir) {
-            sizeText = qsTr("Calculating…");
-            core.start_dir_size(sizeKey, JSON.stringify(list));
-        }
+        if (!analyze)
+            ensureDirSize();
         open();
+        if (analyze)
+            diskUsageController.startScan(paths[0]);
     }
 
     function rename(rawName) {
@@ -119,6 +172,7 @@ LoafDialog {
             return;
         }
         paths = [info.parent.replace(/\/$/, "") + "/" + name];
+        diskUsageController.reset();
         reloadInfo();
     }
 
@@ -137,8 +191,12 @@ LoafDialog {
     }
 
     function openTab(v) {
+        if (tab === 5 && v !== 5)
+            diskUsageController.cancelIfRunning();
         tab = v;
         body.contentY = 0;
+        if (v === 0)
+            ensureDirSize();
         if (v === 1 && !detailsLoaded && !detailsLoading) {
             detailsLoading = true;
             core.start_item_details(paths[0]);
@@ -151,6 +209,11 @@ LoafDialog {
 
     PropertiesController {
         id: controller
+    }
+
+    DiskUsageViewController {
+        id: diskUsageController
+        coreBackend: core
     }
 
     Connections {
@@ -226,11 +289,12 @@ LoafDialog {
         }
     }
 
-    // Tab content scrolls inside a fixed-height area so switching tabs does not jump the dialog.
     Flickable {
         id: body
+        readonly property real overviewHeight: Math.min(window.height * 0.52, 460)
+        readonly property real storageHeight: Math.min(window.height * 0.68, 640)
         Layout.fillWidth: true
-        Layout.preferredHeight: Math.min(window.height * 0.52, 460)
+        Layout.preferredHeight: Math.max(80, Math.min(window.height - 300, overviewHeight + (storageHeight - overviewHeight) * dlg.storageExpansion))
         contentWidth: width
         contentHeight: tabBodyLoader.implicitHeight
         flickableDirection: Flickable.VerticalFlick
@@ -244,7 +308,6 @@ LoafDialog {
         Loader {
             id: tabBodyLoader
             width: body.width
-            active: dlg.opened
             sourceComponent: {
                 switch (dlg.tab) {
                 case 0:
@@ -367,10 +430,14 @@ LoafDialog {
             appTheme: theme
             info: dlg.info
             dirSize: dlg.dirSize
+            sizeText: dlg.sizeText
             shortFileSize: controller.shortFileSize
             shortDirSize: controller.shortDirSize
             deviceShortName: controller.deviceShortName
             accessLabel: dlg.accessText()
+            targetPath: dlg.paths.length === 1 ? dlg.paths[0] : ""
+            diskUsageSupported: dlg.diskUsageSupported
+            diskUsageController: diskUsageController
         }
     }
 
