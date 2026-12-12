@@ -23,6 +23,7 @@
         qt6.qtbase
         qt6.qtdeclarative
         qt6.qtimageformats
+        qt6.qtmultimedia
         qt6.qtshadertools
         qt6.qtsvg
         qt6.qtwayland

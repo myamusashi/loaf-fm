@@ -329,8 +329,13 @@ ApplicationWindow {
     readonly property var rmbDropMenu: contextMenuHost.rmbDropMenu
     readonly property var viewMenu: overlayHost.viewMenu
 
-    function openQuickLook(path) {
-        overlayHost.openQuickLook(path);
+    function currentPreviewAnchor() {
+        if (activePane && typeof activePane.previewAnchor === "function")
+            return activePane.previewAnchor();
+        return null;
+    }
+    function openQuickLook(path, anchor) {
+        overlayHost.openQuickLook(path, anchor !== undefined ? anchor : currentPreviewAnchor());
     }
     function activateQuickLook(preview) {
         overlayHost.activateQuickLook(preview);
@@ -785,26 +790,29 @@ ApplicationWindow {
     }
 
     function previewItem(path) {
+        var anchor = window.currentPreviewAnchor();
         if (path.indexOf("mtp:") === 0)
             core.preview_mtp(path);
         else
-            openQuickLook(path);
+            openQuickLook(path, anchor);
     }
 
     property bool spaceHeldForQuickLook: false
 
     function toggleQuickLook() {
         var paths = selectedPaths();
-        if (paths.length === 0) {
-            if (quickLook && quickLook.visible)
-                quickLook.close();
+        var path = paths.length > 0 ? (activePane.cursorPath || paths[paths.length - 1]) : "";
+        if (quickLook && quickLook.visible) {
+            if (path.length > 0 && quickLook.sourcePath !== path) {
+                window.previewItem(path);
+                return;
+            }
+            quickLook.close();
             return;
         }
-        var path = activePane.cursorPath || paths[paths.length - 1];
-        if (quickLook && quickLook.visible && quickLook.sourcePath === path)
-            quickLook.close();
-        else
-            window.previewItem(path);
+        if (path.length === 0)
+            return;
+        window.previewItem(path);
     }
     function saveCurrentTab() {
         var t = tabs[currentTab];

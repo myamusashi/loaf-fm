@@ -1,6 +1,8 @@
 #include "../src/core/Util.hpp"
+#include "../src/desktop/DocumentPageProvider.hpp"
 #include "../src/desktop/ExternalThumbnailerRunner.hpp"
 #include "../src/desktop/FfmpegThumbnailRenderer.hpp"
+#include "../src/desktop/MupdfDocument.hpp"
 #include "../src/desktop/MupdfThumbnailRenderer.hpp"
 #include "../src/desktop/thumbnail/ThumbnailDiskCache.hpp"
 #include "../src/desktop/thumbnail/ThumbnailMemoryCache.hpp"
@@ -44,6 +46,7 @@ namespace loaf {
 
       private slots:
         void mupdfRendersValidPdfAndRespectsCancellation();
+        void documentPageProviderRendersAndCachesPdf();
         void ffmpegSupportsMediaMimesAndHandlesInvalidInput();
         void thumbnailProviderHitsDiskCacheWithoutRewriting();
         void thumbnailProviderMemoryCacheStripsForeignMetadataAndCancelsDirectory();
@@ -80,6 +83,42 @@ namespace loaf {
         cancelled.store(true);
         const auto aborted = renderer.render(QString::fromStdString(pdfPath.string()), 128, std::chrono::milliseconds(5000), cancelled);
         QCOMPARE(aborted.status, EThumbnailRenderStatus::Cancelled);
+    }
+
+    void CThumbnailRenderersTest::documentPageProviderRendersAndCachesPdf() {
+        QTemporaryDir tmpDir;
+        QVERIFY(tmpDir.isValid());
+        const auto pdfPath = std::filesystem::path(tmpDir.path().toStdString()) / "multi.pdf";
+        QVERIFY(writeAtomic(pdfPath, kMinimalPdf).has_value());
+        QCOMPARE(CMupdfDocument::countPages(QString::fromStdString(pdfPath.string())), 1);
+
+        CDocumentPageProvider::clearMemoryCache();
+        QCOMPARE(CDocumentPageProvider::memoryCacheBytes(), static_cast<std::size_t>(0));
+
+        CDocumentPageProvider provider;
+        const QString         pageId = QString::fromLatin1(QByteArray::fromStdString(pdfPath.string()).toHex()) + QStringLiteral("-42/1/400");
+        auto                  fetch  = [&]() {
+            QQuickImageResponse* response = provider.requestImageResponse(pageId, QSize(400, 0));
+            QSignalSpy           spy(response, &QQuickImageResponse::finished);
+            if (!spy.wait(5000)) {
+                delete response;
+                return QImage{};
+            }
+            std::unique_ptr<QQuickTextureFactory> factory(response->textureFactory());
+            QImage                                img = factory ? factory->image() : QImage{};
+            delete response;
+            return img;
+        };
+
+        const QImage first = fetch();
+        QVERIFY(!first.isNull());
+        QVERIFY(first.width() >= 320);
+        QVERIFY(CDocumentPageProvider::memoryCacheBytes() > 0);
+
+        const QImage second = fetch();
+        QCOMPARE(second.size(), first.size());
+        CDocumentPageProvider::clearMemoryCache();
+        QCOMPARE(CDocumentPageProvider::memoryCacheBytes(), static_cast<std::size_t>(0));
     }
 
     void CThumbnailRenderersTest::ffmpegSupportsMediaMimesAndHandlesInvalidInput() {

@@ -253,6 +253,74 @@ Item {
         return paneEngine.view_mode === "list";
     }
 
+    function previewAnchor() {
+        var target = Overlay.overlay || window.contentItem;
+        var idx = pane.cursorPath ? paneEngine.row_of(pane.cursorPath) : -1;
+        if (idx < 0 && paneEngine.item_count > 0)
+            idx = 0;
+        if (idx < 0) {
+            var center = pane.mapToItem(target, pane.width / 2, pane.height / 2);
+            return {
+                x: center.x - 60,
+                y: center.y - 40,
+                w: 120,
+                h: 80
+            };
+        }
+
+        if (isList() && listView) {
+            var rowH = pane.listRowH;
+            var ly = idx * (rowH + listView.spacing) - listView.contentY;
+            var pt = listView.mapToItem(target, 40, ly);
+            return {
+                x: pt.x,
+                y: pt.y,
+                w: Math.min(listView.width - 80, 480),
+                h: rowH
+            };
+        }
+
+        if (isGroupedGrid() && groupedListView) {
+            var m = paneEngine.grouped_rows_model.mapFile(idx);
+            if (m && m.valid) {
+                var cw = pane.cellW;
+                var ch = pane.cellH;
+                var gx = m.col * cw + 4;
+                var gy = m.y + 4 - groupedListView.contentY;
+                var gpt = groupedListView.mapToItem(target, gx, gy);
+                return {
+                    x: gpt.x,
+                    y: gpt.y,
+                    w: Math.max(40, cw - 8),
+                    h: Math.max(40, ch - 8)
+                };
+            }
+        }
+
+        if (gridView) {
+            var c = cols();
+            var row = Math.floor(idx / c);
+            var col = idx % c;
+            var gridX = col * gridView.cellWidth - gridView.contentX;
+            var gridY = row * gridView.cellHeight - gridView.contentY;
+            var gridPt = gridView.mapToItem(target, gridX, gridY);
+            return {
+                x: gridPt.x,
+                y: gridPt.y,
+                w: gridView.cellWidth,
+                h: gridView.cellHeight
+            };
+        }
+
+        var fallback = pane.mapToItem(target, pane.width / 2, pane.height / 2);
+        return {
+            x: fallback.x - 60,
+            y: fallback.y - 40,
+            w: 120,
+            h: 80
+        };
+    }
+
     function selectRow(row, ctrl, shift) {
         var p = paneEngine.path_at(row);
         if (!p)

@@ -75,6 +75,7 @@ QtObject {
     property alias pathBarMode: appPrefs.pathBarMode
     property alias openFolderMode: appPrefs.openFolderMode
     property alias archiveOpenAction: appPrefs.archiveOpenAction
+    property alias quickLookMode: appPrefs.quickLookMode
     property alias clickToOpen: appPrefs.clickToOpen
     property alias scrollStrength: appPrefs.scrollStrength
     property alias iconColorMode: appPrefs.iconColorMode
@@ -282,6 +283,7 @@ QtObject {
     readonly property color danger: isDark ? "#e8a191" : "#a33d2a"
     readonly property color dangerContainer: isDark ? "#4d211a" : "#f5ded6"
     readonly property color dangerFg: isDark ? "#690005" : "#ffffff"
+    readonly property color warning: isDark ? "#f0c36d" : "#946200"
     readonly property color success: isDark ? "#7dd89b" : "#1f7a43"
     readonly property color successContainer: isDark ? "#193826" : "#d8f3e2"
     readonly property color track: isDark ? activePalette.darkSurfaceHighest : activePalette.lightSurfaceHigh

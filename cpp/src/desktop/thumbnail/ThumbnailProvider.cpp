@@ -4,6 +4,7 @@
 #include "../../core/Util.hpp"
 #include "../ExternalThumbnailerRunner.hpp"
 #include "../FfmpegThumbnailRenderer.hpp"
+#include "../LayeredImageExtractor.hpp"
 #include "../MupdfThumbnailRenderer.hpp"
 #include "ThumbnailDiskCache.hpp"
 #include "ThumbnailMemoryCache.hpp"
@@ -82,6 +83,11 @@ namespace loaf {
 
         const CMupdfThumbnailRenderer& mupdfRenderer() {
             static const CMupdfThumbnailRenderer instance;
+            return instance;
+        }
+
+        const CLayeredImageThumbnailRenderer& layeredImageRenderer() {
+            static const CLayeredImageThumbnailRenderer instance;
             return instance;
         }
 
@@ -345,6 +351,16 @@ namespace loaf {
                     return *nativeVideo;
                 if (const auto nativePdf = tryNative(mupdfRenderer()); nativePdf.has_value())
                     return *nativePdf;
+
+                if (CLayeredImageThumbnailRenderer::supportsPath(info.absoluteFilePath())) {
+                    SThumbnailRenderResult rendered = layeredImageRenderer().render(info.absoluteFilePath(), size, kNativeRendererTimeout, mCancelled, workerStopToken());
+                    if (rendered.status == EThumbnailRenderStatus::Ok && !rendered.image.isNull()) {
+                        img = std::move(rendered.image);
+                        return EGenResult::Ok;
+                    }
+                    if (rendered.status == EThumbnailRenderStatus::Cancelled || rendered.status == EThumbnailRenderStatus::TransientError)
+                        return EGenResult::Transient;
+                }
 
                 auto prepared = CExternalThumbnailerRunner::prepareTask(mime, info.absoluteFilePath(), uri, size);
                 if (prepared.status == EExternalThumbnailPrepareStatus::TransientError)

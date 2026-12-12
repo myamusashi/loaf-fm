@@ -86,6 +86,7 @@ namespace loaf {
         CSettingsStore::set("iconColorMode", "invalid");
         CSettingsStore::set("iconColor", "invalid");
         CSettingsStore::set("archiveOpenAction", "invalid");
+        CSettingsStore::set("quickLookMode", "invalid");
         CSettingsStore::set("smbAutoDiscovery", "false");
         CSettingsStore::set("disabledMenuItems", "{\"copy\":true}");
 
@@ -106,6 +107,7 @@ namespace loaf {
         QCOMPARE(prefs.iconColorMode(), QStringLiteral("folders"));
         QCOMPARE(prefs.iconColor(), QStringLiteral("primary"));
         QCOMPARE(prefs.archiveOpenAction(), QStringLiteral("browse"));
+        QCOMPARE(prefs.quickLookMode(), QStringLiteral("floating"));
         QCOMPARE(prefs.smbAutoDiscovery(), false);
         QCOMPARE(prefs.disabledMenuItems().value(QStringLiteral("copy")).toBool(), true);
     }
@@ -124,6 +126,7 @@ namespace loaf {
         prefs.setScrollStrength(75);
         prefs.setShowNewTabButton(false);
         prefs.setShowNewWindowButton(true);
+        prefs.setQuickLookMode(QStringLiteral("fixed"));
         prefs.setDisabledMenuItems(QVariantMap{{QStringLiteral("delete"), true}});
 
         CAppPreferences reloaded;
@@ -135,6 +138,7 @@ namespace loaf {
         QCOMPARE(reloaded.scrollStrength(), 75);
         QCOMPARE(reloaded.showNewTabButton(), false);
         QCOMPARE(reloaded.showNewWindowButton(), true);
+        QCOMPARE(reloaded.quickLookMode(), QStringLiteral("fixed"));
         QCOMPARE(reloaded.disabledMenuItems().value(QStringLiteral("delete")).toBool(), true);
     }
 

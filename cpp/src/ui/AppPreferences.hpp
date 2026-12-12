@@ -43,6 +43,7 @@ namespace loaf {
         Q_PROPERTY(QString pathBarMode READ pathBarMode WRITE setPathBarMode NOTIFY pathBarModeChanged)
         Q_PROPERTY(QString openFolderMode READ openFolderMode WRITE setOpenFolderMode NOTIFY openFolderModeChanged)
         Q_PROPERTY(QString archiveOpenAction READ archiveOpenAction WRITE setArchiveOpenAction NOTIFY archiveOpenActionChanged)
+        Q_PROPERTY(QString quickLookMode READ quickLookMode WRITE setQuickLookMode NOTIFY quickLookModeChanged)
         Q_PROPERTY(QString clickToOpen READ clickToOpen WRITE setClickToOpen NOTIFY clickToOpenChanged)
         Q_PROPERTY(int scrollStrength READ scrollStrength WRITE setScrollStrength NOTIFY scrollStrengthChanged)
         Q_PROPERTY(QString iconColorMode READ iconColorMode WRITE setIconColorMode NOTIFY iconColorModeChanged)
@@ -229,6 +230,11 @@ namespace loaf {
         }
         void                  setArchiveOpenAction(const QString& value);
 
+        [[nodiscard]] QString quickLookMode() const {
+            return mQuickLookMode;
+        }
+        void                  setQuickLookMode(const QString& value);
+
         [[nodiscard]] QString clickToOpen() const {
             return mClickToOpen;
         }
@@ -375,6 +381,7 @@ namespace loaf {
         void pathBarModeChanged();
         void openFolderModeChanged();
         void archiveOpenActionChanged();
+        void quickLookModeChanged();
         void clickToOpenChanged();
         void scrollStrengthChanged();
         void iconColorModeChanged();
@@ -434,6 +441,7 @@ namespace loaf {
         QString     mPathBarMode          = QStringLiteral("chips");
         QString     mOpenFolderMode       = QStringLiteral("current");
         QString     mArchiveOpenAction    = QStringLiteral("browse");
+        QString     mQuickLookMode        = QStringLiteral("floating");
         QString     mClickToOpen          = QStringLiteral("double");
         int         mScrollStrength       = 33;
         QString     mIconColorMode        = QStringLiteral("folders");

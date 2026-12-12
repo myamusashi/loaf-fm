@@ -141,6 +141,28 @@ namespace loaf {
                 fmt->formatQuickLookHtml(QStringLiteral("# Heading\n\nSome **bold** and `code`."), QStringLiteral("text"), QStringLiteral("markdown"), false, colors);
             QVERIFY(mdHtml.contains(QStringLiteral("Heading")));
             QVERIFY(mdHtml.contains(QStringLiteral("<b>bold</b>")));
+
+            const QString      richMd    = QStringLiteral("---\ntitle: Spec\npublished: true\ncreated: 2026-12-12\ntags: [qt, cpp]\n---\n"
+                                                                  "%%secret%%\n"
+                                                                  "> [!warning] Watch out\n> Details\n\n"
+                                                                  "| Col |\n| --- |\n| Val |\n\n"
+                                                                  "- [x] Done\n"
+                                                                  "See [[OtherNote#top|Other]].\n");
+            const QVariantMap  formatted = fmt->formatQuickLook(richMd, QStringLiteral("text"), QStringLiteral("markdown"), false, colors);
+            const QVariantList props     = formatted.value(QStringLiteral("properties")).toList();
+            QCOMPARE(props.size(), 4);
+            QCOMPARE(props.at(1).toMap().value(QStringLiteral("kind")).toString(), QStringLiteral("checkbox"));
+            QCOMPARE(props.at(2).toMap().value(QStringLiteral("kind")).toString(), QStringLiteral("date"));
+            QCOMPARE(props.at(3).toMap().value(QStringLiteral("kind")).toString(), QStringLiteral("list"));
+            const QString richHtml = formatted.value(QStringLiteral("html")).toString();
+            QVERIFY(!richHtml.contains(QStringLiteral("secret")));
+            QVERIFY(richHtml.contains(QStringLiteral("Watch out")));
+            QVERIFY(richHtml.contains(QStringLiteral("obsidian://OtherNote")));
+            QVERIFY(richHtml.contains(QStringLiteral("☑")));
+
+            const QString diffHtml = fmt->formatQuickLookHtml(QStringLiteral("@@ -1 +1 @@\n-old\n+new\n"), QStringLiteral("text"), QStringLiteral("diff"), false, colors);
+            QVERIFY(diffHtml.contains(QStringLiteral("@@ -1 +1 @@")));
+            QVERIFY(diffHtml.contains(QStringLiteral("#00ff00")));
         }
 
         void themePaletteAllPresets() {

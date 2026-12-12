@@ -23,7 +23,7 @@ namespace loaf {
             return arr;
         }
 
-        inline constexpr auto kAllowlist = sortKeys(std::array<std::string_view, 68>{
+        inline constexpr auto kAllowlist = sortKeys(std::array<std::string_view, 69>{
             "themeMode",
             "systemDark",
             "accentName",
@@ -86,6 +86,7 @@ namespace loaf {
             "openFolderMode",
             "dragAction",
             "archiveOpenAction",
+            "quickLookMode",
             "showAdvancedArchives",
             "searchContents",
             "disabledMenuItems",

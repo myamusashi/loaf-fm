@@ -330,6 +330,15 @@ namespace loaf {
         emit archiveOpenActionChanged();
     }
 
+    void CAppPreferences::setQuickLookMode(const QString& value) {
+        const QString normalized = isAllowed(value, {QLatin1StringView("floating"), QLatin1StringView("fixed")}) ? value : QStringLiteral("floating");
+        if (mQuickLookMode == normalized)
+            return;
+        mQuickLookMode = normalized;
+        persist("quickLookMode", mQuickLookMode);
+        emit quickLookModeChanged();
+    }
+
     void CAppPreferences::setClickToOpen(const QString& value) {
         if (mClickToOpen == value)
             return;
@@ -725,6 +734,10 @@ namespace loaf {
         if (isAllowed(value, {QLatin1StringView("browse"), QLatin1StringView("extract"), QLatin1StringView("open")}))
             mArchiveOpenAction = value;
 
+        value = readRawSetting("quickLookMode");
+        if (isAllowed(value, {QLatin1StringView("floating"), QLatin1StringView("fixed")}))
+            mQuickLookMode = value;
+
         value = readRawSetting("clickToOpen");
         if (!value.isEmpty())
             mClickToOpen = value;
@@ -834,6 +847,7 @@ namespace loaf {
         emit pathBarModeChanged();
         emit openFolderModeChanged();
         emit archiveOpenActionChanged();
+        emit quickLookModeChanged();
         emit clickToOpenChanged();
         emit scrollStrengthChanged();
         emit iconColorModeChanged();

@@ -149,6 +149,14 @@ namespace loaf {
         return CQuickLookFormatter::formatHtml(text, kind, language, lowPower, colors);
     }
 
+    QVariantMap CLoafFormat::formatQuickLook(const QString& text, const QString& kind, const QString& language, bool lowPower, const QVariantMap& colors) const {
+        auto formatted = CQuickLookFormatter::format(text, kind, language, lowPower, colors);
+        return {
+            {QStringLiteral("html"), std::move(formatted.html)},
+            {QStringLiteral("properties"), std::move(formatted.properties)},
+        };
+    }
+
     QString CLoafFormat::formatCountWithSize(const QString& countText, const QString& sizeText, const QString& sizeState) const {
         if (sizeState == QLatin1StringView("calculating"))
             return countText + QStringLiteral(" · ") + QCoreApplication::translate("FilePane", "…");

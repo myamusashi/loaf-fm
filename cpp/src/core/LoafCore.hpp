@@ -147,6 +147,7 @@ namespace loaf {
         Q_INVOKABLE QString get_item_info(const QString& path) const;
         Q_INVOKABLE QString quick_look(const QString& path) const;
         Q_INVOKABLE void    start_quick_look(const QString& path);
+        Q_INVOKABLE void    start_quick_look_link(const QString& sourcePath, const QString& target);
         Q_INVOKABLE void    start_dir_size(const QString& key, const QString& pathsJson);
         Q_INVOKABLE void    start_item_details(const QString& path);
         Q_INVOKABLE QString complete_path(const QString& input, bool showHidden) const;
@@ -228,6 +229,7 @@ namespace loaf {
         void dir_size_ready(const QString& key, const QString& json);
         void item_details_ready(const QString& path, const QString& json);
         void quick_look_ready(const QString& path, const QString& json);
+        void quick_look_link_resolved(const QString& sourcePath, const QString& resolvedPath);
         void permissions_changed(const QString& path, const QString& error);
         void template_created(const QString& destDir, const QString& createdPath, const QString& error);
 

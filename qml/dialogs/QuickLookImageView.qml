@@ -7,9 +7,13 @@ import Loaf.Theme
 Item {
     id: root
 
+    required property Theme appTheme
     required property var info
     property bool imageFailed: false
     readonly property int imageStatus: quickLookImage.status
+    readonly property bool isBlankSentinel: quickLookImage.status === Image.Ready && quickLookImage.implicitWidth <= 1 && quickLookImage.implicitHeight <= 1
+
+    onInfoChanged: root.imageFailed = false
 
     Image {
         id: quickLookImage
@@ -28,9 +32,9 @@ Item {
 
     Text {
         anchors.centerIn: parent
-        visible: quickLookImage.status === Image.Error
+        visible: quickLookImage.status === Image.Error || root.isBlankSentinel
         text: qsTr("Could not render this image")
-        color: theme.textMuted
-        font.pixelSize: theme.fs(13)
+        color: root.appTheme.textMuted
+        font.pixelSize: root.appTheme.fs(13)
     }
 }

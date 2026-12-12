@@ -16,7 +16,7 @@ The full text of the GNU Affero General Public License version 3.0 is available 
 
 ## 1. Qt 6 (LGPL v3 / GPL v3)
 
-Loaf dynamically links against the Qt 6 libraries (`Qt6Core`, `Qt6Gui`, `Qt6Qml`, `Qt6Quick`, `Qt6QuickControls2`, `Qt6DBus`, `Qt6Network`, `Qt6Concurrent`, `Qt6WaylandClient`, `Qt6Svg`, and `Qt6ImageFormats` plugins), which are copyright (C) The Qt Company Ltd. and other contributors.
+Loaf dynamically links against the Qt 6 libraries (`Qt6Core`, `Qt6Gui`, `Qt6Qml`, `Qt6Quick`, `Qt6QuickControls2`, `Qt6Multimedia`, `Qt6DBus`, `Qt6Network`, `Qt6Concurrent`, `Qt6WaylandClient`, `Qt6Svg`, and `Qt6ImageFormats` plugins), which are copyright (C) The Qt Company Ltd. and other contributors.
 
 Qt is licensed under the GNU Lesser General Public License version 3 (LGPLv3) and the GNU General Public License version 3 (GPLv3).
 
@@ -34,7 +34,7 @@ A copy of the GNU Lesser General Public License version 3 (LGPLv3) and the GNU G
 
 ## 2. MuPDF (AGPL v3 or later)
 
-Loaf dynamically links against `libmupdf` for in-process PDF thumbnail generation.
+Loaf dynamically links against `libmupdf` for in-process PDF thumbnail generation and PDF/EPUB Quick Look previews.
 
 - Copyright (C) Artifex Software, Inc.
 - License: GNU Affero General Public License version 3.0 or later (AGPL-3.0-or-later)
@@ -44,7 +44,7 @@ Loaf dynamically links against `libmupdf` for in-process PDF thumbnail generatio
 
 ## 3. FFmpeg (LGPL v2.1+ / GPL v3+)
 
-Loaf dynamically links against system FFmpeg libraries (`libavformat`, `libavcodec`, `libavutil`, `libswscale`) for in-process video thumbnails and embedded audio cover-art extraction. Loaf does not bundle FFmpeg; it links the host/distribution shared libraries. On NixOS, `pkgs.ffmpeg` is built with `--enable-gpl --enable-version3` (GPL-3.0-or-later), which is compatible with AGPL-3.0-or-later.
+Loaf dynamically links against system FFmpeg libraries (`libavformat`, `libavcodec`, `libavutil`, `libswscale`) for in-process video thumbnails, embedded audio cover-art extraction, and audio metadata reading. Loaf does not bundle FFmpeg; it links the host/distribution shared libraries. On NixOS, `pkgs.ffmpeg` is built with `--enable-gpl --enable-version3` (GPL-3.0-or-later), which is compatible with AGPL-3.0-or-later.
 
 - Copyright (C) The FFmpeg developers
 - License: LGPL-2.1-or-later or GPL-3.0-or-later (per host `ffmpeg -buildconf`)

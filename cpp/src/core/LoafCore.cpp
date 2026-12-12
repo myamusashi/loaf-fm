@@ -1,6 +1,7 @@
 #include "LoafCore.hpp"
 
 #include "../desktop/NativeBridge.hpp"
+#include "../desktop/DocumentPageProvider.hpp"
 #include "../desktop/thumbnail/ThumbnailProvider.hpp"
 #include "AppLaunchService.hpp"
 #include "AppearanceController.hpp"
@@ -65,6 +66,7 @@ namespace loaf {
         connect(mFileOps, &CFileOperationsController::dirSizeReady, this, &CLoafCore::dir_size_ready);
         connect(mFileOps, &CFileOperationsController::itemDetailsReady, this, &CLoafCore::item_details_ready);
         connect(mFileOps, &CFileOperationsController::quickLookReady, this, &CLoafCore::quick_look_ready);
+        connect(mFileOps, &CFileOperationsController::quickLookLinkResolved, this, &CLoafCore::quick_look_link_resolved);
         connect(mFileOps, &CFileOperationsController::permissionsChanged, this, &CLoafCore::permissions_changed);
         connect(mFileOps, &CFileOperationsController::templateCreated, this, &CLoafCore::template_created);
 
@@ -406,6 +408,10 @@ namespace loaf {
         mFileOps->startQuickLook(path);
     }
 
+    void CLoafCore::start_quick_look_link(const QString& sourcePath, const QString& target) {
+        mFileOps->startQuickLookLink(sourcePath, target);
+    }
+
     void CLoafCore::start_dir_size(const QString& key, const QString& pathsJson) {
         mFileOps->startDirSize(key, pathsJson);
     }
@@ -585,6 +591,7 @@ namespace loaf {
 
     void CLoafCore::release_heap() const {
         CThumbnailProvider::clearMemoryCache();
+        CDocumentPageProvider::clearMemoryCache();
         releaseUnusedHeap();
     }
 

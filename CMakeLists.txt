@@ -139,6 +139,7 @@ find_package(Qt6 6.12 REQUIRED COMPONENTS
     Qml
     Quick
     QuickControls2
+    Multimedia
     DBus
     Network
     ShaderTools
@@ -318,8 +319,16 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/desktop/ExternalThumbnailerRunner.cpp
     cpp/src/desktop/FfmpegThumbnailRenderer.hpp
     cpp/src/desktop/FfmpegThumbnailRenderer.cpp
+    cpp/src/desktop/MupdfDocument.hpp
+    cpp/src/desktop/MupdfDocument.cpp
     cpp/src/desktop/MupdfThumbnailRenderer.hpp
     cpp/src/desktop/MupdfThumbnailRenderer.cpp
+    cpp/src/desktop/DocumentPageProvider.hpp
+    cpp/src/desktop/DocumentPageProvider.cpp
+    cpp/src/desktop/AudioMetadataReader.hpp
+    cpp/src/desktop/AudioMetadataReader.cpp
+    cpp/src/desktop/LayeredImageExtractor.hpp
+    cpp/src/desktop/LayeredImageExtractor.cpp
     cpp/src/desktop/thumbnail/ThumbnailMemoryCache.hpp
     cpp/src/desktop/thumbnail/ThumbnailMemoryCache.cpp
     cpp/src/desktop/thumbnail/ThumbnailDiskCache.hpp
@@ -402,6 +411,10 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/ui/PropertiesController.cpp
     cpp/src/ui/QuickLookFormatter.hpp
     cpp/src/ui/QuickLookFormatter.cpp
+    cpp/src/ui/QuickLookHighlighter.hpp
+    cpp/src/ui/QuickLookHighlighter.cpp
+    cpp/src/ui/QuickLookMarkdown.hpp
+    cpp/src/ui/QuickLookMarkdown.cpp
     cpp/src/ui/SessionController.hpp
     cpp/src/ui/SessionController.cpp
     cpp/src/ui/sidebar/SidebarModel.hpp
@@ -489,6 +502,7 @@ qt_add_qml_module(loaf_qml_shaders
     RESOURCE_PREFIX /qt/qml
     OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/Loaf/Shaders"
     QML_FILES
+        qml/shaders/AlphaMask.qml
         qml/shaders/CircularProgress.qml
         qml/shaders/RoundedImage.qml
         qml/shaders/WavyUsageBar.qml
@@ -497,6 +511,7 @@ qt_add_shaders(loaf_qml_shaders "loaf_shaders"
     PREFIX "/qt/qml/Loaf/Shaders"
     BASE "${CMAKE_CURRENT_SOURCE_DIR}"
     FILES
+        shaders/alpha_mask.frag
         shaders/wavy_usage_bar.frag
         shaders/rounded_image.frag
         shaders/circular_progress.frag
@@ -601,14 +616,14 @@ qt_add_qml_module(loaf_qml_filepane
 )
 
 qt_add_library(loaf_qml_dialogs STATIC)
-target_link_libraries(loaf_qml_dialogs PUBLIC loaf_qml_components PRIVATE loaf_compile_options)
+target_link_libraries(loaf_qml_dialogs PUBLIC loaf_qml_components Qt6::Multimedia PRIVATE loaf_compile_options)
 loaf_pch(loaf_qml_dialogs SET qml)
 qt_add_qml_module(loaf_qml_dialogs
     URI Loaf.Dialogs
     VERSION 1.0
     RESOURCE_PREFIX /qt/qml
     OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/Loaf/Dialogs"
-    DEPENDENCIES Loaf.Core Loaf.Theme Loaf.Shaders Loaf.Components M3Shapes
+    DEPENDENCIES Loaf.Core Loaf.Theme Loaf.Shaders Loaf.Components M3Shapes QtMultimedia
     QML_FILES
         qml/dialogs/BatchRenameDialog.qml
         qml/dialogs/ConfirmDialog.qml
@@ -631,8 +646,13 @@ qt_add_qml_module(loaf_qml_dialogs
         qml/dialogs/PropertiesStatTile.qml
         qml/dialogs/PropertiesStorageTab.qml
         qml/dialogs/QuickLook.qml
+        qml/dialogs/QuickLookDocumentView.qml
         qml/dialogs/QuickLookFallbackView.qml
+        qml/dialogs/QuickLookFolderView.qml
         qml/dialogs/QuickLookImageView.qml
+        qml/dialogs/QuickLookMediaControls.qml
+        qml/dialogs/QuickLookMediaView.qml
+        qml/dialogs/QuickLookPropertiesCard.qml
         qml/dialogs/QuickLookTextView.qml
         qml/dialogs/ShareLinkDialog.qml
         qml/dialogs/SymlinkDialog.qml
@@ -793,6 +813,7 @@ target_link_libraries(loaf
         m3shapes_libplugin
         loaf_compile_options
         Qt6::QuickControls2
+        Qt6::Multimedia
 )
 loaf_pch(loaf)
 

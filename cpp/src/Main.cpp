@@ -3,6 +3,7 @@
 #include "core/Startup.hpp"
 #include "core/Util.hpp"
 #include "core/WorkerThread.hpp"
+#include "desktop/DocumentPageProvider.hpp"
 #include "desktop/NativeBridge.hpp"
 #include "desktop/thumbnail/ThumbnailProvider.hpp"
 
@@ -94,6 +95,7 @@ int main(int argc, char* argv[]) {
 
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("thumb"), new loaf::CThumbnailProvider());
+    engine.addImageProvider(QStringLiteral("docpage"), new loaf::CDocumentPageProvider());
     const QString startupMode = cli.mini ? QStringLiteral("mini") : QStringLiteral("tab");
     loaf::CNativeBridge::instance()->configureStartup(qPaths, startupMode, noDbusService, cli.portal, &engine);
 

@@ -69,7 +69,25 @@ Item {
         toastItem.show(kind, message);
     }
 
-    function openQuickLook(path: string): void {
+    function openQuickLook(path: string, anchor: var): void {
+        var ax = anchor && anchor.x !== undefined ? anchor.x : -1;
+        var ay = anchor && anchor.y !== undefined ? anchor.y : -1;
+        var aw = anchor && anchor.w !== undefined ? anchor.w : 0;
+        var ah = anchor && anchor.h !== undefined ? anchor.h : 0;
+        if (appTheme.quickLookMode === "fixed") {
+            var existing = quickLook;
+            if (existing) {
+                var keep = [existing];
+                for (var i = 0; i < quickLooks.length; ++i) {
+                    if (quickLooks[i] !== existing)
+                        quickLooks[i].close();
+                }
+                quickLooks = keep;
+                activateQuickLook(existing);
+                existing.showFor(path, ax, ay, aw, ah, 0);
+                return;
+            }
+        }
         var preview = quickLookComponent.createObject(Window.contentItem);
         if (!preview) {
             console.error("Could not create Quick Look preview");
@@ -79,7 +97,7 @@ Item {
         previews.push(preview);
         quickLooks = previews;
         activateQuickLook(preview);
-        preview.showFor(path, previews.length - 1);
+        preview.showFor(path, ax, ay, aw, ah, previews.length - 1);
     }
 
     function activateQuickLook(preview: var): void {
@@ -107,6 +125,8 @@ Item {
     }
 
     function cloneQuickLook(): void {
+        if (appTheme.quickLookMode === "fixed")
+            return;
         if (quickLook && quickLook.visible)
             overlays.previewItemRequested(quickLook.sourcePath);
     }
@@ -289,6 +309,20 @@ Item {
                 showHidden: overlays.showHidden
                 splitView: overlays.splitView
                 onToggleSplitRequested: overlays.toggleSplitRequested()
+            }
+        }
+    }
+
+    Connections {
+        target: overlays.appTheme
+        function onQuickLookModeChanged() {
+            if (overlays.appTheme.quickLookMode !== "fixed")
+                return;
+            var keep = overlays.quickLook;
+            var previews = overlays.quickLooks.slice();
+            for (var i = 0; i < previews.length; ++i) {
+                if (previews[i] && previews[i] !== keep)
+                    previews[i].close();
             }
         }
     }

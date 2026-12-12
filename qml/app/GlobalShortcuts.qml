@@ -125,7 +125,7 @@ Item {
     }
     Shortcut {
         sequence: shortcuts.appTheme.shortcutFor("cloneQuickLook")
-        enabled: shortcuts.hasQuickLook && !shortcuts.anyModalOpen
+        enabled: shortcuts.hasQuickLook && !shortcuts.anyModalOpen && shortcuts.appTheme.quickLookMode !== "fixed"
         onActivated: shortcuts.cloneQuickLookRequested()
     }
     Shortcut {

@@ -26,9 +26,9 @@ namespace loaf {
             return arr;
         }
 
-        inline constexpr auto            kImageExts = sortStrings(std::array<std::string_view, 33>{
-            "png",  "jpg",  "jpeg", "jpe", "jfif", "webp", "gif", "bmp", "dib", "ico", "svg", "svgz", "kra", "ora", "tiff", "tif", "avif",
-            "heic", "heif", "jxl",  "xcf", "psd",  "raw",  "cr2", "nef", "dng", "arw", "tga", "xpm",  "pbm", "pgm", "ppm",  "qoi",
+        inline constexpr auto            kImageExts = sortStrings(std::array<std::string_view, 40>{
+            "png", "jpg", "jpeg", "jpe", "jfif", "webp", "gif", "bmp", "dib", "ico", "svg", "svgz", "kra", "krz", "ora", "tiff",    "tif",      "avif",  "heic", "heif",
+            "jxl", "xcf", "psd",  "psb", "raw",  "cr2",  "nef", "dng", "arw", "tga", "xpm", "pbm",  "pgm", "ppm", "qoi", "afphoto", "afdesign", "afpub", "clip", "pdn",
         });
 
         inline constexpr auto            kVideoExts = sortStrings(std::array<std::string_view, 13>{
@@ -47,13 +47,14 @@ namespace loaf {
             "ts",
         });
 
-        inline constexpr auto            kAudioExts = sortStrings(std::array<std::string_view, 11>{
+        inline constexpr auto            kAudioExts = sortStrings(std::array<std::string_view, 12>{
             "mp3",
             "flac",
             "wav",
             "ogg",
             "oga",
             "m4a",
+            "m4b",
             "aac",
             "opus",
             "wma",
@@ -79,7 +80,7 @@ namespace loaf {
         inline constexpr SClassifyResult kDesktopResult{"file", "application-x-desktop", "application", false};
         inline constexpr SClassifyResult kAppResult{"file", "application-x-executable", "application", false};
 
-        inline constexpr auto            kClassifyTable = sortClassifyTable(std::array<std::pair<std::string_view, SClassifyResult>, 146>{{
+        inline constexpr auto            kClassifyTable = sortClassifyTable(std::array<std::pair<std::string_view, SClassifyResult>, 154>{{
             // Images
             {"png", kImageResult},
             {"jpg", kImageResult},
@@ -94,6 +95,7 @@ namespace loaf {
             {"svg", kImageResult},
             {"svgz", kImageResult},
             {"kra", kImageResult},
+            {"krz", kImageResult},
             {"ora", kImageResult},
             {"tiff", kImageResult},
             {"tif", kImageResult},
@@ -103,6 +105,12 @@ namespace loaf {
             {"jxl", kImageResult},
             {"xcf", kImageResult},
             {"psd", kImageResult},
+            {"psb", kImageResult},
+            {"afphoto", kImageResult},
+            {"afdesign", kImageResult},
+            {"afpub", kImageResult},
+            {"clip", kImageResult},
+            {"pdn", kImageResult},
             {"raw", kImageResult},
             {"cr2", kImageResult},
             {"nef", kImageResult},
@@ -135,6 +143,7 @@ namespace loaf {
             {"ogg", kAudioResult},
             {"oga", kAudioResult},
             {"m4a", kAudioResult},
+            {"m4b", kAudioResult},
             {"aac", kAudioResult},
             {"opus", kAudioResult},
             {"wma", kAudioResult},

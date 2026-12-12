@@ -9,30 +9,58 @@ import Loaf.Components
 Flickable {
     id: root
 
+    required property Theme appTheme
     required property string previewHtml
-    required property bool nowrapCode
+    required property var previewProperties
+    required property bool codeLike
+    required property bool isMarkdown
+
+    signal linkRequested(string link)
 
     clip: true
-    contentWidth: Math.max(width, previewText.implicitWidth + 24)
-    contentHeight: Math.max(height, previewText.implicitHeight + 24)
+    contentWidth: root.codeLike ? Math.max(width, contentCol.implicitWidth + 24) : width
+    contentHeight: Math.max(height, contentCol.implicitHeight + 24)
     boundsBehavior: Flickable.StopAtBounds
 
     ScrollBar.vertical: LoafScrollBar {
         policy: ScrollBar.AsNeeded
     }
     ScrollBar.horizontal: LoafScrollBar {
-        policy: ScrollBar.AsNeeded
+        policy: root.codeLike ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
     }
 
-    Text {
-        id: previewText
+    Column {
+        id: contentCol
         x: 12
         y: 12
-        text: root.previewHtml
-        textFormat: Text.RichText
-        color: theme.textMain
-        font.pixelSize: theme.fs(13)
-        wrapMode: root.nowrapCode ? Text.NoWrap : Text.Wrap
-        width: root.nowrapCode ? implicitWidth : root.width - 24
+        width: root.codeLike ? Math.max(root.width - 24, previewText.implicitWidth) : Math.max(0, root.width - 24)
+        spacing: 10
+
+        QuickLookPropertiesCard {
+            width: parent.width
+            appTheme: root.appTheme
+            properties: root.previewProperties
+        }
+
+        Text {
+            id: previewText
+            width: root.codeLike ? Math.max(parent.width, implicitWidth) : parent.width
+            visible: root.previewHtml.length > 0
+            text: root.previewHtml
+            textFormat: Text.RichText
+            color: root.appTheme.textMain
+            font.pixelSize: root.appTheme.fs(13)
+            font.family: root.codeLike ? root.appTheme.monoFont : root.appTheme.fontFamily
+            wrapMode: root.codeLike ? Text.NoWrap : Text.Wrap
+            lineHeight: root.isMarkdown ? 1.35 : 1.2
+            onLinkActivated: function (link) {
+                root.linkRequested(link);
+            }
+
+            HoverHandler {
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                cursorShape: previewText.hoveredLink.length > 0 ? Qt.PointingHandCursor : Qt.ArrowCursor
+            }
+        }
     }
 }

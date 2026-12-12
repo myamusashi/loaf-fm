@@ -47,6 +47,7 @@ namespace loaf {
         [[nodiscard]] QString itemInfo(const QString& path) const;
         [[nodiscard]] QString quickLook(const QString& path) const;
         void                  startQuickLook(const QString& path);
+        void                  startQuickLookLink(const QString& sourcePath, const QString& target);
         void                  startDirSize(const QString& key, const QString& pathsJson);
         void                  startItemDetails(const QString& path);
 
@@ -61,6 +62,7 @@ namespace loaf {
         void dirSizeReady(const QString& key, const QString& json);
         void itemDetailsReady(const QString& path, const QString& json);
         void quickLookReady(const QString& path, const QString& json);
+        void quickLookLinkResolved(const QString& sourcePath, const QString& resolvedPath);
         void permissionsChanged(const QString& path, const QString& error);
         void templateCreated(const QString& destDir, const QString& createdPath, const QString& error);
 

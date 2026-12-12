@@ -25,6 +25,7 @@ class CFileInfoProviderTest : public QObject {
     void headIsBounded();
     void recursivePermissionsKeepFileExecBits();
     void formatsPermissionsAndParsesExifFields();
+    void quickLookKindsFolderDocumentAndLinks();
 };
 
 void CFileInfoProviderTest::modes() {
@@ -121,6 +122,77 @@ void CFileInfoProviderTest::formatsPermissionsAndParsesExifFields() {
     QCOMPARE(out["iso"], std::string("800"));
     QCOMPARE(out["aperture"], std::string("f/2.8"));
     QCOMPARE(out["dimensions"], std::string("8192 x 5464"));
+}
+
+void CFileInfoProviderTest::quickLookKindsFolderDocumentAndLinks() {
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+    const std::filesystem::path root(tempDir.path().toStdString());
+    std::filesystem::create_directories(root / "zeta_dir");
+    std::filesystem::create_directories(root / "alpha_dir");
+    std::filesystem::create_directories(root / "alpha_dir" / "nested");
+    {
+        std::ofstream(root / "beta.txt") << "hello";
+        std::ofstream(root / "anim.gif", std::ios::binary) << "GIF89a";
+        std::ofstream(root / "clip.mp4", std::ios::binary) << "0000";
+        std::ofstream(root / "song.m4b", std::ios::binary) << "0000";
+        std::ofstream(root / "Makefile") << "all:\n\techo ok\n";
+        std::ofstream(root / "note.md") << "# Note\n";
+        std::ofstream(root / "doc.pdf", std::ios::binary) << "%PDF-1.4\n"
+                                                             "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"
+                                                             "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n"
+                                                             "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 300] >>\nendobj\n"
+                                                             "xref\n0 4\n"
+                                                             "0000000000 65535 f \n"
+                                                             "0000000009 00000 n \n"
+                                                             "0000000058 00000 n \n"
+                                                             "0000000115 00000 n \n"
+                                                             "trailer\n<< /Size 4 /Root 1 0 R >>\n"
+                                                             "startxref\n190\n%%EOF\n";
+    }
+
+    const SQuickLook folderQl = CQuickLookProvider::quickLook(root);
+    QCOMPARE(folderQl.kind, std::string("folder"));
+    QVERIFY(!folderQl.truncated);
+    QVERIFY(folderQl.entries.size() >= 8U);
+    // Folders sort first case-insensitively and non-recursively.
+    QCOMPARE(folderQl.entries[0].name, std::string("alpha_dir"));
+    QVERIFY(folderQl.entries[0].isDir);
+    QCOMPARE(folderQl.entries[1].name, std::string("zeta_dir"));
+    QVERIFY(folderQl.entries[1].isDir);
+
+    const SQuickLook gifQl = CQuickLookProvider::quickLook(root / "anim.gif");
+    QCOMPARE(gifQl.kind, std::string("gif"));
+    QVERIFY(!gifQl.mediaUrl.empty());
+
+    const SQuickLook videoQl = CQuickLookProvider::quickLook(root / "clip.mp4");
+    QCOMPARE(videoQl.kind, std::string("video"));
+    QVERIFY(!videoQl.mediaUrl.empty());
+    QVERIFY(!videoQl.thumbId.empty());
+
+    const SQuickLook audioQl = CQuickLookProvider::quickLook(root / "song.m4b");
+    QCOMPARE(audioQl.kind, std::string("audio"));
+    QVERIFY(!audioQl.mediaUrl.empty());
+
+    const SQuickLook pdfQl = CQuickLookProvider::quickLook(root / "doc.pdf");
+    QCOMPARE(pdfQl.kind, std::string("document"));
+    QCOMPARE(pdfQl.pageCount, 1U);
+    QVERIFY(!pdfQl.thumbId.empty());
+
+    const SQuickLook makeQl = CQuickLookProvider::quickLook(root / "Makefile");
+    QCOMPARE(makeQl.kind, std::string("text"));
+    QCOMPARE(makeQl.language, std::string("shell"));
+
+    QCOMPARE(CQuickLookProvider::previewLanguageName(".gitignore", ""), std::string_view("yaml"));
+    QCOMPARE(CQuickLookProvider::previewLanguageName("patch.diff", "diff"), std::string_view("diff"));
+    QCOMPARE(CQuickLookProvider::previewLanguageName("boot.asm", "asm"), std::string_view("asm"));
+    QCOMPARE(CQuickLookProvider::previewLanguageName("run.pl", "pl"), std::string_view("perl"));
+    QCOMPARE(CQuickLookProvider::previewLanguageName("hero.gd", "gd"), std::string_view("python"));
+
+    const std::string resolved = CQuickLookProvider::resolveNoteLink(root / "beta.txt", "note#section");
+    QCOMPARE(resolved, (root / "note.md").string());
+    const std::string fallback = CQuickLookProvider::resolveNoteLink(root / "beta.txt", "missing");
+    QCOMPARE(fallback, (root / "missing.md").string());
 }
 
 QTEST_MAIN(CFileInfoProviderTest)

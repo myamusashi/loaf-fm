@@ -603,11 +603,28 @@ namespace loaf {
         o.insert(QStringLiteral("text"), QString::fromStdString(ql.text));
         o.insert(QStringLiteral("truncated"), ql.truncated);
         o.insert(QStringLiteral("image_url"), QString::fromStdString(ql.imageUrl));
+        o.insert(QStringLiteral("media_url"), QString::fromStdString(ql.mediaUrl));
         o.insert(QStringLiteral("thumb_id"), QString::fromStdString(ql.thumbId));
         o.insert(QStringLiteral("size_str"), QString::fromStdString(ql.sizeStr));
         o.insert(QStringLiteral("modified"), static_cast<qint64>(ql.modified));
         o.insert(QStringLiteral("mime"), QString::fromStdString(ql.mime));
         o.insert(QStringLiteral("note"), QString::fromStdString(ql.note));
+        o.insert(QStringLiteral("title"), QString::fromStdString(ql.title));
+        o.insert(QStringLiteral("artist"), QString::fromStdString(ql.artist));
+        o.insert(QStringLiteral("album"), QString::fromStdString(ql.album));
+        o.insert(QStringLiteral("page_count"), static_cast<qint64>(ql.pageCount));
+        QJsonArray entriesArr;
+        for (const SQuickLookEntry& entry : ql.entries) {
+            QJsonObject eo;
+            eo.insert(QStringLiteral("name"), QString::fromStdString(entry.name));
+            eo.insert(QStringLiteral("path"), QString::fromStdString(entry.path));
+            eo.insert(QStringLiteral("is_dir"), entry.isDir);
+            eo.insert(QStringLiteral("icon"), QString::fromStdString(entry.icon));
+            eo.insert(QStringLiteral("thumb_id"), QString::fromStdString(entry.thumbId));
+            eo.insert(QStringLiteral("image_url"), QString::fromStdString(entry.imageUrl));
+            entriesArr.append(eo);
+        }
+        o.insert(QStringLiteral("entries"), entriesArr);
         return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
     }
 
@@ -616,6 +633,14 @@ namespace loaf {
         runInteractive([this, token, path]() {
             const QString json = quickLook(path);
             CGuiDispatcher::post(token, [this, path, json]() { emit quickLookReady(path, json); });
+        });
+    }
+
+    void CFileOperationsController::startQuickLookLink(const QString& sourcePath, const QString& target) {
+        const auto token = mDispatcher.token();
+        runInteractive([this, token, sourcePath, target]() {
+            const QString resolved = QString::fromStdString(CQuickLookProvider::resolveNoteLink(std::filesystem::path(sourcePath.toStdString()), target.toStdString()));
+            CGuiDispatcher::post(token, [this, sourcePath, resolved]() { emit quickLookLinkResolved(sourcePath, resolved); });
         });
     }
 
