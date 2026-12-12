@@ -319,10 +319,10 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/desktop/ExternalThumbnailerRunner.cpp
     cpp/src/desktop/FfmpegThumbnailRenderer.hpp
     cpp/src/desktop/FfmpegThumbnailRenderer.cpp
-    cpp/src/desktop/MupdfDocument.hpp
-    cpp/src/desktop/MupdfDocument.cpp
-    cpp/src/desktop/MupdfThumbnailRenderer.hpp
-    cpp/src/desktop/MupdfThumbnailRenderer.cpp
+    cpp/src/desktop/mupdf/MupdfDocument.hpp
+    cpp/src/desktop/mupdf/MupdfDocument.cpp
+    cpp/src/desktop/mupdf/MupdfThumbnailRenderer.hpp
+    cpp/src/desktop/mupdf/MupdfThumbnailRenderer.cpp
     cpp/src/desktop/DocumentPageProvider.hpp
     cpp/src/desktop/DocumentPageProvider.cpp
     cpp/src/desktop/AudioMetadataReader.hpp
@@ -409,12 +409,12 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/ui/PickerController.cpp
     cpp/src/ui/PropertiesController.hpp
     cpp/src/ui/PropertiesController.cpp
-    cpp/src/ui/QuickLookFormatter.hpp
-    cpp/src/ui/QuickLookFormatter.cpp
-    cpp/src/ui/QuickLookHighlighter.hpp
-    cpp/src/ui/QuickLookHighlighter.cpp
-    cpp/src/ui/QuickLookMarkdown.hpp
-    cpp/src/ui/QuickLookMarkdown.cpp
+    cpp/src/ui/quicklook/QuickLookFormatter.hpp
+    cpp/src/ui/quicklook/QuickLookFormatter.cpp
+    cpp/src/ui/quicklook/QuickLookHighlighter.hpp
+    cpp/src/ui/quicklook/QuickLookHighlighter.cpp
+    cpp/src/ui/quicklook/QuickLookMarkdown.hpp
+    cpp/src/ui/quicklook/QuickLookMarkdown.cpp
     cpp/src/ui/SessionController.hpp
     cpp/src/ui/SessionController.cpp
     cpp/src/ui/sidebar/SidebarModel.hpp
@@ -563,26 +563,26 @@ qt_add_qml_module(loaf_qml_components
         qml/components/ExpressiveSpinner.qml
         qml/components/InlineRename.qml
         qml/components/LazyOverlayLoader.qml
-        qml/components/LoafButton.qml
-        qml/components/LoafButtonGroup.qml
-        qml/components/LoafCheckBox.qml
-        qml/components/LoafDialog.qml
-        qml/components/LoafIcon.qml
-        qml/components/LoafListGroup.qml
-        qml/components/LoafListRow.qml
-        qml/components/LoafMenu.qml
-        qml/components/LoafMenuItem.qml
-        qml/components/LoafPopup.qml
-        qml/components/LoafQrCode.qml
-        qml/components/LoafRadio.qml
-        qml/components/LoafScrollBar.qml
-        qml/components/LoafSegmented.qml
-        qml/components/LoafSelect.qml
-        qml/components/LoafSlider.qml
-        qml/components/LoafSwitch.qml
-        qml/components/LoafTextField.qml
-        qml/components/LoafTextPrompt.qml
-        qml/components/LoafTooltip.qml
+        qml/components/loaf/LoafButton.qml
+        qml/components/loaf/LoafButtonGroup.qml
+        qml/components/loaf/LoafCheckBox.qml
+        qml/components/loaf/LoafDialog.qml
+        qml/components/loaf/LoafIcon.qml
+        qml/components/loaf/LoafListGroup.qml
+        qml/components/loaf/LoafListRow.qml
+        qml/components/loaf/LoafMenu.qml
+        qml/components/loaf/LoafMenuItem.qml
+        qml/components/loaf/LoafPopup.qml
+        qml/components/loaf/LoafQrCode.qml
+        qml/components/loaf/LoafRadio.qml
+        qml/components/loaf/LoafScrollBar.qml
+        qml/components/loaf/LoafSegmented.qml
+        qml/components/loaf/LoafSelect.qml
+        qml/components/loaf/LoafSlider.qml
+        qml/components/loaf/LoafSwitch.qml
+        qml/components/loaf/LoafTextField.qml
+        qml/components/loaf/LoafTextPrompt.qml
+        qml/components/loaf/LoafTooltip.qml
         qml/components/PathBar.qml
         qml/components/PopInBehavior.qml
         qml/components/SectionHeader.qml
@@ -602,12 +602,12 @@ qt_add_qml_module(loaf_qml_filepane
     DEPENDENCIES Loaf.Core Loaf.Theme Loaf.Shaders Loaf.Components M3Shapes
     QML_FILES
         qml/filepane/ColumnPickerDialog.qml
-        qml/filepane/FileGridCard.qml
-        qml/filepane/FileGridView.qml
+        qml/filepane/grid/FileGridCard.qml
+        qml/filepane/grid/FileGridView.qml
         qml/filepane/FileGroupedGridView.qml
-        qml/filepane/FileListHeader.qml
-        qml/filepane/FileListRow.qml
-        qml/filepane/FileListView.qml
+        qml/filepane/list/FileListHeader.qml
+        qml/filepane/list/FileListRow.qml
+        qml/filepane/list/FileListView.qml
         qml/filepane/FilePane.qml
         qml/filepane/FilePaneEmptyState.qml
         qml/filepane/FilePaneHeader.qml
@@ -628,32 +628,32 @@ qt_add_qml_module(loaf_qml_dialogs
         qml/dialogs/BatchRenameDialog.qml
         qml/dialogs/ConfirmDialog.qml
         qml/dialogs/ConflictDialog.qml
-        qml/dialogs/CustomizeContextMenuDialog.qml
-        qml/dialogs/CustomizeSidebarDialog.qml
+        qml/dialogs/customize/CustomizeContextMenuDialog.qml
+        qml/dialogs/customize/CustomizeSidebarDialog.qml
         qml/dialogs/IconPickerDialog.qml
         qml/dialogs/MainTextPrompts.qml
         qml/dialogs/NetworkDriveDialog.qml
         qml/dialogs/PasswordDialog.qml
         qml/dialogs/PlaceEditDialog.qml
-        qml/dialogs/PropertiesChecksumsTab.qml
-        qml/dialogs/PropertiesDetailsTab.qml
-        qml/dialogs/PropertiesDialog.qml
-        qml/dialogs/PropertiesHeroCard.qml
-        qml/dialogs/PropertiesInfoRow.qml
-        qml/dialogs/PropertiesOpenWithTab.qml
-        qml/dialogs/PropertiesOverviewTab.qml
-        qml/dialogs/PropertiesPermissionsTab.qml
-        qml/dialogs/PropertiesStatTile.qml
-        qml/dialogs/PropertiesStorageTab.qml
-        qml/dialogs/QuickLook.qml
-        qml/dialogs/QuickLookDocumentView.qml
-        qml/dialogs/QuickLookFallbackView.qml
-        qml/dialogs/QuickLookFolderView.qml
-        qml/dialogs/QuickLookImageView.qml
-        qml/dialogs/QuickLookMediaControls.qml
-        qml/dialogs/QuickLookMediaView.qml
-        qml/dialogs/QuickLookPropertiesCard.qml
-        qml/dialogs/QuickLookTextView.qml
+        qml/dialogs/properties/PropertiesChecksumsTab.qml
+        qml/dialogs/properties/PropertiesDetailsTab.qml
+        qml/dialogs/properties/PropertiesDialog.qml
+        qml/dialogs/properties/PropertiesHeroCard.qml
+        qml/dialogs/properties/PropertiesInfoRow.qml
+        qml/dialogs/properties/PropertiesOpenWithTab.qml
+        qml/dialogs/properties/PropertiesOverviewTab.qml
+        qml/dialogs/properties/PropertiesPermissionsTab.qml
+        qml/dialogs/properties/PropertiesStatTile.qml
+        qml/dialogs/properties/PropertiesStorageTab.qml
+        qml/dialogs/quicklook/QuickLook.qml
+        qml/dialogs/quicklook/QuickLookDocumentView.qml
+        qml/dialogs/quicklook/QuickLookFallbackView.qml
+        qml/dialogs/quicklook/QuickLookFolderView.qml
+        qml/dialogs/quicklook/QuickLookImageView.qml
+        qml/dialogs/quicklook/QuickLookMediaControls.qml
+        qml/dialogs/quicklook/QuickLookMediaView.qml
+        qml/dialogs/quicklook/QuickLookPropertiesCard.qml
+        qml/dialogs/quicklook/QuickLookTextView.qml
         qml/dialogs/ShareLinkDialog.qml
         qml/dialogs/SymlinkDialog.qml
 )
@@ -705,24 +705,24 @@ qt_add_qml_module(loaf_qml_app
         qml/app/GlobalShortcuts.qml
         qml/app/OperationsPanel.qml
         qml/app/OverlayHost.qml
-        qml/app/PCView.qml
-        qml/app/PcCustomizePanel.qml
-        qml/app/PcFrequentSection.qml
-        qml/app/PcHeroHeader.qml
-        qml/app/PcNetworkSection.qml
-        qml/app/PcPlacesSection.qml
-        qml/app/PickerFooter.qml
-        qml/app/PickerOverwriteDialog.qml
-        qml/app/PickerSearchBox.qml
-        qml/app/PickerWindow.qml
+        qml/app/pc/PCView.qml
+        qml/app/pc/PcCustomizePanel.qml
+        qml/app/pc/PcFrequentSection.qml
+        qml/app/pc/PcHeroHeader.qml
+        qml/app/pc/PcNetworkSection.qml
+        qml/app/pc/PcPlacesSection.qml
+        qml/app/picker/PickerFooter.qml
+        qml/app/picker/PickerOverwriteDialog.qml
+        qml/app/picker/PickerSearchBox.qml
+        qml/app/picker/PickerWindow.qml
         qml/app/RemoteCard.qml
-        qml/app/SearchBar.qml
-        qml/app/SearchSettingsMenu.qml
-        qml/app/Sidebar.qml
-        qml/app/SidebarHeaderToggle.qml
-        qml/app/SidebarRailButton.qml
-        qml/app/SidebarResizeHandle.qml
-        qml/app/SidebarSectionDivider.qml
+        qml/app/search/SearchBar.qml
+        qml/app/search/SearchSettingsMenu.qml
+        qml/app/sidebar/Sidebar.qml
+        qml/app/sidebar/SidebarHeaderToggle.qml
+        qml/app/sidebar/SidebarRailButton.qml
+        qml/app/sidebar/SidebarResizeHandle.qml
+        qml/app/sidebar/SidebarSectionDivider.qml
         qml/app/TabStrip.qml
         qml/app/Toast.qml
         qml/app/TopToolbar.qml

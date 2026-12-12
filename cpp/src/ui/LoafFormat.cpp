@@ -1,6 +1,6 @@
 #include "LoafFormat.hpp"
 
-#include "QuickLookFormatter.hpp"
+#include "quicklook/QuickLookFormatter.hpp"
 
 #include "qcoreapplication.h"
 #include "qdatetime.h"

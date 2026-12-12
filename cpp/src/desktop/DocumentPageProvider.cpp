@@ -2,7 +2,7 @@
 
 #include "../core/GuiDispatcher.hpp"
 #include "../core/Util.hpp"
-#include "MupdfDocument.hpp"
+#include "mupdf/MupdfDocument.hpp"
 #include "thumbnail/ThumbnailMemoryCache.hpp"
 
 #include "qfile.h"

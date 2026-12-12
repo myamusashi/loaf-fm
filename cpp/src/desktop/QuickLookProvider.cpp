@@ -7,7 +7,7 @@
 #include "../fs/file/FileClassifier.hpp"
 #include "AudioMetadataReader.hpp"
 #include "LayeredImageExtractor.hpp"
-#include "MupdfDocument.hpp"
+#include "mupdf/MupdfDocument.hpp"
 
 #include "qmimedatabase.h"
 #include "qstring.h"

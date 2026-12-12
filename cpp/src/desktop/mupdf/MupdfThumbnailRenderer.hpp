@@ -1,6 +1,6 @@
 #pragma once
 
-#include "thumbnail/ThumbnailRenderer.hpp"
+#include "../thumbnail/ThumbnailRenderer.hpp"
 
 #include <cstddef>
 

@@ -5,7 +5,7 @@
 #include "../ExternalThumbnailerRunner.hpp"
 #include "../FfmpegThumbnailRenderer.hpp"
 #include "../LayeredImageExtractor.hpp"
-#include "../MupdfThumbnailRenderer.hpp"
+#include "../mupdf/MupdfThumbnailRenderer.hpp"
 #include "ThumbnailDiskCache.hpp"
 #include "ThumbnailMemoryCache.hpp"
 #include "ThumbnailPngCodec.hpp"
