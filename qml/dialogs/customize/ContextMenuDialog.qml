@@ -112,6 +112,12 @@ Loaf.Dialog {
             shortcut: ""
         },
         {
+            id: "mount_image",
+            name: qsTr("Mount Disk Image"),
+            icon: "disc",
+            shortcut: ""
+        },
+        {
             id: "extract",
             name: qsTr("Extract"),
             icon: "archive",

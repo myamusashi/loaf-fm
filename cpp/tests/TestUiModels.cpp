@@ -323,13 +323,33 @@ namespace loaf {
             QVERIFY(model.indexOfId(QStringLiteral("section:drives")) >= 0);
             QCOMPARE(model.indexOfId(QStringLiteral("device:/dev/sda1")), -1);
 
-            // Picker mode hides section headers, pc, smb, and mtp drives.
-            model.rebuild(placesJson, drivesJson, true, true, {}, {}, customTabs);
+            // Picker mode hides section headers, pc, smb, and virtual mtp drives, while keeping gvfs-mtp and loop image mounts.
+            const QString extendedDrivesJson = QStringLiteral(
+                "[{\"device\":\"/dev/sda1\",\"name\":\"Root\",\"is_external\":false,\"is_mounted\":true,\"mount_point\":\"/\"},"
+                "{\"device\":\"/dev/sdb1\",\"name\":\"USB\",\"is_external\":true,\"is_mounted\":true,\"mount_point\":\"/media/usb\"},"
+                "{\"device\":\"mtp:1\",\"name\":\"Legacy Phone\",\"provider\":\"mtp\",\"is_external\":true,\"is_mounted\":false,\"mount_point\":\"\"},"
+                "{\"device\":\"mtp://Pixel_8/\",\"name\":\"Pixel "
+                "8\",\"provider\":\"gvfs-mtp\",\"is_external\":true,\"is_mounted\":true,\"mount_point\":\"/run/user/1000/gvfs/mtp:host=Pixel_8\"},"
+                "{\"device\":\"/dev/loop1\",\"name\":\"Ubuntu ISO\",\"provider\":\"loop\",\"is_external\":true,\"is_mounted\":true,\"mount_point\":\"/run/media/u/Ubuntu\"}]");
+            model.rebuild(placesJson, extendedDrivesJson, false, false, {}, {}, customTabs);
+            QCOMPARE(model.indexOfId(QStringLiteral("device:/dev/sda1")), -1);
+            const int gvfsRow = model.indexOfId(QStringLiteral("device:mtp://Pixel_8/"));
+            const int loopRow = model.indexOfId(QStringLiteral("device:/dev/loop1"));
+            QVERIFY(gvfsRow >= 0);
+            QVERIFY(loopRow >= 0);
+            QCOMPARE(model.entryAt(gvfsRow).value(QStringLiteral("icon")).toString(), QStringLiteral("device-mobile"));
+            QCOMPARE(model.entryAt(gvfsRow).value(QStringLiteral("system_icon")).toString(), QStringLiteral("phone-symbolic"));
+            QCOMPARE(model.entryAt(loopRow).value(QStringLiteral("icon")).toString(), QStringLiteral("disc"));
+            QCOMPARE(model.entryAt(loopRow).value(QStringLiteral("system_icon")).toString(), QStringLiteral("media-optical"));
+
+            model.rebuild(placesJson, extendedDrivesJson, true, true, {}, {}, customTabs);
             QCOMPARE(model.indexOfId(QStringLiteral("section:places")), -1);
             QCOMPARE(model.indexOfId(QStringLiteral("pc")), -1);
             QCOMPARE(model.indexOfId(QStringLiteral("device:mtp:1")), -1);
             QVERIFY(model.indexOfId(QStringLiteral("home")) >= 0);
             QVERIFY(model.indexOfId(QStringLiteral("device:/dev/sdb1")) >= 0);
+            QVERIFY(model.indexOfId(QStringLiteral("device:mtp://Pixel_8/")) >= 0);
+            QVERIFY(model.indexOfId(QStringLiteral("device:/dev/loop1")) >= 0);
         }
 
         void contextMenuControllerFilteringAndOrdering() {

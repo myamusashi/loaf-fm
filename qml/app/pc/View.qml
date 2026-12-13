@@ -207,6 +207,8 @@ Item {
         var mounted = pcView.isMounted(d);
         var external = d && d.is_external === true;
         var isMtp = d && d.provider === "mtp";
+        var isGvfsMtp = d && d.provider === "gvfs-mtp";
+        var isLoop = d && d.provider === "loop";
         var isVirtual = isMtp;
         var items = [];
 
@@ -228,7 +230,7 @@ Item {
                 }
             });
         }
-        if (mounted && !isVirtual && d.mount_point && d.mount_point.indexOf("/") === 0 && core.is_disk_usage_supported(d.mount_point)) {
+        if (mounted && !isVirtual && !isGvfsMtp && d.mount_point && d.mount_point.indexOf("/") === 0 && core.is_disk_usage_supported(d.mount_point)) {
             items.push({
                 "text": qsTr("Analyze Disk Usage"),
                 "icon": "chart-donut",
@@ -247,7 +249,16 @@ Item {
                 }
             });
         }
-        if (external && d.disk && !isVirtual) {
+        if (isLoop && d.disk) {
+            items.push({
+                "text": qsTr("Detach Image"),
+                "icon": "eject",
+                "separatorBefore": !mounted,
+                "action": function () {
+                    core.eject_drive(d.disk);
+                }
+            });
+        } else if (external && d.disk && !isVirtual && !isGvfsMtp) {
             items.push({
                 "text": qsTr("Eject (Safely Remove)"),
                 "icon": "eject",
@@ -257,7 +268,7 @@ Item {
                 }
             });
         }
-        if (d.is_encrypted && d.crypt_device && !isVirtual) {
+        if (d.is_encrypted && d.crypt_device && !isVirtual && !isGvfsMtp && !isLoop) {
             items.push({
                 "text": qsTr("Lock Encrypted Drive"),
                 "icon": "lock",
@@ -267,7 +278,7 @@ Item {
                 }
             });
         }
-        if (!isVirtual) {
+        if (!isVirtual && !isGvfsMtp && !isLoop) {
             items.push({
                 "text": qsTr("Rename"),
                 "icon": "pencil-simple",

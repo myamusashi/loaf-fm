@@ -253,13 +253,16 @@ namespace loaf {
         // Drives section
         QVariantList availableDrives;
         for (const QVariant& driveVar : mDrives) {
-            const QVariantMap drive    = driveVar.toMap();
-            const QString     provider = drive.value(QStringLiteral("provider")).toString();
-            const bool        isMtp    = provider == QLatin1StringView("mtp");
-            const bool        external = drive.value(QStringLiteral("is_external")).toBool();
-            if (pickerMode && isMtp)
+            const QVariantMap drive        = driveVar.toMap();
+            const QString     provider     = drive.value(QStringLiteral("provider")).toString();
+            const bool        isVirtualMtp = provider == QLatin1StringView("mtp");
+            const bool        isGvfsMtp    = provider == QLatin1StringView("gvfs-mtp");
+            const bool        isLoop       = provider == QLatin1StringView("loop");
+            const bool        isMtp        = isVirtualMtp || isGvfsMtp;
+            const bool        external     = drive.value(QStringLiteral("is_external")).toBool();
+            if (pickerMode && isVirtualMtp)
                 continue;
-            if (!showInternalDrives && !external && !isMtp)
+            if (!showInternalDrives && !external && !isMtp && !isLoop)
                 continue;
             const QString device  = drive.value(QStringLiteral("device")).toString();
             const QString name    = drive.value(QStringLiteral("name")).toString();
@@ -268,8 +271,11 @@ namespace loaf {
                 continue;
 
             const QString rawIcon  = drive.value(QStringLiteral("icon")).toString();
-            const QString iconName = !rawIcon.isEmpty() ? rawIcon : (isMtp ? QStringLiteral("device-mobile") : (external ? QStringLiteral("usb") : QStringLiteral("hard-drive")));
-            const QString sysIcon  = isMtp ? QStringLiteral("phone-symbolic") : (external ? QStringLiteral("drive-removable-media") : QStringLiteral("drive-harddisk"));
+            const QString iconName = !rawIcon.isEmpty() ?
+                rawIcon :
+                (isMtp ? QStringLiteral("device-mobile") : (isLoop ? QStringLiteral("disc") : (external ? QStringLiteral("usb") : QStringLiteral("hard-drive"))));
+            const QString sysIcon  = isMtp ? QStringLiteral("phone-symbolic") :
+                                             (isLoop ? QStringLiteral("media-optical") : (external ? QStringLiteral("drive-removable-media") : QStringLiteral("drive-harddisk")));
             availableDrives.append(QVariantMap{
                 {QStringLiteral("id"), QStringLiteral("device:") + device},
                 {QStringLiteral("kind"), QStringLiteral("device")},
