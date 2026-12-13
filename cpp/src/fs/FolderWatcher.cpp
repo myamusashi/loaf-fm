@@ -1,5 +1,6 @@
 #include "FolderWatcher.hpp"
 
+#include "qdbusconnection.h"
 #include "qloggingcategory.h"
 #include "qsocketnotifier.h"
 #include "qtimer.h"
@@ -188,6 +189,13 @@ namespace loaf {
             mMountNotifier = new QSocketNotifier(mMountInfoFd.get(), QSocketNotifier::Exception, this);
             connect(mMountNotifier, &QSocketNotifier::activated, this, &CDeviceWatcher::onMountInfoChanged);
         }
+
+        if (QDBusConnection sysBus = QDBusConnection::systemBus(); sysBus.isConnected()) {
+            sysBus.connect(QStringLiteral("org.freedesktop.UDisks2"), QStringLiteral("/org/freedesktop/UDisks2"), QStringLiteral("org.freedesktop.DBus.ObjectManager"),
+                           QStringLiteral("InterfacesAdded"), this, SLOT(onUdisksChanged()));
+            sysBus.connect(QStringLiteral("org.freedesktop.UDisks2"), QStringLiteral("/org/freedesktop/UDisks2"), QStringLiteral("org.freedesktop.DBus.ObjectManager"),
+                           QStringLiteral("InterfacesRemoved"), this, SLOT(onUdisksChanged()));
+        }
     }
 
     CDeviceWatcher::~CDeviceWatcher() {
@@ -211,6 +219,11 @@ namespace loaf {
         ::lseek(mMountInfoFd.get(), 0, SEEK_SET);
         drainFd(mMountInfoFd.get());
         mDebounceTimer->start();
+    }
+
+    void CDeviceWatcher::onUdisksChanged() {
+        if (mDebounceTimer != nullptr)
+            mDebounceTimer->start();
     }
 
 } // namespace loaf

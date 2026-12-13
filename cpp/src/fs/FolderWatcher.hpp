@@ -67,6 +67,7 @@ namespace loaf {
       private slots:
         void onInotifyReadable();
         void onMountInfoChanged();
+        void onUdisksChanged();
 
       private:
         CScopedFd        mInotifyFd;

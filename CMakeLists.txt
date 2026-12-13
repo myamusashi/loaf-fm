@@ -361,6 +361,8 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/desktop/DesktopIntegration.cpp
     cpp/src/desktop/UdisksClient.hpp
     cpp/src/desktop/UdisksClient.cpp
+    cpp/src/desktop/DiskImageService.hpp
+    cpp/src/desktop/DiskImageService.cpp
     cpp/src/desktop/DriveManager.hpp
     cpp/src/desktop/DriveManager.cpp
     cpp/src/desktop/FileInfoProvider.hpp

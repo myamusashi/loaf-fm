@@ -1,6 +1,7 @@
 #include "UdisksClient.hpp"
 
 #include "../core/Message.hpp"
+#include "../core/ScopedFd.hpp"
 
 #include "qbytearray.h"
 #include "qcoreapplication.h"
@@ -10,12 +11,15 @@
 #include "qdbusextratypes.h"
 #include "qdbusmessage.h"
 #include "qdbuspendingcall.h"
+#include "qdbusunixfiledescriptor.h"
 #include "qlist.h"
 #include "qmetaobject.h"
 #include "qpointer.h"
 #include "qstring.h"
 #include "qthread.h"
 #include "qvariant.h"
+
+#include <fcntl.h>
 
 #include <cctype>
 #include <filesystem>
@@ -137,6 +141,90 @@ namespace loaf {
             return device.starts_with("/dev/");
         }
 
+        std::string resolveBlockObjectPath(std::string_view deviceOrObj) {
+            if (deviceOrObj.starts_with("/org/freedesktop/UDisks2/block_devices/"))
+                return std::string(deviceOrObj);
+            if (isValidBlockDevice(deviceOrObj))
+                return CUdisksClient::blockObjectPath(deviceOrObj);
+            return {};
+        }
+
+        TResult<SUdisksSnapshot> parseManagedObjectsReply(const QDBusMessage& reply) {
+            if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty())
+                return std::unexpected(mapDbusError(reply, EMessageKey::DriveErrorUdisksFailed));
+
+            const QVariant first = reply.arguments().constFirst();
+            if (first.userType() != qMetaTypeId<QDBusArgument>())
+                return std::unexpected(SError::io(SMessage::key(EMessageKey::DriveErrorUdisksFailed).toJsonString()));
+
+            SUdisksSnapshot     snapshot;
+            const QDBusArgument rootArg = first.value<QDBusArgument>();
+            rootArg.beginMap();
+            while (!rootArg.atEnd()) {
+                rootArg.beginMapEntry();
+                QDBusObjectPath objPath;
+                rootArg >> objPath;
+
+                QMap<QString, QVariantMap> ifaces;
+                rootArg.beginMap();
+                while (!rootArg.atEnd()) {
+                    rootArg.beginMapEntry();
+                    QString     ifaceName;
+                    QVariantMap props;
+                    rootArg >> ifaceName >> props;
+                    ifaces.insert(ifaceName, std::move(props));
+                    rootArg.endMapEntry();
+                }
+                rootArg.endMap();
+                rootArg.endMapEntry();
+
+                const std::string pathStr = objPath.path().toStdString();
+                if (const auto driveIt = ifaces.constFind(QStringLiteral("org.freedesktop.UDisks2.Drive")); driveIt != ifaces.constEnd()) {
+                    const QVariantMap& p = driveIt.value();
+                    SUdisksDrive       drv;
+                    drv.objectPath     = pathStr;
+                    drv.model          = p.value(QStringLiteral("Model")).toString().toStdString();
+                    drv.connectionBus  = p.value(QStringLiteral("ConnectionBus")).toString().toStdString();
+                    drv.removable      = p.value(QStringLiteral("Removable")).toBool();
+                    drv.mediaRemovable = p.value(QStringLiteral("MediaRemovable")).toBool();
+                    drv.ejectable      = p.value(QStringLiteral("Ejectable")).toBool();
+                    snapshot.drives.emplace(pathStr, std::move(drv));
+                }
+
+                if (const auto blockIt = ifaces.constFind(QStringLiteral("org.freedesktop.UDisks2.Block")); blockIt != ifaces.constEnd()) {
+                    const QVariantMap& p = blockIt.value();
+                    SUdisksBlock       blk;
+                    blk.objectPath        = pathStr;
+                    blk.device            = demarshalBytePath(p.value(QStringLiteral("Device")));
+                    blk.drivePath         = demarshalObjectPath(p.value(QStringLiteral("Drive")));
+                    blk.cryptoBackingPath = demarshalObjectPath(p.value(QStringLiteral("CryptoBackingDevice")));
+                    blk.idLabel           = p.value(QStringLiteral("IdLabel")).toString().toStdString();
+                    blk.idType            = p.value(QStringLiteral("IdType")).toString().toStdString();
+                    blk.idUsage           = p.value(QStringLiteral("IdUsage")).toString().toStdString();
+                    blk.size              = p.value(QStringLiteral("Size")).toULongLong();
+                    blk.hasPartitionTable = ifaces.contains(QStringLiteral("org.freedesktop.UDisks2.PartitionTable"));
+
+                    if (const auto loopIt = ifaces.constFind(QStringLiteral("org.freedesktop.UDisks2.Loop")); loopIt != ifaces.constEnd()) {
+                        blk.isLoop          = true;
+                        blk.loopBackingFile = demarshalBytePath(loopIt.value().value(QStringLiteral("BackingFile")));
+                    }
+                    if (const auto partIt = ifaces.constFind(QStringLiteral("org.freedesktop.UDisks2.Partition")); partIt != ifaces.constEnd())
+                        blk.partitionTablePath = demarshalObjectPath(partIt.value().value(QStringLiteral("Table")));
+                    if (const auto fsIt = ifaces.constFind(QStringLiteral("org.freedesktop.UDisks2.Filesystem")); fsIt != ifaces.constEnd()) {
+                        blk.hasFilesystem = true;
+                        blk.mountPoints   = demarshalBytePathList(fsIt.value().value(QStringLiteral("MountPoints")));
+                    }
+                    if (const auto encIt = ifaces.constFind(QStringLiteral("org.freedesktop.UDisks2.Encrypted")); encIt != ifaces.constEnd()) {
+                        blk.hasEncrypted  = true;
+                        blk.cleartextPath = demarshalObjectPath(encIt.value().value(QStringLiteral("CleartextDevice")));
+                    }
+                    snapshot.blocks.push_back(std::move(blk));
+                }
+            }
+            rootArg.endMap();
+            return snapshot;
+        }
+
         void asyncSystemCall(QDBusMessage msg, int timeoutMs, std::move_only_function<void(const QDBusMessage&)> onReply) {
             QCoreApplication* app = QCoreApplication::instance();
             if (app == nullptr) {
@@ -217,76 +305,17 @@ namespace loaf {
         const QDBusMessage msg =
             QDBusMessage::createMethodCall(udisksService(), udisksRootPath(), QStringLiteral("org.freedesktop.DBus.ObjectManager"), QStringLiteral("GetManagedObjects"));
         const QDBusMessage reply = bus.call(msg, QDBus::Block, kListTimeoutMs);
-        if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty())
-            return std::unexpected(mapDbusError(reply, EMessageKey::DriveErrorUdisksFailed));
+        return parseManagedObjectsReply(reply);
+    }
 
-        const QVariant first = reply.arguments().constFirst();
-        if (first.userType() != qMetaTypeId<QDBusArgument>())
-            return std::unexpected(SError::io(SMessage::key(EMessageKey::DriveErrorUdisksFailed).toJsonString()));
-
-        SUdisksSnapshot     snapshot;
-        const QDBusArgument rootArg = first.value<QDBusArgument>();
-        rootArg.beginMap();
-        while (!rootArg.atEnd()) {
-            rootArg.beginMapEntry();
-            QDBusObjectPath objPath;
-            rootArg >> objPath;
-
-            QMap<QString, QVariantMap> ifaces;
-            rootArg.beginMap();
-            while (!rootArg.atEnd()) {
-                rootArg.beginMapEntry();
-                QString     ifaceName;
-                QVariantMap props;
-                rootArg >> ifaceName >> props;
-                ifaces.insert(ifaceName, std::move(props));
-                rootArg.endMapEntry();
-            }
-            rootArg.endMap();
-            rootArg.endMapEntry();
-
-            const std::string pathStr = objPath.path().toStdString();
-            if (const auto driveIt = ifaces.constFind(QStringLiteral("org.freedesktop.UDisks2.Drive")); driveIt != ifaces.constEnd()) {
-                const QVariantMap& p = driveIt.value();
-                SUdisksDrive       drv;
-                drv.objectPath     = pathStr;
-                drv.model          = p.value(QStringLiteral("Model")).toString().toStdString();
-                drv.connectionBus  = p.value(QStringLiteral("ConnectionBus")).toString().toStdString();
-                drv.removable      = p.value(QStringLiteral("Removable")).toBool();
-                drv.mediaRemovable = p.value(QStringLiteral("MediaRemovable")).toBool();
-                drv.ejectable      = p.value(QStringLiteral("Ejectable")).toBool();
-                snapshot.drives.emplace(pathStr, std::move(drv));
-            }
-
-            if (const auto blockIt = ifaces.constFind(QStringLiteral("org.freedesktop.UDisks2.Block")); blockIt != ifaces.constEnd()) {
-                const QVariantMap& p = blockIt.value();
-                SUdisksBlock       blk;
-                blk.objectPath        = pathStr;
-                blk.device            = demarshalBytePath(p.value(QStringLiteral("Device")));
-                blk.drivePath         = demarshalObjectPath(p.value(QStringLiteral("Drive")));
-                blk.cryptoBackingPath = demarshalObjectPath(p.value(QStringLiteral("CryptoBackingDevice")));
-                blk.idLabel           = p.value(QStringLiteral("IdLabel")).toString().toStdString();
-                blk.idType            = p.value(QStringLiteral("IdType")).toString().toStdString();
-                blk.idUsage           = p.value(QStringLiteral("IdUsage")).toString().toStdString();
-                blk.size              = p.value(QStringLiteral("Size")).toULongLong();
-                blk.isLoop            = ifaces.contains(QStringLiteral("org.freedesktop.UDisks2.Loop"));
-                blk.hasPartitionTable = ifaces.contains(QStringLiteral("org.freedesktop.UDisks2.PartitionTable"));
-
-                if (const auto partIt = ifaces.constFind(QStringLiteral("org.freedesktop.UDisks2.Partition")); partIt != ifaces.constEnd())
-                    blk.partitionTablePath = demarshalObjectPath(partIt.value().value(QStringLiteral("Table")));
-                if (const auto fsIt = ifaces.constFind(QStringLiteral("org.freedesktop.UDisks2.Filesystem")); fsIt != ifaces.constEnd()) {
-                    blk.hasFilesystem = true;
-                    blk.mountPoints   = demarshalBytePathList(fsIt.value().value(QStringLiteral("MountPoints")));
-                }
-                if (const auto encIt = ifaces.constFind(QStringLiteral("org.freedesktop.UDisks2.Encrypted")); encIt != ifaces.constEnd()) {
-                    blk.hasEncrypted  = true;
-                    blk.cleartextPath = demarshalObjectPath(encIt.value().value(QStringLiteral("CleartextDevice")));
-                }
-                snapshot.blocks.push_back(std::move(blk));
-            }
-        }
-        rootArg.endMap();
-        return snapshot;
+    void CUdisksClient::startListObjects(std::move_only_function<void(TResult<SUdisksSnapshot>)> onFinished) {
+        QDBusMessage msg =
+            QDBusMessage::createMethodCall(udisksService(), udisksRootPath(), QStringLiteral("org.freedesktop.DBus.ObjectManager"), QStringLiteral("GetManagedObjects"));
+        asyncSystemCall(std::move(msg), kListTimeoutMs, [onFinished = std::move(onFinished)](const QDBusMessage& reply) mutable {
+            if (!onFinished)
+                return;
+            onFinished(parseManagedObjectsReply(reply));
+        });
     }
 
     TResult<std::string> CUdisksClient::mount(std::string_view device) {
@@ -398,6 +427,50 @@ namespace loaf {
         const QDBusMessage reply = bus.call(msg, QDBus::Block, kActionTimeoutMs);
         if (reply.type() != QDBusMessage::ReplyMessage)
             return std::unexpected(mapDbusError(reply, EMessageKey::DriveErrorRenameFailed));
+        return {};
+    }
+
+    TResult<std::string> CUdisksClient::loopSetup(std::string_view imagePath, bool readOnly) {
+        const std::string pathStr(imagePath);
+        CScopedFd         fd(::open(pathStr.c_str(), (readOnly ? O_RDONLY : O_RDWR) | O_CLOEXEC));
+        if (!fd.isValid())
+            return std::unexpected(SError::notFound(SMessage::key(EMessageKey::DriveErrorImageNotFound).toJsonString()));
+
+        QDBusConnection bus = QDBusConnection::systemBus();
+        if (!bus.isConnected())
+            return std::unexpected(SError::notFound(SMessage::key(EMessageKey::DriveErrorUdisksMissing).toJsonString()));
+
+        QDBusUnixFileDescriptor dbusFd(fd.get());
+        QVariantMap             opts;
+        opts.insert(QStringLiteral("read-only"), readOnly);
+        opts.insert(QStringLiteral("no-part-scan"), false);
+
+        QDBusMessage msg = makeMethod("/org/freedesktop/UDisks2/Manager", QStringLiteral("org.freedesktop.UDisks2.Manager"), QStringLiteral("LoopSetup"));
+        msg << QVariant::fromValue(dbusFd) << opts;
+        const QDBusMessage reply = bus.call(msg, QDBus::Block, kActionTimeoutMs);
+        if (reply.type() != QDBusMessage::ReplyMessage)
+            return std::unexpected(mapDbusError(reply, EMessageKey::DriveErrorLoopSetupFailed));
+
+        const std::string loopObj = reply.arguments().isEmpty() ? std::string{} : demarshalObjectPath(reply.arguments().constFirst());
+        if (loopObj.empty() || loopObj == "/")
+            return std::unexpected(SError::io(SMessage::key(EMessageKey::DriveErrorLoopSetupFailed).toJsonString()));
+        return loopObj;
+    }
+
+    TResult<void> CUdisksClient::loopDelete(std::string_view loopDevice) {
+        const std::string objPath = resolveBlockObjectPath(loopDevice);
+        if (objPath.empty())
+            return std::unexpected(SError::invalidArgument(SMessage::key(EMessageKey::DriveErrorBlockOnly).toJsonString()));
+
+        QDBusConnection bus = QDBusConnection::systemBus();
+        if (!bus.isConnected())
+            return std::unexpected(SError::notFound(SMessage::key(EMessageKey::DriveErrorUdisksMissing).toJsonString()));
+
+        QDBusMessage msg = makeMethod(objPath, QStringLiteral("org.freedesktop.UDisks2.Loop"), QStringLiteral("Delete"));
+        msg << QVariantMap{};
+        const QDBusMessage reply = bus.call(msg, QDBus::Block, kActionTimeoutMs);
+        if (reply.type() != QDBusMessage::ReplyMessage)
+            return std::unexpected(mapDbusError(reply, EMessageKey::DriveErrorLoopDeleteFailed));
         return {};
     }
 
@@ -538,6 +611,55 @@ namespace loaf {
                 return;
             if (reply.type() != QDBusMessage::ReplyMessage)
                 onFinished(std::unexpected(mapDbusError(reply, EMessageKey::DriveErrorRenameFailed)));
+            else
+                onFinished({});
+        });
+    }
+
+    void CUdisksClient::startLoopSetup(std::string imagePath, bool readOnly, std::move_only_function<void(TResult<std::string>)> onFinished) {
+        CScopedFd fd(::open(imagePath.c_str(), (readOnly ? O_RDONLY : O_RDWR) | O_CLOEXEC));
+        if (!fd.isValid()) {
+            if (onFinished)
+                onFinished(std::unexpected(SError::notFound(SMessage::key(EMessageKey::DriveErrorImageNotFound).toJsonString())));
+            return;
+        }
+        QDBusUnixFileDescriptor dbusFd(fd.get());
+        QVariantMap             opts;
+        opts.insert(QStringLiteral("read-only"), readOnly);
+        opts.insert(QStringLiteral("no-part-scan"), false);
+
+        QDBusMessage msg = makeMethod("/org/freedesktop/UDisks2/Manager", QStringLiteral("org.freedesktop.UDisks2.Manager"), QStringLiteral("LoopSetup"));
+        msg << QVariant::fromValue(dbusFd) << opts;
+        asyncSystemCall(std::move(msg), kActionTimeoutMs, [onFinished = std::move(onFinished)](const QDBusMessage& reply) mutable {
+            if (!onFinished)
+                return;
+            if (reply.type() != QDBusMessage::ReplyMessage) {
+                onFinished(std::unexpected(mapDbusError(reply, EMessageKey::DriveErrorLoopSetupFailed)));
+                return;
+            }
+            const std::string loopObj = reply.arguments().isEmpty() ? std::string{} : demarshalObjectPath(reply.arguments().constFirst());
+            if (loopObj.empty() || loopObj == "/") {
+                onFinished(std::unexpected(SError::io(SMessage::key(EMessageKey::DriveErrorLoopSetupFailed).toJsonString())));
+                return;
+            }
+            onFinished(loopObj);
+        });
+    }
+
+    void CUdisksClient::startLoopDelete(std::string loopDevice, std::move_only_function<void(TResult<void>)> onFinished) {
+        const std::string objPath = resolveBlockObjectPath(loopDevice);
+        if (objPath.empty()) {
+            if (onFinished)
+                onFinished(std::unexpected(SError::invalidArgument(SMessage::key(EMessageKey::DriveErrorBlockOnly).toJsonString())));
+            return;
+        }
+        QDBusMessage msg = makeMethod(objPath, QStringLiteral("org.freedesktop.UDisks2.Loop"), QStringLiteral("Delete"));
+        msg << QVariantMap{};
+        asyncSystemCall(std::move(msg), kActionTimeoutMs, [onFinished = std::move(onFinished)](const QDBusMessage& reply) mutable {
+            if (!onFinished)
+                return;
+            if (reply.type() != QDBusMessage::ReplyMessage)
+                onFinished(std::unexpected(mapDbusError(reply, EMessageKey::DriveErrorLoopDeleteFailed)));
             else
                 onFinished({});
         });

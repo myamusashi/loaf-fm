@@ -30,6 +30,7 @@ namespace loaf {
         std::string              idLabel;
         std::string              idType;
         std::string              idUsage;
+        std::string              loopBackingFile;
         std::uint64_t            size              = 0;
         bool                     isLoop            = false;
         bool                     hasPartitionTable = false;
@@ -48,6 +49,7 @@ namespace loaf {
       public:
         [[nodiscard]] static std::string              blockObjectPath(std::string_view device);
         [[nodiscard]] static TResult<SUdisksSnapshot> listObjects();
+        static void                                   startListObjects(std::move_only_function<void(TResult<SUdisksSnapshot>)> onFinished);
 
         [[nodiscard]] static TResult<std::string>     mount(std::string_view device);
         [[nodiscard]] static TResult<void>            unmount(std::string_view device);
@@ -55,6 +57,8 @@ namespace loaf {
         [[nodiscard]] static TResult<std::string>     unlock(std::string_view device, std::string_view passphrase);
         [[nodiscard]] static TResult<void>            lock(std::string_view device);
         [[nodiscard]] static TResult<void>            setLabel(std::string_view device, std::string_view label);
+        [[nodiscard]] static TResult<std::string>     loopSetup(std::string_view imagePath, bool readOnly = true);
+        [[nodiscard]] static TResult<void>            loopDelete(std::string_view loopDevice);
 
         static void                                   startMount(std::string device, std::move_only_function<void(TResult<std::string>)> onFinished);
         static void                                   startUnmount(std::string device, std::move_only_function<void(TResult<void>)> onFinished);
@@ -62,6 +66,8 @@ namespace loaf {
         static void                                   startUnlock(std::string device, std::string passphrase, std::move_only_function<void(TResult<std::string>)> onFinished);
         static void                                   startLock(std::string device, std::move_only_function<void(TResult<void>)> onFinished);
         static void                                   startSetLabel(std::string device, std::string label, std::move_only_function<void(TResult<void>)> onFinished);
+        static void                                   startLoopSetup(std::string imagePath, bool readOnly, std::move_only_function<void(TResult<std::string>)> onFinished);
+        static void                                   startLoopDelete(std::string loopDevice, std::move_only_function<void(TResult<void>)> onFinished);
     };
 
 } // namespace loaf

@@ -279,6 +279,14 @@ QtObject {
             return qsTr("gdbus (glib2) is not installed");
         case "drive.error-rename-failed":
             return qsTr("Could not rename the drive");
+        case "drive.error-image-not-found":
+            return qsTr("Disk image file was not found");
+        case "drive.error-image-no-filesystem":
+            return qsTr("No mountable filesystem found in disk image");
+        case "drive.error-loop-setup-failed":
+            return qsTr("Could not attach disk image");
+        case "drive.error-loop-delete-failed":
+            return qsTr("Could not detach disk image");
         case "drive.error-mtp-mount-failed":
             return qsTr("Could not mount Android device");
         case "drive.error-mtp-unmount-failed":
@@ -289,6 +297,8 @@ QtObject {
             return qsTr("MTP Device");
         case "outcome.drive-ejected":
             return qsTr("It is now safe to remove the drive");
+        case "outcome.image-detached":
+            return qsTr("Disk image detached");
         case "outcome.redo-not-in-trash":
             return qsTr("The items are no longer in the trash");
         case "outcome.verb-moved":

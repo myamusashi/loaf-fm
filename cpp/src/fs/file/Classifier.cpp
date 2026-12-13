@@ -71,6 +71,7 @@ namespace loaf {
         inline constexpr SClassifyResult kShellResult{"code", "text-x-script", "code", false};
         inline constexpr SClassifyResult kZipResult{"file-zip", "package-x-generic", "archive", false};
         inline constexpr SClassifyResult kArchiveResult{"file-archive", "package-x-generic", "archive", false};
+        inline constexpr SClassifyResult kDiskImageResult{"disc", "media-optical", "disk-image", false};
         inline constexpr SClassifyResult kPdfResult{"file-pdf", "application-pdf", "document", true};
         inline constexpr SClassifyResult kDocResult{"file-text", "x-office-document", "document", true};
         inline constexpr SClassifyResult kSheetResult{"file-text", "x-office-spreadsheet", "document", true};
@@ -80,7 +81,7 @@ namespace loaf {
         inline constexpr SClassifyResult kDesktopResult{"file", "application-x-desktop", "application", false};
         inline constexpr SClassifyResult kAppResult{"file", "application-x-executable", "application", false};
 
-        inline constexpr auto            kClassifyTable = sortClassifyTable(std::array<std::pair<std::string_view, SClassifyResult>, 154>{{
+        inline constexpr auto            kClassifyTable = sortClassifyTable(std::array<std::pair<std::string_view, SClassifyResult>, 170>{{
             // Images
             {"png", kImageResult},
             {"jpg", kImageResult},
@@ -207,6 +208,23 @@ namespace loaf {
             {"iso", kArchiveResult},
             {"deb", kArchiveResult},
             {"rpm", kArchiveResult},
+            // Disk images
+            {"img", kDiskImageResult},
+            {"raw", kDiskImageResult},
+            {"udf", kDiskImageResult},
+            {"squashfs", kDiskImageResult},
+            {"sfs", kDiskImageResult},
+            {"erofs", kDiskImageResult},
+            {"dmg", kDiskImageResult},
+            {"ext2", kDiskImageResult},
+            {"ext3", kDiskImageResult},
+            {"ext4", kDiskImageResult},
+            {"vfat", kDiskImageResult},
+            {"fat", kDiskImageResult},
+            {"exfat", kDiskImageResult},
+            {"ntfs", kDiskImageResult},
+            {"btrfs", kDiskImageResult},
+            {"xfs", kDiskImageResult},
             // Documents
             {"pdf", kPdfResult},
             {"epub", kDocResult},
