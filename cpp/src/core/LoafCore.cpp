@@ -8,6 +8,7 @@
 #include "CoreHelpers.hpp"
 #include "DiskUsageController.hpp"
 #include "DriveController.hpp"
+#include "../desktop/DiskImageService.hpp"
 #include "FileOperationsController.hpp"
 #include "NetworkController.hpp"
 #include "OperationTracker.hpp"
@@ -291,6 +292,10 @@ namespace loaf {
         mDriveController->mountDrive(device);
     }
 
+    void CLoafCore::mount_image(const QString& path) {
+        mDriveController->mountImage(path);
+    }
+
     void CLoafCore::unmount_drive(const QString& device) {
         mDriveController->unmountDrive(device);
     }
@@ -309,6 +314,14 @@ namespace loaf {
 
     void CLoafCore::rename_drive(const QString& device, const QString& label) {
         mDriveController->renameDrive(device, label);
+    }
+
+    bool CLoafCore::is_disk_image_file(const QString& path) const {
+        return CDiskImageService::isDiskImagePath(path.toStdString());
+    }
+
+    bool CLoafCore::is_direct_mount_image_file(const QString& path) const {
+        return CDiskImageService::isDirectMountImagePath(path.toStdString());
     }
 
     void CLoafCore::transfer(const QString& pathsJson, const QString& destDir, const QString& mode, const QString& resolution) {

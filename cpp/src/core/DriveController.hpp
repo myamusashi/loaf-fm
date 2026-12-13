@@ -27,6 +27,7 @@ namespace loaf {
 
         void loadDrives();
         void mountDrive(const QString& device);
+        void mountImage(const QString& imagePath);
         void unmountDrive(const QString& device);
         void ejectDrive(const QString& disk);
         void unlockDrive(const QString& device, const QString& password, bool remember);

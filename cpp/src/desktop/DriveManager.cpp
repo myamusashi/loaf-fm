@@ -3,7 +3,9 @@
 #include "../core/Message.hpp"
 #include "../core/Util.hpp"
 #include "../fs/file/OperationRunner.hpp"
+#include "../network/GvfsMtpService.hpp"
 #include "../network/MtpService.hpp"
+#include "DiskImageService.hpp"
 
 #include "qjsonarray.h"
 #include "qjsondocument.h"
@@ -176,6 +178,14 @@ namespace loaf {
                 });
                 return;
             }
+            if (state->disk.starts_with("/dev/loop")) {
+                std::string disk = state->disk;
+                CUdisksClient::startLoopDelete(std::move(disk), [state = std::move(state)](TResult<void> res) mutable {
+                    if (state->onFinished)
+                        state->onFinished(std::move(res));
+                });
+                return;
+            }
             runBulk([state = std::move(state)]() mutable {
                 CFileOperationRunner::syncFilesystem("/");
                 std::string disk = state->disk;
@@ -232,7 +242,7 @@ namespace loaf {
 
         std::vector<SDrive> out;
         for (const SUdisksBlock& blk : snapshot.blocks) {
-            if (blk.device.empty() || blk.isLoop || blk.device.starts_with("/dev/loop"))
+            if (blk.device.empty())
                 continue;
             if (blk.hasPartitionTable || parentTables.contains(blk.objectPath))
                 continue;
@@ -263,6 +273,12 @@ namespace loaf {
                 if (const auto it = blockByPath.find(origin->partitionTablePath); it != blockByPath.end())
                     diskBlock = it->second;
             }
+
+            const bool isLoopChain = blk.isLoop || blk.device.starts_with("/dev/loop") || diskBlock->isLoop || diskBlock->device.starts_with("/dev/loop");
+            const bool isUserLoop  = isLoopChain && CDiskImageService::isUserLoopImage(blk, diskBlock);
+            if (isLoopChain && !isUserLoop)
+                continue;
+
             const std::string   disk = !diskBlock->device.empty() ? diskBlock->device : origin->device;
 
             const SUdisksDrive* drive = nullptr;
@@ -275,13 +291,15 @@ namespace loaf {
                 }
             }
 
-            const std::string diskName = std::filesystem::path(disk).filename().string();
-            const std::string model    = drive != nullptr ? trimCopy(drive->model) : std::string{};
-            const bool        external = (drive != nullptr && (drive->removable || drive->mediaRemovable || isExternalBus(drive->connectionBus))) || removable(diskName);
+            const std::string diskName    = std::filesystem::path(disk).filename().string();
+            const std::string backingFile = !blk.loopBackingFile.empty() ? blk.loopBackingFile : diskBlock->loopBackingFile;
+            const std::string backingName = backingFile.empty() ? std::string{} : std::filesystem::path(backingFile).filename().string();
+            const std::string model       = isUserLoop ? backingName : (drive != nullptr ? trimCopy(drive->model) : std::string{});
+            const bool    external = isUserLoop || (drive != nullptr && (drive->removable || drive->mediaRemovable || isExternalBus(drive->connectionBus))) || removable(diskName);
 
-            const bool        mounted = !mount.empty();
-            std::uint64_t     total   = blk.size;
-            std::uint64_t     free    = blk.size;
+            const bool    mounted = !mount.empty();
+            std::uint64_t total   = blk.size;
+            std::uint64_t free    = blk.size;
             if (mounted) {
                 if (const auto u = usage(mount)) {
                     total = u->first;
@@ -297,6 +315,8 @@ namespace loaf {
             std::string         display;
             if (!blk.idLabel.empty()) {
                 display = SMessage::raw(blk.idLabel).toJsonString();
+            } else if (isUserLoop && !backingName.empty()) {
+                display = SMessage::raw(backingName).toJsonString();
             } else if (mount == "/") {
                 display = SMessage::key(EMessageKey::DriveRoot).toJsonString();
             } else if (mounted) {
@@ -329,8 +349,8 @@ namespace loaf {
                 .freeStr     = formatSize(free),
                 .percent     = pct,
                 .model       = model,
-                .provider    = "block",
-                .icon        = {},
+                .provider    = isUserLoop ? "loop" : "block",
+                .icon        = isUserLoop ? "disc" : std::string{},
             });
         }
 
@@ -395,7 +415,46 @@ namespace loaf {
     }
 
     std::vector<SDrive> CDriveManager::list() {
-        auto drives = listBlock();
+        auto       drives         = listBlock();
+        const auto gvfsMtpDevices = CGvfsMtpService::listDevices();
+        if (!gvfsMtpDevices.empty()) {
+            for (const SGvfsMtpDevice& dev : gvfsMtpDevices) {
+                std::uint64_t total = 0;
+                std::uint64_t free  = 0;
+                if (dev.isMounted && !dev.mountPoint.empty()) {
+                    if (const auto u = statvfsMount(dev.mountPoint)) {
+                        total = u->first;
+                        free  = std::min(u->second, total);
+                    }
+                }
+                const std::uint64_t used = total > free ? total - free : 0;
+                const double        pct  = total > 0 ? std::round((static_cast<double>(used) / static_cast<double>(total)) * 1000.0) / 10.0 : 0.0;
+                drives.push_back(SDrive{
+                    .name        = SMessage::raw(dev.name).toJsonString(),
+                    .device      = dev.activationRoot,
+                    .disk        = {},
+                    .mountPoint  = dev.mountPoint,
+                    .isMounted   = dev.isMounted,
+                    .isExternal  = true,
+                    .isLocked    = false,
+                    .isEncrypted = false,
+                    .cryptDevice = {},
+                    .fsType      = dev.scheme,
+                    .totalBytes  = total,
+                    .usedBytes   = used,
+                    .freeBytes   = free,
+                    .totalStr    = formatSize(total),
+                    .usedStr     = formatSize(used),
+                    .freeStr     = formatSize(free),
+                    .percent     = pct,
+                    .model       = dev.name,
+                    .provider    = "gvfs-mtp",
+                    .icon        = "device-mobile",
+                });
+            }
+            return drives;
+        }
+
         for (const SMtpDevice& dev : CMtpService::listDevices()) {
             const std::uint64_t total = dev.totalBytes;
             const std::uint64_t free  = std::min(dev.freeBytes, total);
@@ -432,10 +491,14 @@ namespace loaf {
     }
 
     TResult<std::string> CDriveManager::mount(std::string_view device) {
+        if (CGvfsMtpService::isGvfsMtpUri(device))
+            return CGvfsMtpService::mount(device);
         return CUdisksClient::mount(device);
     }
 
     TResult<void> CDriveManager::unmount(std::string_view device) {
+        if (CGvfsMtpService::isGvfsMtpUri(device))
+            return CGvfsMtpService::unmount(device);
         return CUdisksClient::unmount(device);
     }
 
@@ -452,6 +515,8 @@ namespace loaf {
                     return std::unexpected(res.error());
             }
         }
+        if (disk.starts_with("/dev/loop"))
+            return CUdisksClient::loopDelete(disk);
         CFileOperationRunner::syncFilesystem("/");
         return CUdisksClient::powerOff(disk);
     }
@@ -469,10 +534,18 @@ namespace loaf {
     }
 
     void CDriveManager::startMount(std::string device, std::move_only_function<void(TResult<std::string>)> onFinished) {
+        if (CGvfsMtpService::isGvfsMtpUri(device)) {
+            CGvfsMtpService::startMount(std::move(device), std::move(onFinished));
+            return;
+        }
         CUdisksClient::startMount(std::move(device), std::move(onFinished));
     }
 
     void CDriveManager::startUnmount(std::string device, std::move_only_function<void(TResult<void>)> onFinished) {
+        if (CGvfsMtpService::isGvfsMtpUri(device)) {
+            CGvfsMtpService::startUnmount(std::move(device), std::move(onFinished));
+            return;
+        }
         CUdisksClient::startUnmount(std::move(device), std::move(onFinished));
     }
 

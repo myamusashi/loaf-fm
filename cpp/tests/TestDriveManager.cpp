@@ -1,4 +1,5 @@
 #include "../src/core/Message.hpp"
+#include "../src/desktop/DiskImageService.hpp"
 #include "../src/desktop/DriveManager.hpp"
 
 #include "qtest.h"
@@ -106,6 +107,8 @@ class CDriveManagerTest : public QObject {
     void parsesMtpDevicesMetadata();
     void parsesEmptyMtpList();
     void rejectsAmbiguousMtpIdentityAndBlockActions();
+    void parsesUserLoopIsoAndPartitionedImg();
+    void diskImageClassificationAndSelection();
     void listsThisMachine();
 };
 
@@ -290,6 +293,133 @@ void CDriveManagerTest::rejectsAmbiguousMtpIdentityAndBlockActions() {
     QVERIFY(!CDriveManager::unlock(uri, "unused").has_value());
     QVERIFY(!CDriveManager::eject(uri, {}).has_value());
     QVERIFY(!CDriveManager::setLabel(uri, "Phone").has_value());
+}
+
+void CDriveManagerTest::parsesUserLoopIsoAndPartitionedImg() {
+    SUdisksSnapshot snap = sampleUdisksSnapshot();
+
+    // Whole-disk ISO mounted on /dev/loop1
+    auto loopIso            = makeBlock("/org/freedesktop/UDisks2/block_devices/loop1", "/dev/loop1", {}, 4700000000ULL);
+    loopIso.isLoop          = true;
+    loopIso.loopBackingFile = "/home/user/Downloads/ubuntu-24.04.iso";
+    loopIso.idLabel         = "Ubuntu 24.04 LTS";
+    loopIso.idType          = "iso9660";
+    loopIso.idUsage         = "filesystem";
+    loopIso.hasFilesystem   = true;
+    loopIso.mountPoints     = {"/run/media/user/Ubuntu 24.04 LTS"};
+
+    // Partitioned disk image on /dev/loop2 -> /dev/loop2p1 (ESP) and /dev/loop2p2 (rootfs)
+    auto loopImg              = makeBlock("/org/freedesktop/UDisks2/block_devices/loop2", "/dev/loop2", {}, 8000000000ULL);
+    loopImg.isLoop            = true;
+    loopImg.loopBackingFile   = "/home/user/Images/raspi.img";
+    loopImg.hasPartitionTable = true;
+
+    auto loopPart1               = makeBlock("/org/freedesktop/UDisks2/block_devices/loop2p1", "/dev/loop2p1", {}, 256000000ULL);
+    loopPart1.partitionTablePath = loopImg.objectPath;
+    loopPart1.idLabel            = "bootfs";
+    loopPart1.idType             = "vfat";
+    loopPart1.idUsage            = "filesystem";
+    loopPart1.hasFilesystem      = true;
+    loopPart1.mountPoints        = {"/run/media/user/bootfs"};
+
+    auto loopPart2               = makeBlock("/org/freedesktop/UDisks2/block_devices/loop2p2", "/dev/loop2p2", {}, 7500000000ULL);
+    loopPart2.partitionTablePath = loopImg.objectPath;
+    loopPart2.idType             = "ext4";
+    loopPart2.idUsage            = "filesystem";
+    loopPart2.hasFilesystem      = true;
+
+    // System snap backing file must remain hidden
+    auto snapLoop            = makeBlock("/org/freedesktop/UDisks2/block_devices/loop3", "/dev/loop3", {}, 1000000ULL);
+    snapLoop.isLoop          = true;
+    snapLoop.loopBackingFile = "/var/lib/snapd/snaps/core22_123.snap";
+    snapLoop.idType          = "squashfs";
+    snapLoop.idUsage         = "filesystem";
+    snapLoop.hasFilesystem   = true;
+    snapLoop.mountPoints     = {"/snap/core22/123"};
+
+    snap.blocks.push_back(loopIso);
+    snap.blocks.push_back(loopImg);
+    snap.blocks.push_back(loopPart1);
+    snap.blocks.push_back(loopPart2);
+    snap.blocks.push_back(snapLoop);
+
+    const auto drives =
+        CDriveManager::parseUdisksSnapshot(snap, [](std::string_view) { return std::make_pair(std::uint64_t{1000}, std::uint64_t{400}); }, [](std::string_view) { return false; });
+
+    std::vector<std::string> devices;
+    for (const auto& d : drives)
+        devices.push_back(d.device);
+    QCOMPARE(devices, (std::vector<std::string>{"/dev/nvme0n1p2", "/dev/sdb1", "/dev/sdc1", "/dev/loop1", "/dev/loop2p1", "/dev/loop2p2"}));
+
+    const auto& isoDrive = drives[3];
+    QCOMPARE(isoDrive.provider, std::string("loop"));
+    QCOMPARE(isoDrive.icon, std::string("disc"));
+    QCOMPARE(isoDrive.disk, std::string("/dev/loop1"));
+    QCOMPARE(isoDrive.model, std::string("ubuntu-24.04.iso"));
+    QCOMPARE(isoDrive.name, SMessage::raw("Ubuntu 24.04 LTS").toJsonString());
+    QVERIFY(isoDrive.isExternal);
+    QVERIFY(isoDrive.isMounted);
+
+    const auto& part1Drive = drives[4];
+    QCOMPARE(part1Drive.provider, std::string("loop"));
+    QCOMPARE(part1Drive.disk, std::string("/dev/loop2"));
+    QCOMPARE(part1Drive.model, std::string("raspi.img"));
+
+    const auto& part2Drive = drives[5];
+    QCOMPARE(part2Drive.provider, std::string("loop"));
+    QCOMPARE(part2Drive.disk, std::string("/dev/loop2"));
+    QCOMPARE(part2Drive.name, SMessage::raw("raspi.img").toJsonString());
+    QVERIFY(!part2Drive.isMounted);
+}
+
+void CDriveManagerTest::diskImageClassificationAndSelection() {
+    QVERIFY(CDiskImageService::isDiskImagePath("/tmp/archlinux.iso"));
+    QVERIFY(CDiskImageService::isDiskImagePath("/tmp/DISK.IMG"));
+    QVERIFY(CDiskImageService::isDiskImagePath("/tmp/root.squashfs"));
+    QVERIFY(CDiskImageService::isDiskImagePath("/tmp/backup.ext4"));
+    QVERIFY(!CDiskImageService::isDiskImagePath("/tmp/archive.zip"));
+    QVERIFY(!CDiskImageService::isDiskImagePath("/tmp/photo.png"));
+
+    // .iso stays on existing archive open behavior for double-click; non-archive images mount directly.
+    QVERIFY(!CDiskImageService::isDirectMountImagePath("/tmp/archlinux.iso"));
+    QVERIFY(CDiskImageService::isDirectMountImagePath("/tmp/disk.img"));
+    QVERIFY(CDiskImageService::isDirectMountImagePath("/tmp/root.squashfs"));
+
+    SUdisksSnapshot snap;
+    auto            loopImg   = makeBlock("/org/freedesktop/UDisks2/block_devices/loop5", "/dev/loop5", {}, 8000000000ULL);
+    loopImg.isLoop            = true;
+    loopImg.loopBackingFile   = "/home/user/raspi.img";
+    loopImg.hasPartitionTable = true;
+
+    auto esp               = makeBlock("/org/freedesktop/UDisks2/block_devices/loop5p1", "/dev/loop5p1", {}, 256000000ULL);
+    esp.partitionTablePath = loopImg.objectPath;
+    esp.idLabel            = "EFI";
+    esp.idType             = "vfat";
+    esp.idUsage            = "filesystem";
+    esp.hasFilesystem      = true;
+
+    auto rootfs               = makeBlock("/org/freedesktop/UDisks2/block_devices/loop5p2", "/dev/loop5p2", {}, 7000000000ULL);
+    rootfs.partitionTablePath = loopImg.objectPath;
+    rootfs.idLabel            = "rootfs";
+    rootfs.idType             = "ext4";
+    rootfs.idUsage            = "filesystem";
+    rootfs.hasFilesystem      = true;
+
+    auto swapPart               = makeBlock("/org/freedesktop/UDisks2/block_devices/loop5p3", "/dev/loop5p3", {}, 500000000ULL);
+    swapPart.partitionTablePath = loopImg.objectPath;
+    swapPart.idType             = "swap";
+    swapPart.idUsage            = "other";
+
+    snap.blocks = {loopImg, esp, rootfs, swapPart};
+
+    QCOMPARE(CDiskImageService::findExistingLoopForImage(snap, "/home/user/raspi.img"), std::optional<std::string>(loopImg.objectPath));
+    QVERIFY(!CDiskImageService::findExistingLoopForImage(snap, "/home/user/other.img").has_value());
+
+    const auto mountable = CDiskImageService::selectMountableBlocksForLoop(snap, loopImg.objectPath);
+    QCOMPARE(mountable.size(), std::size_t{2});
+    // Primary data partition (rootfs) is ordered before small EFI/boot partition.
+    QCOMPARE(mountable[0].device, std::string("/dev/loop5p2"));
+    QCOMPARE(mountable[1].device, std::string("/dev/loop5p1"));
 }
 
 void CDriveManagerTest::listsThisMachine() {

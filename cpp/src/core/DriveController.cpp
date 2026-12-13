@@ -1,6 +1,9 @@
 #include "DriveController.hpp"
 
+#include "../desktop/DiskImageService.hpp"
+#include "../desktop/UdisksClient.hpp"
 #include "../fs/FolderWatcher.hpp"
+#include "Message.hpp"
 #include "Util.hpp"
 
 #include "qjsonarray.h"
@@ -95,10 +98,50 @@ namespace loaf {
         });
     }
 
+    void CDriveController::mountImage(const QString& imagePath) {
+        const auto        token = mDispatcher.token();
+        const std::string path  = imagePath.toStdString();
+        CDiskImageService::startMountImage(path, [this, token, imagePath](TResult<std::string> res) mutable {
+            CGuiDispatcher::post(token, [this, res = std::move(res), imagePath]() {
+                if (res.has_value())
+                    emitDriveOutcome(QStringLiteral("mount_image"), imagePath, true, QString::fromStdString(*res), {});
+                else
+                    emitDriveOutcome(QStringLiteral("mount_image"), imagePath, false, {}, res.error().toQString());
+            });
+        });
+    }
+
     void CDriveController::unmountDrive(const QString& device) {
         const auto        token = mDispatcher.token();
         const std::string dev   = device.toStdString();
-        CDriveManager::startUnmount(dev, [this, token, device](TResult<void> res) mutable {
+
+        std::string       loopDiskToDetach;
+        for (const SDrive& d : mDrives) {
+            if (d.device == dev && d.provider == "loop" && d.disk.starts_with("/dev/loop")) {
+                bool otherMounted = false;
+                for (const SDrive& sibling : mDrives) {
+                    if (sibling.disk == d.disk && sibling.device != dev && sibling.isMounted) {
+                        otherMounted = true;
+                        break;
+                    }
+                }
+                if (!otherMounted)
+                    loopDiskToDetach = d.disk;
+                break;
+            }
+        }
+
+        CDriveManager::startUnmount(dev, [this, token, device, loopDiskToDetach = std::move(loopDiskToDetach)](TResult<void> res) mutable {
+            if (res.has_value() && !loopDiskToDetach.empty()) {
+                CUdisksClient::startLoopDelete(std::move(loopDiskToDetach), [this, token, device](TResult<void> delRes) mutable {
+                    CGuiDispatcher::post(token, [this, delRes = std::move(delRes), device]() {
+                        if (delRes.has_value())
+                            emit notify(QStringLiteral("info"), SMessage::key(EMessageKey::OutcomeImageDetached).toQString());
+                        emitDriveOutcome(QStringLiteral("unmount"), device, delRes.has_value(), {}, delRes.has_value() ? QString{} : delRes.error().toQString());
+                    });
+                });
+                return;
+            }
             CGuiDispatcher::post(token, [this, res = std::move(res), device]() {
                 emitDriveOutcome(QStringLiteral("unmount"), device, res.has_value(), {}, res.has_value() ? QString{} : res.error().toQString());
             });
@@ -108,9 +151,12 @@ namespace loaf {
     void CDriveController::ejectDrive(const QString& disk) {
         const auto        token  = mDispatcher.token();
         const std::string d      = disk.toStdString();
+        const bool        isLoop = d.starts_with("/dev/loop");
         const auto        drives = mDrives;
-        CDriveManager::startEject(d, drives, [this, token](TResult<void> res) mutable {
-            CGuiDispatcher::post(token, [this, res = std::move(res)]() {
+        CDriveManager::startEject(d, drives, [this, token, isLoop](TResult<void> res) mutable {
+            CGuiDispatcher::post(token, [this, res = std::move(res), isLoop]() {
+                if (res.has_value() && isLoop)
+                    emit notify(QStringLiteral("info"), SMessage::key(EMessageKey::OutcomeImageDetached).toQString());
                 emitDriveOutcome(QStringLiteral("eject"), {}, res.has_value(), {}, res.has_value() ? QString{} : res.error().toQString());
             });
         });

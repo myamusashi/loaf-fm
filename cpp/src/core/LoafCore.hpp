@@ -116,11 +116,14 @@ namespace loaf {
         Q_INVOKABLE void    refresh_frequent_dirs();
         Q_INVOKABLE void    load_drives();
         Q_INVOKABLE void    mount_drive(const QString& device);
+        Q_INVOKABLE void    mount_image(const QString& path);
         Q_INVOKABLE void    unmount_drive(const QString& device);
         Q_INVOKABLE void    eject_drive(const QString& disk);
         Q_INVOKABLE void    unlock_drive(const QString& device, const QString& password, bool remember);
         Q_INVOKABLE void    lock_drive(const QString& cryptDevice);
         Q_INVOKABLE void    rename_drive(const QString& device, const QString& label);
+        Q_INVOKABLE bool    is_disk_image_file(const QString& path) const;
+        Q_INVOKABLE bool    is_direct_mount_image_file(const QString& path) const;
 
         // File operations, trash, undo, archives, info
         Q_INVOKABLE void    transfer(const QString& pathsJson, const QString& destDir, const QString& mode, const QString& resolution);
