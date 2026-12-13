@@ -28,11 +28,39 @@
 namespace loaf {
     namespace {
 
-        constexpr int kListTimeoutMs       = 5000;
-        constexpr int kActionTimeoutMs     = 25000;
-        constexpr int kOpenDeviceTimeoutMs = 120000;
+        constexpr int kListTimeoutMs        = 5000;
+        constexpr int kActionTimeoutMs      = 25000;
+        constexpr int kOpenDeviceTimeoutMs  = 120000;
+        constexpr int kQuickFormatTimeoutMs = 180000;
+        constexpr int kZeroEraseTimeoutMs   = 3600000;
 
-        QString       udisksService() {
+        void          scrubString(std::string& secret) noexcept {
+            volatile char* ptr = secret.data();
+            for (std::size_t i = 0; i < secret.size(); ++i)
+                ptr[i] = '\0';
+            secret.clear();
+        }
+
+        QVariantMap buildFormatOptionMap(SUdisksFormatOptions& options) {
+            QVariantMap opts;
+            if (!options.label.empty())
+                opts.insert(QStringLiteral("label"), QString::fromUtf8(options.label.data(), static_cast<qsizetype>(options.label.size())));
+            if (options.eraseZero)
+                opts.insert(QStringLiteral("erase"), QStringLiteral("zero"));
+            if (options.takeOwnership)
+                opts.insert(QStringLiteral("take-ownership"), true);
+            if (options.updatePartitionType)
+                opts.insert(QStringLiteral("update-partition-type"), true);
+            if (!options.encryptPassphrase.empty()) {
+                opts.insert(QStringLiteral("encrypt.passphrase"), QString::fromUtf8(options.encryptPassphrase.data(), static_cast<qsizetype>(options.encryptPassphrase.size())));
+                if (!options.encryptType.empty())
+                    opts.insert(QStringLiteral("encrypt.type"), QString::fromStdString(options.encryptType));
+            }
+            scrubString(options.encryptPassphrase);
+            return opts;
+        }
+
+        QString udisksService() {
             return QStringLiteral("org.freedesktop.UDisks2");
         }
 
@@ -134,6 +162,8 @@ namespace loaf {
             }
             if (errName == QLatin1StringView("org.freedesktop.UDisks2.Error.NotAuthorizedDismissed"))
                 return {EErrorCode::Cancelled, SMessage::key(EMessageKey::DriveErrorAuthCancelled).toJsonString()};
+            if (errName == QLatin1StringView("org.freedesktop.UDisks2.Error.Cancelled"))
+                return {EErrorCode::Cancelled, SMessage::key(EMessageKey::OutcomeDriveFormatCancelled).toJsonString()};
             if (errName == QLatin1StringView("org.freedesktop.UDisks2.Error.DeviceBusy"))
                 return SError::io(SMessage::key(EMessageKey::DriveErrorDeviceBusy).toJsonString());
             const QString errMsg = reply.errorMessage().trimmed();
@@ -213,14 +243,19 @@ namespace loaf {
                     blk.readOnly          = p.value(QStringLiteral("ReadOnly")).toBool();
                     blk.hintSystem        = p.value(QStringLiteral("HintSystem")).toBool();
                     blk.hintIgnore        = p.value(QStringLiteral("HintIgnore")).toBool();
-                    blk.hasPartitionTable = ifaces.contains(QStringLiteral("org.freedesktop.UDisks2.PartitionTable"));
+                    if (const auto ptIt = ifaces.constFind(QStringLiteral("org.freedesktop.UDisks2.PartitionTable")); ptIt != ifaces.constEnd()) {
+                        blk.hasPartitionTable  = true;
+                        blk.partitionTableType = ptIt.value().value(QStringLiteral("Type")).toString().toStdString();
+                    }
 
                     if (const auto loopIt = ifaces.constFind(QStringLiteral("org.freedesktop.UDisks2.Loop")); loopIt != ifaces.constEnd()) {
                         blk.isLoop          = true;
                         blk.loopBackingFile = demarshalBytePath(loopIt.value().value(QStringLiteral("BackingFile")));
                     }
-                    if (const auto partIt = ifaces.constFind(QStringLiteral("org.freedesktop.UDisks2.Partition")); partIt != ifaces.constEnd())
+                    if (const auto partIt = ifaces.constFind(QStringLiteral("org.freedesktop.UDisks2.Partition")); partIt != ifaces.constEnd()) {
                         blk.partitionTablePath = demarshalObjectPath(partIt.value().value(QStringLiteral("Table")));
+                        blk.partitionNumber    = partIt.value().value(QStringLiteral("Number")).toUInt();
+                    }
                     if (const auto fsIt = ifaces.constFind(QStringLiteral("org.freedesktop.UDisks2.Filesystem")); fsIt != ifaces.constEnd()) {
                         blk.hasFilesystem = true;
                         blk.mountPoints   = demarshalBytePathList(fsIt.value().value(QStringLiteral("MountPoints")));
@@ -486,12 +521,13 @@ namespace loaf {
     }
 
     void CUdisksClient::startMount(std::string device, std::move_only_function<void(TResult<std::string>)> onFinished) {
-        if (!isValidBlockDevice(device)) {
+        const std::string objPath = resolveBlockObjectPath(device);
+        if (objPath.empty()) {
             if (onFinished)
                 onFinished(std::unexpected(SError::invalidArgument(SMessage::key(EMessageKey::DriveErrorBlockOnly).toJsonString())));
             return;
         }
-        QDBusMessage msg = makeMethod(blockObjectPath(device), QStringLiteral("org.freedesktop.UDisks2.Filesystem"), QStringLiteral("Mount"));
+        QDBusMessage msg = makeMethod(objPath, QStringLiteral("org.freedesktop.UDisks2.Filesystem"), QStringLiteral("Mount"));
         msg << QVariantMap{};
         asyncSystemCall(std::move(msg), kActionTimeoutMs, [onFinished = std::move(onFinished)](const QDBusMessage& reply) mutable {
             if (!onFinished)
@@ -707,6 +743,99 @@ namespace loaf {
                 return;
             }
             onFinished(std::move(dupFd));
+        });
+    }
+
+    void CUdisksClient::startCanFormat(std::string fsType, std::move_only_function<void(TResult<SUdisksCanFormatResult>)> onFinished) {
+        QDBusMessage msg = makeMethod("/org/freedesktop/UDisks2/Manager", QStringLiteral("org.freedesktop.UDisks2.Manager"), QStringLiteral("CanFormat"));
+        msg << QString::fromStdString(fsType);
+        asyncSystemCall(std::move(msg), kListTimeoutMs, [onFinished = std::move(onFinished)](const QDBusMessage& reply) mutable {
+            if (!onFinished)
+                return;
+            if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty()) {
+                onFinished(std::unexpected(mapDbusError(reply, EMessageKey::DriveErrorUdisksFailed)));
+                return;
+            }
+            const QVariant first = reply.arguments().constFirst();
+            if (first.userType() != qMetaTypeId<QDBusArgument>()) {
+                onFinished(std::unexpected(SError::io(SMessage::key(EMessageKey::DriveErrorUdisksFailed).toJsonString())));
+                return;
+            }
+            bool                available = false;
+            QString             missingTool;
+            const QDBusArgument arg = first.value<QDBusArgument>();
+            arg.beginStructure();
+            arg >> available >> missingTool;
+            arg.endStructure();
+            onFinished(SUdisksCanFormatResult{.available = available, .missingUtility = missingTool.toStdString()});
+        });
+    }
+
+    void CUdisksClient::startFormat(std::string deviceOrObjPath, std::string formatType, SUdisksFormatOptions options, std::move_only_function<void(TResult<void>)> onFinished) {
+        const std::string objPath = resolveBlockObjectPath(deviceOrObjPath);
+        if (objPath.empty() || formatType.empty()) {
+            scrubString(options.encryptPassphrase);
+            if (onFinished)
+                onFinished(std::unexpected(SError::invalidArgument(SMessage::key(EMessageKey::DriveErrorBlockOnly).toJsonString())));
+            return;
+        }
+        const int    timeoutMs = options.eraseZero ? kZeroEraseTimeoutMs : kQuickFormatTimeoutMs;
+        QDBusMessage msg       = makeMethod(objPath, QStringLiteral("org.freedesktop.UDisks2.Block"), QStringLiteral("Format"));
+        msg << QString::fromStdString(formatType) << buildFormatOptionMap(options);
+        asyncSystemCall(std::move(msg), timeoutMs, [onFinished = std::move(onFinished)](const QDBusMessage& reply) mutable {
+            if (!onFinished)
+                return;
+            if (reply.type() != QDBusMessage::ReplyMessage)
+                onFinished(std::unexpected(mapDbusError(reply, EMessageKey::DriveErrorUdisksFailed)));
+            else
+                onFinished({});
+        });
+    }
+
+    void CUdisksClient::startCreatePartitionAndFormat(std::string diskDeviceOrObjPath, std::string formatType, SUdisksFormatOptions options,
+                                                      std::move_only_function<void(TResult<std::string>)> onFinished) {
+        const std::string objPath = resolveBlockObjectPath(diskDeviceOrObjPath);
+        if (objPath.empty() || formatType.empty()) {
+            scrubString(options.encryptPassphrase);
+            if (onFinished)
+                onFinished(std::unexpected(SError::invalidArgument(SMessage::key(EMessageKey::DriveErrorBlockOnly).toJsonString())));
+            return;
+        }
+        const int    timeoutMs = options.eraseZero ? kZeroEraseTimeoutMs : kQuickFormatTimeoutMs;
+        QDBusMessage msg       = makeMethod(objPath, QStringLiteral("org.freedesktop.UDisks2.PartitionTable"), QStringLiteral("CreatePartitionAndFormat"));
+        // offset=0, size=0 allocates the largest aligned partition; empty type lets UDisks2 pick the standard GUID/ID.
+        msg << static_cast<quint64>(0) << static_cast<quint64>(0) << QString{} << QString{} << QVariantMap{} << QString::fromStdString(formatType) << buildFormatOptionMap(options);
+        asyncSystemCall(std::move(msg), timeoutMs, [onFinished = std::move(onFinished)](const QDBusMessage& reply) mutable {
+            if (!onFinished)
+                return;
+            if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty()) {
+                onFinished(std::unexpected(mapDbusError(reply, EMessageKey::DriveErrorUdisksFailed)));
+                return;
+            }
+            const std::string createdObj = demarshalObjectPath(reply.arguments().constFirst());
+            if (createdObj.empty() || createdObj == "/") {
+                onFinished(std::unexpected(SError::io(SMessage::key(EMessageKey::DriveErrorUdisksFailed).toJsonString())));
+                return;
+            }
+            onFinished(createdObj);
+        });
+    }
+
+    void CUdisksClient::startCancelJob(std::string jobObjectPath, std::move_only_function<void(TResult<void>)> onFinished) {
+        if (!jobObjectPath.starts_with("/org/freedesktop/UDisks2/jobs/")) {
+            if (onFinished)
+                onFinished(std::unexpected(SError::invalidArgument(SMessage::key(EMessageKey::DriveErrorUdisksFailed).toJsonString())));
+            return;
+        }
+        QDBusMessage msg = makeMethod(jobObjectPath, QStringLiteral("org.freedesktop.UDisks2.Job"), QStringLiteral("Cancel"));
+        msg << QVariantMap{};
+        asyncSystemCall(std::move(msg), kListTimeoutMs, [onFinished = std::move(onFinished)](const QDBusMessage& reply) mutable {
+            if (!onFinished)
+                return;
+            if (reply.type() != QDBusMessage::ReplyMessage)
+                onFinished(std::unexpected(mapDbusError(reply, EMessageKey::DriveErrorUdisksFailed)));
+            else
+                onFinished({});
         });
     }
 

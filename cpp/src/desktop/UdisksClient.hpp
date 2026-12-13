@@ -29,6 +29,7 @@ namespace loaf {
         std::string              device;
         std::string              drivePath;
         std::string              partitionTablePath;
+        std::string              partitionTableType;
         std::string              cryptoBackingPath;
         std::string              cleartextPath;
         std::string              idLabel;
@@ -36,6 +37,7 @@ namespace loaf {
         std::string              idUsage;
         std::string              loopBackingFile;
         std::uint64_t            size              = 0;
+        std::uint32_t            partitionNumber   = 0;
         bool                     isLoop            = false;
         bool                     hasPartitionTable = false;
         bool                     hasFilesystem     = false;
@@ -49,6 +51,20 @@ namespace loaf {
     struct SUdisksSnapshot {
         std::vector<SUdisksBlock>                     blocks;
         std::unordered_map<std::string, SUdisksDrive> drives;
+    };
+
+    struct SUdisksCanFormatResult {
+        bool        available = false;
+        std::string missingUtility;
+    };
+
+    struct SUdisksFormatOptions {
+        std::string label;
+        bool        eraseZero           = false;
+        bool        takeOwnership       = false;
+        bool        updatePartitionType = false;
+        std::string encryptType;
+        std::string encryptPassphrase;
     };
 
     // Thin Qt6::DBus client for org.freedesktop.UDisks2 block listing and actions.
@@ -76,6 +92,11 @@ namespace loaf {
         static void                                   startLoopSetup(std::string imagePath, bool readOnly, std::move_only_function<void(TResult<std::string>)> onFinished);
         static void                                   startLoopDelete(std::string loopDevice, std::move_only_function<void(TResult<void>)> onFinished);
         static void startOpenDevice(std::string device, std::string mode, int flags, std::move_only_function<void(TResult<CScopedFd>)> onFinished);
+        static void startCanFormat(std::string fsType, std::move_only_function<void(TResult<SUdisksCanFormatResult>)> onFinished);
+        static void startFormat(std::string deviceOrObjPath, std::string formatType, SUdisksFormatOptions options, std::move_only_function<void(TResult<void>)> onFinished);
+        static void startCreatePartitionAndFormat(std::string diskDeviceOrObjPath, std::string formatType, SUdisksFormatOptions options,
+                                                  std::move_only_function<void(TResult<std::string>)> onFinished);
+        static void startCancelJob(std::string jobObjectPath, std::move_only_function<void(TResult<void>)> onFinished);
     };
 
 } // namespace loaf

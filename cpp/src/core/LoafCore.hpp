@@ -9,6 +9,7 @@ namespace loaf {
 
     class CAppLaunchService;
     class CAppearanceController;
+    class CDiskFormatController;
     class CDiskUsageController;
     class CDriveController;
     class CFileOperationsController;
@@ -36,6 +37,9 @@ namespace loaf {
         Q_PROPERTY(QString flash_targets_json READ flashTargetsJson NOTIFY flash_targets_jsonChanged)
         Q_PROPERTY(QString flash_image_json READ flashImageJson NOTIFY flash_image_jsonChanged)
         Q_PROPERTY(QString flash_state_json READ flashStateJson NOTIFY flash_state_jsonChanged)
+        Q_PROPERTY(QString format_targets_json READ formatTargetsJson NOTIFY format_targets_jsonChanged)
+        Q_PROPERTY(QString format_filesystems_json READ formatFilesystemsJson NOTIFY format_filesystems_jsonChanged)
+        Q_PROPERTY(QString format_state_json READ formatStateJson NOTIFY format_state_jsonChanged)
         Q_PROPERTY(QString operations_json READ operationsJson NOTIFY operations_jsonChanged)
         Q_PROPERTY(QString frequent_dirs_json READ frequentDirsJson NOTIFY frequent_dirs_jsonChanged)
         Q_PROPERTY(QString network_profiles_json READ networkProfilesJson NOTIFY network_profiles_jsonChanged)
@@ -67,6 +71,9 @@ namespace loaf {
         [[nodiscard]] QString flashTargetsJson() const;
         [[nodiscard]] QString flashImageJson() const;
         [[nodiscard]] QString flashStateJson() const;
+        [[nodiscard]] QString formatTargetsJson() const;
+        [[nodiscard]] QString formatFilesystemsJson() const;
+        [[nodiscard]] QString formatStateJson() const;
         [[nodiscard]] QString operationsJson() const;
         [[nodiscard]] QString frequentDirsJson() const;
         [[nodiscard]] QString networkProfilesJson() const;
@@ -137,6 +144,12 @@ namespace loaf {
         Q_INVOKABLE void    start_usb_flash(const QString& imagePath, const QString& targetDevice, bool verify, bool ejectAfter);
         Q_INVOKABLE void    cancel_usb_flash();
         Q_INVOKABLE void    reset_usb_flash_state();
+        Q_INVOKABLE void    refresh_format_targets();
+        Q_INVOKABLE QString validate_format_label(const QString& fsType, const QString& label) const;
+        Q_INVOKABLE void    start_disk_format(const QString& scope, const QString& targetDevice, const QString& partitionTable, const QString& fsType, const QString& label,
+                                              bool eraseZero, bool encryptLuks2, const QString& passphrase, bool remountAfter);
+        Q_INVOKABLE void    cancel_disk_format();
+        Q_INVOKABLE void    reset_disk_format_state();
 
         // File operations, trash, undo, archives, info
         Q_INVOKABLE void    transfer(const QString& pathsJson, const QString& destDir, const QString& mode, const QString& resolution);
@@ -230,6 +243,9 @@ namespace loaf {
         void flash_targets_jsonChanged();
         void flash_image_jsonChanged();
         void flash_state_jsonChanged();
+        void format_targets_jsonChanged();
+        void format_filesystems_jsonChanged();
+        void format_state_jsonChanged();
         void operations_jsonChanged();
         void frequent_dirs_jsonChanged();
         void network_profiles_jsonChanged();
@@ -270,6 +286,7 @@ namespace loaf {
         CFileOperationsController* mFileOps          = nullptr;
         CDiskUsageController*      mDiskUsage        = nullptr;
         CUsbFlashController*       mUsbFlash         = nullptr;
+        CDiskFormatController*     mDiskFormat       = nullptr;
     };
 
 } // namespace loaf

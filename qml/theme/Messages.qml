@@ -475,6 +475,36 @@ QtObject {
             return qsTr("Another USB flash operation is already in progress");
         case "flash.error-read-only":
             return qsTr("The selected drive is write-protected");
+        case "op.formatting-drive":
+            return qsTr("Formatting %1");
+        case "outcome.drive-formatted":
+            return qsTr("Formatted %1");
+        case "outcome.drive-formatted-mounted":
+            return qsTr("Formatted and mounted %1");
+        case "outcome.drive-format-cancelled":
+            return qsTr("Disk format cancelled");
+        case "format.error-not-removable":
+            return qsTr("Only removable storage drives can be formatted");
+        case "format.error-read-only":
+            return qsTr("The selected drive is write-protected");
+        case "format.error-unsupported-fs":
+            return qsTr("Unsupported filesystem “%1”");
+        case "format.error-missing-tool":
+            return qsTr("“%1” is required to format this filesystem");
+        case "format.error-invalid-label":
+            return qsTr("Invalid volume label");
+        case "format.error-label-too-long":
+            return qsTr("Volume label cannot exceed %1 characters");
+        case "format.error-label-invalid-chars":
+            return qsTr("Volume label contains unsupported characters for this filesystem");
+        case "format.error-encryption-unsupported":
+            return qsTr("LUKS2 encryption is only supported for Linux filesystems (ext4, Btrfs)");
+        case "format.error-passphrase-required":
+            return qsTr("A passphrase is required for encrypted formatting");
+        case "format.error-already-running":
+            return qsTr("Another disk format operation is already in progress");
+        case "format.error-remount-failed":
+            return qsTr("Drive was formatted, but could not be remounted automatically");
         default:
             return undefined;
         }

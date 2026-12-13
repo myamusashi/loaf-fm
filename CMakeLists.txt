@@ -253,6 +253,8 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/core/DriveController.cpp
     cpp/src/core/UsbFlashController.hpp
     cpp/src/core/UsbFlashController.cpp
+    cpp/src/core/DiskFormatController.hpp
+    cpp/src/core/DiskFormatController.cpp
     cpp/src/core/AppearanceController.hpp
     cpp/src/core/AppearanceController.cpp
     cpp/src/core/AppLaunchService.hpp
@@ -368,6 +370,9 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/desktop/UsbFlashService.hpp
     cpp/src/desktop/UsbFlashTargets.cpp
     cpp/src/desktop/UsbFlashService.cpp
+    cpp/src/desktop/DiskFormatService.hpp
+    cpp/src/desktop/DiskFormatTargets.cpp
+    cpp/src/desktop/DiskFormatService.cpp
     cpp/src/desktop/DriveManager.hpp
     cpp/src/desktop/DriveManager.cpp
     cpp/src/desktop/FileInfoProvider.hpp
@@ -739,6 +744,24 @@ qt_add_qml_module(loaf_qml_dialogs_usbflash
         qml/dialogs/usbflash/TargetList.qml
 )
 
+qt_add_library(loaf_qml_dialogs_diskformat STATIC)
+target_link_libraries(loaf_qml_dialogs_diskformat PUBLIC loaf_qml_components PRIVATE loaf_compile_options)
+loaf_pch(loaf_qml_dialogs_diskformat SET qml)
+qt_add_qml_module(loaf_qml_dialogs_diskformat
+    URI Loaf.Dialogs.DiskFormat
+    VERSION 1.0
+    RESOURCE_PREFIX /qt/qml
+    OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/Loaf/Dialogs/DiskFormat"
+    DEPENDENCIES Loaf.Core Loaf.Theme Loaf.Components.Loaf Loaf.Components M3Shapes
+    QML_FILES
+        qml/dialogs/diskformat/ConfirmView.qml
+        qml/dialogs/diskformat/Dialog.qml
+        qml/dialogs/diskformat/EncryptionSection.qml
+        qml/dialogs/diskformat/ProgressView.qml
+        qml/dialogs/diskformat/SetupView.qml
+        qml/dialogs/diskformat/TargetPicker.qml
+)
+
 qt_add_library(loaf_qml_dialogs_properties STATIC)
 target_link_libraries(loaf_qml_dialogs_properties PUBLIC loaf_qml_dialogs loaf_qml_components_diskusage PRIVATE loaf_compile_options)
 loaf_pch(loaf_qml_dialogs_properties SET qml)
@@ -887,6 +910,7 @@ target_link_libraries(loaf_qml_app
         loaf_qml_dialogs
         loaf_qml_dialogs_customize
         loaf_qml_dialogs_usbflash
+        loaf_qml_dialogs_diskformat
         loaf_qml_dialogs_properties
         loaf_qml_dialogs_quicklook
         loaf_qml_settings
@@ -911,6 +935,7 @@ qt_add_qml_module(loaf_qml_app
         Loaf.Dialogs
         Loaf.Dialogs.Customize
         Loaf.Dialogs.UsbFlash
+        Loaf.Dialogs.DiskFormat
         Loaf.Dialogs.Properties
         Loaf.Dialogs.QuickLook
         Loaf.Settings
@@ -960,6 +985,7 @@ qt_add_qml_module(loaf_backend
         Loaf.Dialogs
         Loaf.Dialogs.Customize
         Loaf.Dialogs.UsbFlash
+        Loaf.Dialogs.DiskFormat
         Loaf.Dialogs.Properties
         Loaf.Dialogs.QuickLook
         Loaf.Settings
@@ -996,6 +1022,7 @@ foreach(LOAF_QML_MOD IN ITEMS
     loaf_qml_dialogs
     loaf_qml_dialogs_customize
     loaf_qml_dialogs_usbflash
+    loaf_qml_dialogs_diskformat
     loaf_qml_dialogs_properties
     loaf_qml_dialogs_quicklook
     loaf_qml_settings
@@ -1052,6 +1079,8 @@ target_link_libraries(loaf
         loaf_qml_dialogs_customizeplugin
         loaf_qml_dialogs_usbflash
         loaf_qml_dialogs_usbflashplugin
+        loaf_qml_dialogs_diskformat
+        loaf_qml_dialogs_diskformatplugin
         loaf_qml_dialogs_properties
         loaf_qml_dialogs_propertiesplugin
         loaf_qml_dialogs_quicklook

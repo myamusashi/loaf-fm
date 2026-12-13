@@ -268,6 +268,13 @@ Item {
                         window.openUsbFlash("", d.disk);
                     }
                 });
+                items.push({
+                    "text": qsTr("Format…"),
+                    "icon": "eraser",
+                    "action": function () {
+                        window.openDiskFormat(d.crypt_device || d.device || "", d.disk);
+                    }
+                });
             }
             items.push({
                 "text": qsTr("Eject (Safely Remove)"),

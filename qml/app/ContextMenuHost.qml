@@ -30,6 +30,7 @@ Item {
     signal openPcRenameRequested(string currentName)
     signal openDriveRenameRequested(var drive)
     signal openUsbFlashRequested(string imagePath, string targetDisk)
+    signal openDiskFormatRequested(string preferredDevice, string preferredDisk)
     signal openPlaceEditRequested(var place)
     signal openDriveRequested(var drive, bool newTab)
     signal transferRequested(var paths, string dest, string mode)
@@ -150,6 +151,13 @@ Item {
                     separatorBefore: !mounted,
                     action: function () {
                         host.openUsbFlashRequested("", d.disk);
+                    }
+                });
+                items.push({
+                    text: qsTr("Format…"),
+                    icon: "eraser",
+                    action: function () {
+                        host.openDiskFormatRequested(d.crypt_device || d.device || "", d.disk);
                     }
                 });
             }

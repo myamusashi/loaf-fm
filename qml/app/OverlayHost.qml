@@ -10,6 +10,7 @@ import Loaf.Dialogs.QuickLook as QuickLook
 import Loaf.Dialogs.Properties as Properties
 import Loaf.Dialogs.Customize as Customize
 import Loaf.Dialogs.UsbFlash as UsbFlash
+import Loaf.Dialogs.DiskFormat as DiskFormat
 
 // Hosts all lazy dialogs, popups, operations panel, toast, and Quick Look z-order manager for main.qml.
 Item {
@@ -39,7 +40,7 @@ Item {
     readonly property bool viewMenuOpen: !!(viewMenuLoader.item && viewMenuLoader.item.visible)
     readonly property bool passwordModalVisible: !!(passwordModalLoader.item && passwordModalLoader.item.visible)
     readonly property bool shareDialogVisible: !!(shareDialogLoader.item && shareDialogLoader.item.visible)
-    readonly property bool anyDialogOpen: textPrompts.anyPromptVisible || !!(propsDialog && propsDialog.visible) || !!(conflictDialog && conflictDialog.visible) || passwordModalVisible || shareDialogVisible || !!(batchRename && batchRename.visible) || !!(confirmDialogLoader.item && confirmDialogLoader.item.visible) || !!(placeEditLoader.item && placeEditLoader.item.visible) || !!(customizePlacesLoader.item && customizePlacesLoader.item.visible) || !!(networkDialogLoader.item && networkDialogLoader.item.visible) || !!(symlinkModalLoader.item && symlinkModalLoader.item.visible) || !!(customizeContextMenuDialogLoader.item && customizeContextMenuDialogLoader.item.visible) || !!(usbFlashDialogLoader.item && usbFlashDialogLoader.item.visible)
+    readonly property bool anyDialogOpen: textPrompts.anyPromptVisible || !!(propsDialog && propsDialog.visible) || !!(conflictDialog && conflictDialog.visible) || passwordModalVisible || shareDialogVisible || !!(batchRename && batchRename.visible) || !!(confirmDialogLoader.item && confirmDialogLoader.item.visible) || !!(placeEditLoader.item && placeEditLoader.item.visible) || !!(customizePlacesLoader.item && customizePlacesLoader.item.visible) || !!(networkDialogLoader.item && networkDialogLoader.item.visible) || !!(symlinkModalLoader.item && symlinkModalLoader.item.visible) || !!(customizeContextMenuDialogLoader.item && customizeContextMenuDialogLoader.item.visible) || !!(usbFlashDialogLoader.item && usbFlashDialogLoader.item.visible) || !!(diskFormatDialogLoader.item && diskFormatDialogLoader.item.visible)
 
     readonly property alias textPrompts: textPrompts
     readonly property alias viewMenuLoader: viewMenuLoader
@@ -56,6 +57,7 @@ Item {
     readonly property alias customizePlacesLoader: customizePlacesLoader
     readonly property alias customizeContextMenuDialogLoader: customizeContextMenuDialogLoader
     readonly property alias usbFlashDialogLoader: usbFlashDialogLoader
+    readonly property alias diskFormatDialogLoader: diskFormatDialogLoader
 
     signal previewItemRequested(string path)
     signal toastRequested(string kind, string message)
@@ -68,6 +70,7 @@ Item {
     signal selectPatternRequested(string pattern)
     signal removeNetworkDriveRequested(string profileId, string label)
     signal browseUsbFlashImageRequested(string startPath)
+    signal openFormattedMountRequested(string mountPoint)
 
     anchors.fill: parent
     z: 50
@@ -172,6 +175,10 @@ Item {
 
     function openUsbFlash(imagePath: string, targetDisk: string): void {
         openLazy(usbFlashDialogLoader, "openFor", [imagePath || "", targetDisk || ""]);
+    }
+
+    function openDiskFormat(preferredDevice: string, preferredDisk: string): void {
+        openLazy(diskFormatDialogLoader, "openFor", [preferredDevice || "", preferredDisk || ""]);
     }
 
     function setUsbFlashImage(path: string): void {
@@ -448,6 +455,18 @@ Item {
                 coreBackend: overlays.coreBackend
                 onBrowseImageRequested: function (startPath) {
                     overlays.browseUsbFlashImageRequested(startPath);
+                }
+            }
+        }
+    }
+    LazyOverlayLoader {
+        id: diskFormatDialogLoader
+        sourceComponent: Component {
+            DiskFormat.Dialog {
+                appTheme: overlays.appTheme
+                coreBackend: overlays.coreBackend
+                onOpenMountPointRequested: function (mountPoint) {
+                    overlays.openFormattedMountRequested(mountPoint);
                 }
             }
         }

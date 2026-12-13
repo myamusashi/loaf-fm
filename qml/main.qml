@@ -608,6 +608,10 @@ ApplicationWindow {
         overlayHost.openUsbFlash(imagePath || "", targetDisk || "");
     }
 
+    function openDiskFormat(preferredDevice, preferredDisk) {
+        overlayHost.openDiskFormat(preferredDevice || "", preferredDisk || "");
+    }
+
     function browseUsbFlashImage(startPath) {
         var startDir = "";
         if (startPath && startPath.length > 0) {
@@ -2856,6 +2860,9 @@ ApplicationWindow {
         onOpenUsbFlashRequested: function (imagePath, targetDisk) {
             window.openUsbFlash(imagePath, targetDisk);
         }
+        onOpenDiskFormatRequested: function (preferredDevice, preferredDisk) {
+            window.openDiskFormat(preferredDevice, preferredDisk);
+        }
         onOpenPlaceEditRequested: function (place) {
             overlayHost.openPlaceEdit(place);
         }
@@ -2950,6 +2957,13 @@ ApplicationWindow {
         }
         onBrowseUsbFlashImageRequested: function (startPath) {
             window.browseUsbFlashImage(startPath);
+        }
+        onOpenFormattedMountRequested: function (mountPoint) {
+            if (!mountPoint || mountPoint.length === 0)
+                return;
+            window.showFiles();
+            searchInput.text = "";
+            engine.set_path(mountPoint);
         }
     }
 }

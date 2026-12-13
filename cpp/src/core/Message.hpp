@@ -249,6 +249,21 @@ namespace loaf {
         FlashErrorVerifyMismatch,
         FlashErrorAlreadyRunning,
         FlashErrorReadOnly,
+        OpFormattingDrive,
+        OutcomeDriveFormatted,
+        OutcomeDriveFormattedMounted,
+        OutcomeDriveFormatCancelled,
+        FormatErrorNotRemovable,
+        FormatErrorReadOnly,
+        FormatErrorUnsupportedFs,
+        FormatErrorMissingTool,
+        FormatErrorInvalidLabel,
+        FormatErrorLabelTooLong,
+        FormatErrorLabelInvalidChars,
+        FormatErrorEncryptionUnsupported,
+        FormatErrorPassphraseRequired,
+        FormatErrorAlreadyRunning,
+        FormatErrorRemountFailed,
     };
 
     [[nodiscard]] std::string_view         messageKeyView(EMessageKey key);

@@ -6,6 +6,7 @@
 #include "AppLaunchService.hpp"
 #include "AppearanceController.hpp"
 #include "CoreHelpers.hpp"
+#include "DiskFormatController.hpp"
 #include "DiskUsageController.hpp"
 #include "DriveController.hpp"
 #include "../desktop/DiskImageService.hpp"
@@ -26,7 +27,7 @@ namespace loaf {
         mAppearance(new CAppearanceController(this)), mAppLaunch(new CAppLaunchService(this)), mNetwork(new CNetworkController(this)),
         mPlaces(new CPlacesController([this]() { return SPlacesContext{mAppearance->pcName(), mAppearance->hostname(), mAppearance->deviceType(), mNetwork->profiles()}; }, this)),
         mFileOps(new CFileOperationsController(mOperationTracker, this)), mDiskUsage(new CDiskUsageController(this)),
-        mUsbFlash(new CUsbFlashController(mOperationTracker, mDriveController, this)) {
+        mUsbFlash(new CUsbFlashController(mOperationTracker, mDriveController, this)), mDiskFormat(new CDiskFormatController(mOperationTracker, mDriveController, this)) {
         connect(mOperationTracker, &COperationTracker::operationsJsonChanged, this, &CLoafCore::operations_jsonChanged);
         connect(mOperationTracker, &COperationTracker::busyChanged, this, &CLoafCore::busyChanged);
         connect(mShareController, &CShareController::cloudflaredReadyChanged, this, &CLoafCore::cloudflared_readyChanged);
@@ -80,6 +81,10 @@ namespace loaf {
         connect(mUsbFlash, &CUsbFlashController::flashImageJsonChanged, this, &CLoafCore::flash_image_jsonChanged);
         connect(mUsbFlash, &CUsbFlashController::flashStateJsonChanged, this, &CLoafCore::flash_state_jsonChanged);
         connect(mUsbFlash, &CUsbFlashController::notify, this, &CLoafCore::notify);
+        connect(mDiskFormat, &CDiskFormatController::formatTargetsJsonChanged, this, &CLoafCore::format_targets_jsonChanged);
+        connect(mDiskFormat, &CDiskFormatController::formatFilesystemsJsonChanged, this, &CLoafCore::format_filesystems_jsonChanged);
+        connect(mDiskFormat, &CDiskFormatController::formatStateJsonChanged, this, &CLoafCore::format_state_jsonChanged);
+        connect(mDiskFormat, &CDiskFormatController::notify, this, &CLoafCore::notify);
 
         load_places();
         refresh_frequent_dirs();
@@ -136,6 +141,18 @@ namespace loaf {
 
     QString CLoafCore::flashStateJson() const {
         return mUsbFlash->flashStateJson();
+    }
+
+    QString CLoafCore::formatTargetsJson() const {
+        return mDiskFormat->formatTargetsJson();
+    }
+
+    QString CLoafCore::formatFilesystemsJson() const {
+        return mDiskFormat->formatFilesystemsJson();
+    }
+
+    QString CLoafCore::formatStateJson() const {
+        return mDiskFormat->formatStateJson();
     }
 
     QString CLoafCore::operationsJson() const {
@@ -365,6 +382,27 @@ namespace loaf {
 
     void CLoafCore::reset_usb_flash_state() {
         mUsbFlash->resetState();
+    }
+
+    void CLoafCore::refresh_format_targets() {
+        mDiskFormat->refreshTargets();
+    }
+
+    QString CLoafCore::validate_format_label(const QString& fsType, const QString& label) const {
+        return mDiskFormat->validateLabel(fsType, label);
+    }
+
+    void CLoafCore::start_disk_format(const QString& scope, const QString& targetDevice, const QString& partitionTable, const QString& fsType, const QString& label, bool eraseZero,
+                                      bool encryptLuks2, const QString& passphrase, bool remountAfter) {
+        mDiskFormat->startFormat(scope, targetDevice, partitionTable, fsType, label, eraseZero, encryptLuks2, passphrase, remountAfter);
+    }
+
+    void CLoafCore::cancel_disk_format() {
+        mDiskFormat->cancelFormat();
+    }
+
+    void CLoafCore::reset_disk_format_state() {
+        mDiskFormat->resetState();
     }
 
     void CLoafCore::transfer(const QString& pathsJson, const QString& destDir, const QString& mode, const QString& resolution) {
