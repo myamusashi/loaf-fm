@@ -111,8 +111,9 @@ Item {
                 color: coordinator.appTheme.primary
             }
             Text {
+                id: ghostLabel
                 anchors.verticalCenter: parent.verticalCenter
-                text: dragManager.paths.length > 1 ? qsTr("%n file(s)", "", dragManager.paths.length) : (dragManager.paths.length === 1 ? dragManager.paths[0].split("/").pop() : "")
+                text: dragManager.paths.length > 1 ? qsTr("%n file(s)", "", dragManager.paths.length) : (dragManager.paths.length === 1 ? LoafFormat.elideFileName(dragManager.paths[0].split("/").pop(), ghostLabel.font, 180, 1, false) : "")
                 color: coordinator.appTheme.textMain
                 font.pixelSize: coordinator.appTheme.fs(12)
                 font.bold: true

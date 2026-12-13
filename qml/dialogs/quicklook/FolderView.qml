@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
+import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
 import Loaf.Components.Loaf as Loaf
@@ -104,15 +105,16 @@ Item {
                 }
 
                 Text {
+                    id: folderEntryLabel
                     width: parent.width
-                    text: folderCard.entry.name || ""
+                    text: LoafFormat.elideFileName(folderCard.entry.name || "", folderEntryLabel.font, folderEntryLabel.width, 2, folderCard.entry.is_dir === true)
                     color: root.appTheme.textMain
                     font.pixelSize: root.appTheme.fs(11)
                     font.family: root.appTheme.fontFamily
                     horizontalAlignment: Text.AlignHCenter
-                    elide: Text.ElideMiddle
+                    elide: Text.ElideRight
                     maximumLineCount: 2
-                    wrapMode: Text.Wrap
+                    wrapMode: Text.WrapAnywhere
                 }
             }
 

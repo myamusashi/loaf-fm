@@ -12,10 +12,13 @@
 
 #include "qsignalspy.h"
 
+#include "qfont.h"
+#include "qfontmetrics.h"
 #include "qjsonarray.h"
 #include "qjsondocument.h"
 #include "qtemporarydir.h"
 #include "qtest.h"
+#include "qtextlayout.h"
 
 namespace loaf {
 
@@ -450,11 +453,71 @@ namespace loaf {
             QCOMPARE(fmt->formatCountWithSize(QStringLiteral("3 items"), QString{}, QString{}), QStringLiteral("3 items"));
         }
 
+        void elideFileNamePreservesExtension() {
+            const auto* fmt = CLoafFormat::instance();
+            QFont       font;
+            font.setPixelSize(12);
+            const QFontMetricsF fm(font);
+
+            const QString       shortName = QStringLiteral("notes.txt");
+            QCOMPARE(fmt->elideFileName(shortName, font, 120.0, 1, false), shortName);
+            QCOMPARE(fmt->elideFileName(shortName, font, 120.0, 2, false), shortName);
+
+            const QString longName = QStringLiteral("longfilesnamisuperlongfilenameexample.txt");
+            const QString oneLine  = fmt->elideFileName(longName, font, 110.0, 1, false);
+            QVERIFY2(oneLine.endsWith(QStringLiteral("\u2026.txt")), qPrintable(oneLine));
+            QVERIFY2(oneLine.startsWith(QStringLiteral("long")), qPrintable(oneLine));
+            QVERIFY(fm.horizontalAdvance(oneLine) <= 110.0);
+
+            const QString     twoLines   = fmt->elideFileName(longName, font, 100.0, 2, false);
+            const QStringList splitLines = twoLines.split(QLatin1Char('\n'));
+            QCOMPARE(splitLines.size(), 2);
+            QVERIFY2(splitLines.at(1).endsWith(QStringLiteral("\u2026.txt")), qPrintable(twoLines));
+            for (const QString& line : splitLines) {
+                QTextLayout layout(line, font);
+                QTextOption opt;
+                opt.setWrapMode(QTextOption::WrapAnywhere);
+                layout.setTextOption(opt);
+                layout.beginLayout();
+                QTextLine first = layout.createLine();
+                QVERIFY(first.isValid());
+                first.setLineWidth(100.0);
+                QVERIFY2(!layout.createLine().isValid(), qPrintable(line));
+                layout.endLayout();
+            }
+
+            const QString tarArchive = fmt->elideFileName(QStringLiteral("backup_release_2026_12_13_full.tar.gz"), font, 120.0, 1, false);
+            QVERIFY2(tarArchive.endsWith(QStringLiteral("\u2026.tar.gz")), qPrintable(tarArchive));
+
+            const QString dirName = fmt->elideFileName(QStringLiteral("my_very_long_project_folder.v2"), font, 110.0, 1, true);
+            QVERIFY2(dirName.endsWith(QStringLiteral("\u2026")), qPrintable(dirName));
+            QVERIFY(!dirName.endsWith(QStringLiteral(".v2")));
+
+            const QString dotfile = fmt->elideFileName(QStringLiteral(".very_long_hidden_configuration_file"), font, 110.0, 1, false);
+            QVERIFY2(dotfile.endsWith(QStringLiteral("\u2026")), qPrintable(dotfile));
+
+            const QString hiddenWithExt = fmt->elideFileName(QStringLiteral(".very_long_hidden_configuration.json"), font, 120.0, 1, false);
+            QVERIFY2(hiddenWithExt.endsWith(QStringLiteral("\u2026.json")), qPrintable(hiddenWithExt));
+
+            const QString searchPath = fmt->elideFileName(QStringLiteral("documents/very_long_quarterly_report.pdf"), font, 120.0, 1, false);
+            QVERIFY2(searchPath.endsWith(QStringLiteral("\u2026.pdf")), qPrintable(searchPath));
+
+            const QString dotInParentDir = fmt->elideFileName(QStringLiteral("release.v2/very_long_readme_without_ext"), font, 120.0, 1, false);
+            QVERIFY2(dotInParentDir.endsWith(QStringLiteral("\u2026")), qPrintable(dotInParentDir));
+
+            const QString spacedAfterDot = fmt->elideFileName(QStringLiteral("Release 2.0 - Complete changelog for all platforms"), font, 130.0, 1, false);
+            QVERIFY2(spacedAfterDot.endsWith(QStringLiteral("\u2026")), qPrintable(spacedAfterDot));
+
+            const QString tinyWidth = fmt->elideFileName(longName, font, 15.0, 1, false);
+            QVERIFY(!tinyWidth.isEmpty());
+            QCOMPARE(fmt->elideFileName(longName, font, 0.0, 1, false), longName);
+        }
+
       private:
         QTemporaryDir mTempConfig;
     };
 
 } // namespace loaf
 
-QTEST_GUILESS_MAIN(loaf::CUiModelsTest)
+QTEST_MAIN(loaf::CUiModelsTest)
 #include "TestUiModels.moc"

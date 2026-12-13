@@ -1,5 +1,6 @@
 #pragma once
 
+#include "qfont.h"
 #include "qobject.h"
 #include "qstring.h"
 #include "qvariant.h"
@@ -27,6 +28,7 @@ namespace loaf {
         [[nodiscard]] Q_INVOKABLE QString formatQuickLookHtml(const QString& text, const QString& kind, const QString& language, bool lowPower, const QVariantMap& colors) const;
         [[nodiscard]] Q_INVOKABLE QVariantMap formatQuickLook(const QString& text, const QString& kind, const QString& language, bool lowPower, const QVariantMap& colors) const;
         [[nodiscard]] Q_INVOKABLE QString     formatCountWithSize(const QString& countText, const QString& sizeText, const QString& sizeState) const;
+        [[nodiscard]] Q_INVOKABLE QString     elideFileName(const QString& name, const QFont& font, qreal maxWidth, int maxLines = 1, bool isDir = false) const;
 
       private:
         explicit CLoafFormat(QObject* parent = nullptr);

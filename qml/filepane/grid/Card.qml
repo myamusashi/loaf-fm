@@ -217,7 +217,9 @@ Item {
             Component {
                 id: nameLabel
                 Text {
-                    text: (engineModel && engineModel.is_searching_everywhere) ? (card.itemDisplayName || card.itemName) : card.itemName
+                    id: nameText
+                    readonly property string rawName: (engineModel && engineModel.is_searching_everywhere) ? (card.itemDisplayName || card.itemName) : card.itemName
+                    text: LoafFormat.elideFileName(nameText.rawName, nameText.font, nameText.width, 2, card.itemIsDir)
                     color: card.isSelected ? theme.secondaryContainerFg : theme.textMain
                     font.pixelSize: theme.fs(11)
                     font.bold: card.itemIsDir || card.isSelected
@@ -227,7 +229,7 @@ Item {
                     verticalAlignment: Text.AlignTop
                     wrapMode: Text.WrapAnywhere
                     maximumLineCount: 2
-                    elide: Text.ElideMiddle
+                    elide: Text.ElideRight
                 }
             }
             Component {

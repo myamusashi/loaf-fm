@@ -165,14 +165,16 @@ Item {
                     ColumnLayout {
                         spacing: 2
                         Text {
+                            id: nameText
+                            readonly property string rawName: row.engineModel.is_searching_everywhere ? (row.display_name || row.name) : row.name
                             Layout.fillWidth: true
-                            text: row.engineModel.is_searching_everywhere ? (row.display_name || row.name) : row.name
+                            text: LoafFormat.elideFileName(nameText.rawName, nameText.font, listNameLoader.width, 1, row.is_dir)
                             color: row.isSelected ? row.appTheme.secondaryContainerFg : row.appTheme.textMain
                             font.pixelSize: row.appTheme.fs(13)
                             font.bold: row.is_dir || row.isSelected
                             font.weight: row.appTheme.fw(row.is_dir || row.isSelected)
                             font.family: row.appTheme.fontFamily
-                            elide: Text.ElideMiddle
+                            elide: Text.ElideRight
                             verticalAlignment: Text.AlignVCenter
                         }
                         Text {
