@@ -287,6 +287,10 @@ QtObject {
             return qsTr("Could not attach disk image");
         case "drive.error-loop-delete-failed":
             return qsTr("Could not detach disk image");
+        case "drive.error-auth-cancelled":
+            return qsTr("Authentication was cancelled");
+        case "drive.error-device-busy":
+            return qsTr("The drive is currently in use by another process");
         case "drive.error-mtp-mount-failed":
             return qsTr("Could not mount Android device");
         case "drive.error-mtp-unmount-failed":
@@ -441,6 +445,36 @@ QtObject {
             return qsTr("Phone download was incomplete; source preserved");
         case "mtp.error-create-local-dir":
             return qsTr("Failed to create local folder %1: %2");
+        case "op.flashing-usb":
+            return qsTr("Flashing %1");
+        case "op.verifying-usb":
+            return qsTr("Verifying %1");
+        case "outcome.usb-flashed":
+            return qsTr("Flashed “%1” to %2");
+        case "outcome.usb-flashed-verified":
+            return qsTr("Flashed and verified “%1” on %2");
+        case "outcome.usb-flash-cancelled":
+            return qsTr("USB flash cancelled");
+        case "flash.error-not-removable":
+            return qsTr("Only removable USB storage drives can be flashed");
+        case "flash.error-image-not-found":
+            return qsTr("Image file was not found");
+        case "flash.error-empty-image":
+            return qsTr("The selected image file is empty");
+        case "flash.error-image-too-large":
+            return qsTr("Image (%1) is larger than the selected drive (%2)");
+        case "flash.error-missing-tool":
+            return qsTr("“%1” is required to decompress this image");
+        case "flash.error-decompress-failed":
+            return qsTr("Decompression failed: %1");
+        case "flash.error-write-failed":
+            return qsTr("Writing to drive failed: %1");
+        case "flash.error-verify-mismatch":
+            return qsTr("Verification failed: written data does not match the image");
+        case "flash.error-already-running":
+            return qsTr("Another USB flash operation is already in progress");
+        case "flash.error-read-only":
+            return qsTr("The selected drive is write-protected");
         default:
             return undefined;
         }

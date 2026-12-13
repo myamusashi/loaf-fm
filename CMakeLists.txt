@@ -251,6 +251,8 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/core/ShareController.cpp
     cpp/src/core/DriveController.hpp
     cpp/src/core/DriveController.cpp
+    cpp/src/core/UsbFlashController.hpp
+    cpp/src/core/UsbFlashController.cpp
     cpp/src/core/AppearanceController.hpp
     cpp/src/core/AppearanceController.cpp
     cpp/src/core/AppLaunchService.hpp
@@ -363,6 +365,9 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/desktop/UdisksClient.cpp
     cpp/src/desktop/DiskImageService.hpp
     cpp/src/desktop/DiskImageService.cpp
+    cpp/src/desktop/UsbFlashService.hpp
+    cpp/src/desktop/UsbFlashTargets.cpp
+    cpp/src/desktop/UsbFlashService.cpp
     cpp/src/desktop/DriveManager.hpp
     cpp/src/desktop/DriveManager.cpp
     cpp/src/desktop/FileInfoProvider.hpp
@@ -717,6 +722,23 @@ qt_add_qml_module(loaf_qml_dialogs_customize
         qml/dialogs/customize/SidebarDialog.qml
 )
 
+qt_add_library(loaf_qml_dialogs_usbflash STATIC)
+target_link_libraries(loaf_qml_dialogs_usbflash PUBLIC loaf_qml_components PRIVATE loaf_compile_options)
+loaf_pch(loaf_qml_dialogs_usbflash SET qml)
+qt_add_qml_module(loaf_qml_dialogs_usbflash
+    URI Loaf.Dialogs.UsbFlash
+    VERSION 1.0
+    RESOURCE_PREFIX /qt/qml
+    OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/Loaf/Dialogs/UsbFlash"
+    DEPENDENCIES Loaf.Core Loaf.Theme Loaf.Components.Loaf Loaf.Components M3Shapes
+    QML_FILES
+        qml/dialogs/usbflash/ConfirmView.qml
+        qml/dialogs/usbflash/Dialog.qml
+        qml/dialogs/usbflash/ProgressView.qml
+        qml/dialogs/usbflash/SetupView.qml
+        qml/dialogs/usbflash/TargetList.qml
+)
+
 qt_add_library(loaf_qml_dialogs_properties STATIC)
 target_link_libraries(loaf_qml_dialogs_properties PUBLIC loaf_qml_dialogs loaf_qml_components_diskusage PRIVATE loaf_compile_options)
 loaf_pch(loaf_qml_dialogs_properties SET qml)
@@ -864,6 +886,7 @@ target_link_libraries(loaf_qml_app
         loaf_qml_filepane
         loaf_qml_dialogs
         loaf_qml_dialogs_customize
+        loaf_qml_dialogs_usbflash
         loaf_qml_dialogs_properties
         loaf_qml_dialogs_quicklook
         loaf_qml_settings
@@ -887,6 +910,7 @@ qt_add_qml_module(loaf_qml_app
         Loaf.FilePane
         Loaf.Dialogs
         Loaf.Dialogs.Customize
+        Loaf.Dialogs.UsbFlash
         Loaf.Dialogs.Properties
         Loaf.Dialogs.QuickLook
         Loaf.Settings
@@ -935,6 +959,7 @@ qt_add_qml_module(loaf_backend
         Loaf.FilePane
         Loaf.Dialogs
         Loaf.Dialogs.Customize
+        Loaf.Dialogs.UsbFlash
         Loaf.Dialogs.Properties
         Loaf.Dialogs.QuickLook
         Loaf.Settings
@@ -970,6 +995,7 @@ foreach(LOAF_QML_MOD IN ITEMS
     loaf_qml_filepane
     loaf_qml_dialogs
     loaf_qml_dialogs_customize
+    loaf_qml_dialogs_usbflash
     loaf_qml_dialogs_properties
     loaf_qml_dialogs_quicklook
     loaf_qml_settings
@@ -1024,6 +1050,8 @@ target_link_libraries(loaf
         loaf_qml_dialogsplugin
         loaf_qml_dialogs_customize
         loaf_qml_dialogs_customizeplugin
+        loaf_qml_dialogs_usbflash
+        loaf_qml_dialogs_usbflashplugin
         loaf_qml_dialogs_properties
         loaf_qml_dialogs_propertiesplugin
         loaf_qml_dialogs_quicklook

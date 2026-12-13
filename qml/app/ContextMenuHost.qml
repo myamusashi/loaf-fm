@@ -29,6 +29,7 @@ Item {
     signal newCustomTabRequested
     signal openPcRenameRequested(string currentName)
     signal openDriveRenameRequested(var drive)
+    signal openUsbFlashRequested(string imagePath, string targetDisk)
     signal openPlaceEditRequested(var place)
     signal openDriveRequested(var drive, bool newTab)
     signal transferRequested(var paths, string dest, string mode)
@@ -142,10 +143,20 @@ Item {
                 }
             });
         } else if (external && d.disk && !isVirtual && !isGvfsMtp) {
+            if (d.disk.indexOf("/dev/") === 0) {
+                items.push({
+                    text: qsTr("Flash Image to Drive…"),
+                    icon: "usb",
+                    separatorBefore: !mounted,
+                    action: function () {
+                        host.openUsbFlashRequested("", d.disk);
+                    }
+                });
+            }
             items.push({
                 text: qsTr("Eject (Safely Remove)"),
                 icon: "eject",
-                separatorBefore: !mounted,
+                separatorBefore: !mounted && d.disk.indexOf("/dev/") !== 0,
                 action: function () {
                     host.coreBackend.eject_drive(d.disk);
                 }

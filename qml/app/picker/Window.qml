@@ -32,6 +32,7 @@ QtWindow.Window {
     property alias pathEditing: pathBar.editing
 
     signal finished(string handle)
+    signal localCompleted(int code, var uris)
 
     width: 900
     height: 640
@@ -89,8 +90,11 @@ QtWindow.Window {
         if (answered)
             return;
         answered = true;
-        NativeBridge.respondPicker(request.handle, code, controller.buildResponseJson(code, uris));
-        finished(request.handle);
+        if (request && request.local === true)
+            localCompleted(code, uris);
+        else
+            NativeBridge.respondPicker(request.handle, code, controller.buildResponseJson(code, uris));
+        finished(request.handle || "");
         destroy();
     }
 

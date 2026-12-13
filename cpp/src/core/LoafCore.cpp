@@ -9,12 +9,14 @@
 #include "DiskUsageController.hpp"
 #include "DriveController.hpp"
 #include "../desktop/DiskImageService.hpp"
+#include "../desktop/UsbFlashService.hpp"
 #include "FileOperationsController.hpp"
 #include "NetworkController.hpp"
 #include "OperationTracker.hpp"
 #include "PlacesController.hpp"
 #include "SettingsStore.hpp"
 #include "ShareController.hpp"
+#include "UsbFlashController.hpp"
 #include "Util.hpp"
 
 namespace loaf {
@@ -23,7 +25,8 @@ namespace loaf {
         QObject(parent), mOperationTracker(new COperationTracker(this)), mShareController(new CShareController(this)), mDriveController(new CDriveController(this)),
         mAppearance(new CAppearanceController(this)), mAppLaunch(new CAppLaunchService(this)), mNetwork(new CNetworkController(this)),
         mPlaces(new CPlacesController([this]() { return SPlacesContext{mAppearance->pcName(), mAppearance->hostname(), mAppearance->deviceType(), mNetwork->profiles()}; }, this)),
-        mFileOps(new CFileOperationsController(mOperationTracker, this)), mDiskUsage(new CDiskUsageController(this)) {
+        mFileOps(new CFileOperationsController(mOperationTracker, this)), mDiskUsage(new CDiskUsageController(this)),
+        mUsbFlash(new CUsbFlashController(mOperationTracker, mDriveController, this)) {
         connect(mOperationTracker, &COperationTracker::operationsJsonChanged, this, &CLoafCore::operations_jsonChanged);
         connect(mOperationTracker, &COperationTracker::busyChanged, this, &CLoafCore::busyChanged);
         connect(mShareController, &CShareController::cloudflaredReadyChanged, this, &CLoafCore::cloudflared_readyChanged);
@@ -73,6 +76,10 @@ namespace loaf {
         connect(mFileOps, &CFileOperationsController::templateCreated, this, &CLoafCore::template_created);
         connect(mDiskUsage, &CDiskUsageController::progress, this, &CLoafCore::disk_usage_progress);
         connect(mDiskUsage, &CDiskUsageController::ready, this, &CLoafCore::disk_usage_ready);
+        connect(mUsbFlash, &CUsbFlashController::flashTargetsJsonChanged, this, &CLoafCore::flash_targets_jsonChanged);
+        connect(mUsbFlash, &CUsbFlashController::flashImageJsonChanged, this, &CLoafCore::flash_image_jsonChanged);
+        connect(mUsbFlash, &CUsbFlashController::flashStateJsonChanged, this, &CLoafCore::flash_state_jsonChanged);
+        connect(mUsbFlash, &CUsbFlashController::notify, this, &CLoafCore::notify);
 
         load_places();
         refresh_frequent_dirs();
@@ -117,6 +124,18 @@ namespace loaf {
 
     QString CLoafCore::drivesJson() const {
         return mDriveController->drivesJson();
+    }
+
+    QString CLoafCore::flashTargetsJson() const {
+        return mUsbFlash->flashTargetsJson();
+    }
+
+    QString CLoafCore::flashImageJson() const {
+        return mUsbFlash->flashImageJson();
+    }
+
+    QString CLoafCore::flashStateJson() const {
+        return mUsbFlash->flashStateJson();
     }
 
     QString CLoafCore::operationsJson() const {
@@ -322,6 +341,30 @@ namespace loaf {
 
     bool CLoafCore::is_direct_mount_image_file(const QString& path) const {
         return CDiskImageService::isDirectMountImagePath(path.toStdString());
+    }
+
+    bool CLoafCore::is_flashable_image_file(const QString& path) const {
+        return CUsbFlashService::isFlashableImagePath(path.toStdString());
+    }
+
+    void CLoafCore::refresh_flash_targets() {
+        mUsbFlash->refreshTargets();
+    }
+
+    void CLoafCore::probe_flash_image(const QString& path) {
+        mUsbFlash->probeImage(path);
+    }
+
+    void CLoafCore::start_usb_flash(const QString& imagePath, const QString& targetDevice, bool verify, bool ejectAfter) {
+        mUsbFlash->startFlash(imagePath, targetDevice, verify, ejectAfter);
+    }
+
+    void CLoafCore::cancel_usb_flash() {
+        mUsbFlash->cancelFlash();
+    }
+
+    void CLoafCore::reset_usb_flash_state() {
+        mUsbFlash->resetState();
     }
 
     void CLoafCore::transfer(const QString& pathsJson, const QString& destDir, const QString& mode, const QString& resolution) {

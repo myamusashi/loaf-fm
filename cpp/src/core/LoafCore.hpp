@@ -16,6 +16,7 @@ namespace loaf {
     class COperationTracker;
     class CPlacesController;
     class CShareController;
+    class CUsbFlashController;
 
     // Ownership: QML-parented when instantiated in the root window, or C++-parented in tests.
     class CLoafCore : public QObject {
@@ -32,6 +33,9 @@ namespace loaf {
         Q_PROPERTY(QString icon_theme READ iconTheme NOTIFY icon_themeChanged)
         Q_PROPERTY(QString places_json READ placesJson NOTIFY places_jsonChanged)
         Q_PROPERTY(QString drives_json READ drivesJson NOTIFY drives_jsonChanged)
+        Q_PROPERTY(QString flash_targets_json READ flashTargetsJson NOTIFY flash_targets_jsonChanged)
+        Q_PROPERTY(QString flash_image_json READ flashImageJson NOTIFY flash_image_jsonChanged)
+        Q_PROPERTY(QString flash_state_json READ flashStateJson NOTIFY flash_state_jsonChanged)
         Q_PROPERTY(QString operations_json READ operationsJson NOTIFY operations_jsonChanged)
         Q_PROPERTY(QString frequent_dirs_json READ frequentDirsJson NOTIFY frequent_dirs_jsonChanged)
         Q_PROPERTY(QString network_profiles_json READ networkProfilesJson NOTIFY network_profiles_jsonChanged)
@@ -60,6 +64,9 @@ namespace loaf {
         [[nodiscard]] QString iconTheme() const;
         [[nodiscard]] QString placesJson() const;
         [[nodiscard]] QString drivesJson() const;
+        [[nodiscard]] QString flashTargetsJson() const;
+        [[nodiscard]] QString flashImageJson() const;
+        [[nodiscard]] QString flashStateJson() const;
         [[nodiscard]] QString operationsJson() const;
         [[nodiscard]] QString frequentDirsJson() const;
         [[nodiscard]] QString networkProfilesJson() const;
@@ -124,6 +131,12 @@ namespace loaf {
         Q_INVOKABLE void    rename_drive(const QString& device, const QString& label);
         Q_INVOKABLE bool    is_disk_image_file(const QString& path) const;
         Q_INVOKABLE bool    is_direct_mount_image_file(const QString& path) const;
+        Q_INVOKABLE bool    is_flashable_image_file(const QString& path) const;
+        Q_INVOKABLE void    refresh_flash_targets();
+        Q_INVOKABLE void    probe_flash_image(const QString& path);
+        Q_INVOKABLE void    start_usb_flash(const QString& imagePath, const QString& targetDevice, bool verify, bool ejectAfter);
+        Q_INVOKABLE void    cancel_usb_flash();
+        Q_INVOKABLE void    reset_usb_flash_state();
 
         // File operations, trash, undo, archives, info
         Q_INVOKABLE void    transfer(const QString& pathsJson, const QString& destDir, const QString& mode, const QString& resolution);
@@ -214,6 +227,9 @@ namespace loaf {
         void icon_themeChanged();
         void places_jsonChanged();
         void drives_jsonChanged();
+        void flash_targets_jsonChanged();
+        void flash_image_jsonChanged();
+        void flash_state_jsonChanged();
         void operations_jsonChanged();
         void frequent_dirs_jsonChanged();
         void network_profiles_jsonChanged();
@@ -253,6 +269,7 @@ namespace loaf {
         CPlacesController*         mPlaces           = nullptr;
         CFileOperationsController* mFileOps          = nullptr;
         CDiskUsageController*      mDiskUsage        = nullptr;
+        CUsbFlashController*       mUsbFlash         = nullptr;
     };
 
 } // namespace loaf

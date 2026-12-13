@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../core/Error.hpp"
+#include "../core/ScopedFd.hpp"
 
 #include <cstdint>
 #include <functional>
@@ -13,11 +14,14 @@ namespace loaf {
 
     struct SUdisksDrive {
         std::string objectPath;
+        std::string vendor;
         std::string model;
+        std::string serial;
         std::string connectionBus;
         bool        removable      = false;
         bool        mediaRemovable = false;
         bool        ejectable      = false;
+        bool        optical        = false;
     };
 
     struct SUdisksBlock {
@@ -36,6 +40,9 @@ namespace loaf {
         bool                     hasPartitionTable = false;
         bool                     hasFilesystem     = false;
         bool                     hasEncrypted      = false;
+        bool                     readOnly          = false;
+        bool                     hintSystem        = false;
+        bool                     hintIgnore        = false;
         std::vector<std::string> mountPoints;
     };
 
@@ -68,6 +75,7 @@ namespace loaf {
         static void                                   startSetLabel(std::string device, std::string label, std::move_only_function<void(TResult<void>)> onFinished);
         static void                                   startLoopSetup(std::string imagePath, bool readOnly, std::move_only_function<void(TResult<std::string>)> onFinished);
         static void                                   startLoopDelete(std::string loopDevice, std::move_only_function<void(TResult<void>)> onFinished);
+        static void startOpenDevice(std::string device, std::string mode, int flags, std::move_only_function<void(TResult<CScopedFd>)> onFinished);
     };
 
 } // namespace loaf

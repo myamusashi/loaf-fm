@@ -259,10 +259,20 @@ Item {
                 }
             });
         } else if (external && d.disk && !isVirtual && !isGvfsMtp) {
+            if (d.disk.indexOf("/dev/") === 0) {
+                items.push({
+                    "text": qsTr("Flash Image to Drive…"),
+                    "icon": "usb",
+                    "separatorBefore": !mounted,
+                    "action": function () {
+                        window.openUsbFlash("", d.disk);
+                    }
+                });
+            }
             items.push({
                 "text": qsTr("Eject (Safely Remove)"),
                 "icon": "eject",
-                "separatorBefore": !mounted,
+                "separatorBefore": !mounted && d.disk.indexOf("/dev/") !== 0,
                 "action": function () {
                     core.eject_drive(d.disk);
                 }

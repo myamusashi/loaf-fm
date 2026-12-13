@@ -604,6 +604,52 @@ ApplicationWindow {
         win.dismiss();
     }
 
+    function openUsbFlash(imagePath, targetDisk) {
+        overlayHost.openUsbFlash(imagePath || "", targetDisk || "");
+    }
+
+    function browseUsbFlashImage(startPath) {
+        var startDir = "";
+        if (startPath && startPath.length > 0) {
+            var slash = startPath.lastIndexOf("/");
+            if (slash > 0)
+                startDir = startPath.substring(0, slash);
+        }
+        if (startDir.length === 0)
+            startDir = core.user_dir("DOWNLOAD") || core.user_dir("HOME") || "";
+        var win = pickerComponent.createObject(null, {
+            "request": {
+                "local": true,
+                "handle": "local-usb-flash-picker",
+                "kind": "open",
+                "title": qsTr("Select Disk Image"),
+                "accept_label": qsTr("Select"),
+                "multiple": false,
+                "directory": false,
+                "modal": true,
+                "current_folder": startDir,
+                "filters": [
+                    {
+                        "name": qsTr("Disk images"),
+                        "patterns": [[0, "*.iso"], [0, "*.img"], [0, "*.raw"], [0, "*.wic"], [0, "*.hddimg"], [0, "*.bin"], [0, "*.iso.gz"], [0, "*.iso.xz"], [0, "*.iso.zst"], [0, "*.iso.bz2"], [0, "*.img.gz"], [0, "*.img.xz"], [0, "*.img.zst"], [0, "*.img.bz2"], [0, "*.raw.gz"], [0, "*.raw.xz"], [0, "*.raw.zst"], [0, "*.raw.bz2"], [0, "*.wic.gz"], [0, "*.wic.xz"], [0, "*.wic.zst"], [0, "*.wic.bz2"]]
+                    }
+                ],
+                "current_filter": {
+                    "name": qsTr("Disk images")
+                }
+            }
+        });
+        if (!win)
+            return;
+        win.localCompleted.connect(function (code, uris) {
+            if (code === 0 && uris && uris.length > 0) {
+                var paths = NativeBridge.urlsToPaths(uris);
+                if (paths.length > 0)
+                    overlayHost.setUsbFlashImage(paths[0]);
+            }
+        });
+    }
+
     // Opens an item from a view: folders navigate, archives open as
     // folders when browsing is enabled, files launch their app.
     function openItem(pane, item) {
@@ -2330,6 +2376,16 @@ ApplicationWindow {
                     }
                 });
             }
+            if (single && kind !== "mtp" && core.is_flashable_image_file(item.path)) {
+                m.push({
+                    text: qsTr("Flash to USB…"),
+                    icon: "usb",
+                    itemKey: "flash_usb",
+                    action: function () {
+                        window.openUsbFlash(item.path, "");
+                    }
+                });
+            }
             if (core.is_archive_file(item.path)) {
                 m.push({
                     text: qsTr("Browse Archive"),
@@ -2797,6 +2853,9 @@ ApplicationWindow {
         onOpenDriveRenameRequested: function (drive) {
             window.textPrompts.openDriveRename(drive);
         }
+        onOpenUsbFlashRequested: function (imagePath, targetDisk) {
+            window.openUsbFlash(imagePath, targetDisk);
+        }
         onOpenPlaceEditRequested: function (place) {
             overlayHost.openPlaceEdit(place);
         }
@@ -2888,6 +2947,9 @@ ApplicationWindow {
         }
         onRemoveNetworkDriveRequested: function (profileId, label) {
             window.removeNetworkDrive(profileId, label);
+        }
+        onBrowseUsbFlashImageRequested: function (startPath) {
+            window.browseUsbFlashImage(startPath);
         }
     }
 }

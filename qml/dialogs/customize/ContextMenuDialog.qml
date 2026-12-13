@@ -118,6 +118,12 @@ Loaf.Dialog {
             shortcut: ""
         },
         {
+            id: "flash_usb",
+            name: qsTr("Flash to USB…"),
+            icon: "usb",
+            shortcut: ""
+        },
+        {
             id: "extract",
             name: qsTr("Extract"),
             icon: "archive",
