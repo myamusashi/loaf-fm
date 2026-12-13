@@ -5,6 +5,8 @@
 #include "qstring.h"
 #include "qstringlist.h"
 
+class QTimer;
+
 namespace loaf {
 
     class CAppDbusService;
@@ -39,7 +41,7 @@ namespace loaf {
         CAppDbusService* mService = nullptr;
     };
 
-    // Session D-Bus single-instance & org.freedesktop.FileManager1 host + kmtpd5 signal bridge.
+    // Session D-Bus single-instance & org.freedesktop.FileManager1 host + GVfs/kmtpd MTP signal bridge.
     // Ownership: Qt parent-child (parented to CNativeBridge).
     class CAppDbusService : public QObject {
         Q_OBJECT
@@ -60,9 +62,13 @@ namespace loaf {
         void openRequested(const QStringList& paths, const QString& mode);
         void mtpDevicesChanged();
 
+      private Q_SLOTS:
+        void scheduleMtpRefresh();
+
       private:
-        bool mServicesRegistered = false;
-        bool mMtpConnected       = false;
+        QTimer* mMtpDebounceTimer   = nullptr;
+        bool    mServicesRegistered = false;
+        bool    mMtpConnected       = false;
     };
 
 } // namespace loaf

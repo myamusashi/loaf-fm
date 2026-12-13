@@ -1,3 +1,4 @@
+#include "../src/network/GvfsMtpService.hpp"
 #include "../src/network/MtpService.hpp"
 
 #include "qtemporarydir.h"
@@ -24,6 +25,10 @@ class CMtpServiceTest : public QObject {
     void sanitizeFilename();
     void findUniqueLocalName();
     void statResponseDecode();
+
+    // GVfs MTP service
+    void gvfsMtpUriAndDirMatching();
+    void gvfsMtpParsesGioMountList();
 };
 
 void CMtpServiceTest::locationRoundtripAndEdgeCases() {
@@ -194,6 +199,83 @@ void CMtpServiceTest::statResponseDecode() {
     const auto s3 = CMtpService::decodeStatResponse(R"({"error": "Device is disconnected"})");
     QVERIFY(s3.has_value());
     QCOMPARE(s3->error, std::optional<std::string>("Device is disconnected"));
+}
+
+void CMtpServiceTest::gvfsMtpUriAndDirMatching() {
+    QVERIFY(CGvfsMtpService::isGvfsMtpUri("mtp://Google_Pixel_8_38141FDH/"));
+    QVERIFY(CGvfsMtpService::isGvfsMtpUri("mtp://[usb:001,012]/"));
+    QVERIFY(CGvfsMtpService::isGvfsMtpUri("gphoto2://Google_Pixel_8/"));
+    QVERIFY(!CGvfsMtpService::isGvfsMtpUri("mtp://loaf/2f74657374/"));
+    QVERIFY(!CGvfsMtpService::isGvfsMtpUri("/dev/sdb1"));
+    QVERIFY(!CGvfsMtpService::isGvfsMtpUri("smb://nas/share"));
+
+    QVERIFY(CGvfsMtpService::matchGvfsMountDir("mtp:host=Google_Pixel_8_38141FDH", "mtp://Google_Pixel_8_38141FDH/"));
+    QVERIFY(CGvfsMtpService::matchGvfsMountDir("mtp:host=%5Busb%3A001%2C012%5D", "mtp://[usb:001,012]/"));
+    QVERIFY(CGvfsMtpService::matchGvfsMountDir("mtp:host=[usb:001,012]", "mtp://%5Busb%3A001%2C012%5D/"));
+    QVERIFY(CGvfsMtpService::matchGvfsMountDir("gphoto2:host=Pixel_Camera", "gphoto2://Pixel_Camera/"));
+    QVERIFY(!CGvfsMtpService::matchGvfsMountDir("smb-share:server=nas,share=data", "mtp://nas/"));
+
+    QTemporaryDir gvfsDir;
+    QVERIFY(gvfsDir.isValid());
+    const std::filesystem::path root(gvfsDir.path().toStdString());
+    const auto                  phoneMount = root / "mtp:host=%5Busb%3A001%2C012%5D";
+    std::filesystem::create_directory(phoneMount);
+
+    const auto found = CGvfsMtpService::findMountPoint("mtp://[usb:001,012]/", root);
+    QVERIFY(found.has_value());
+    QCOMPARE(*found, phoneMount);
+    QVERIFY(!CGvfsMtpService::findMountPoint("mtp://Other_Phone/", root).has_value());
+}
+
+void CMtpServiceTest::gvfsMtpParsesGioMountList() {
+    const std::string sample = R"(Drive(0): Samsung SSD
+  Type: GProxyDrive (GProxyVolumeMonitorUDisks2)
+  Volume(0): Root
+    Type: GProxyVolume (GProxyVolumeMonitorUDisks2)
+    activation_root=file:///
+Volume(0): Pixel 8
+  Type: GProxyVolume (GProxyVolumeMonitorMTP)
+  ids:
+   unix-device: '/dev/bus/usb/001/012'
+  activation_root=mtp://Google_Pixel_8_38141FDH/
+  can_mount=1
+  Mount(0): Pixel 8 -> mtp://Google_Pixel_8_38141FDH/
+    Type: GProxyShadowMount (GProxyVolumeMonitorMTP)
+    default_location=mtp://Google_Pixel_8_38141FDH/
+    can_unmount=1
+Volume(1): Galaxy S24
+  Type: GProxyVolume (GProxyVolumeMonitorMTP)
+  ids:
+   unix-device: '/dev/bus/usb/001/015'
+  activation_root=mtp://SAMSUNG_SAMSUNG_Android_RFCX1234/
+  can_mount=1
+Mount(1): NAS -> smb://nas/public/
+  Type: GDaemonMount
+  default_location=smb://nas/public/
+Mount(2): Pixel Camera -> gphoto2://Google_Pixel_Camera/
+  Type: GDaemonMount
+  default_location=gphoto2://Google_Pixel_Camera/
+)";
+
+    const auto        devices = CGvfsMtpService::parseGioMountList(sample);
+    QCOMPARE(devices.size(), std::size_t{3});
+
+    QCOMPARE(devices[0].name, std::string("Pixel 8"));
+    QCOMPARE(devices[0].activationRoot, std::string("mtp://Google_Pixel_8_38141FDH/"));
+    QCOMPARE(devices[0].unixDevice, std::string("/dev/bus/usb/001/012"));
+    QCOMPARE(devices[0].scheme, std::string("mtp"));
+    QVERIFY(devices[0].isMounted);
+
+    QCOMPARE(devices[1].name, std::string("Galaxy S24"));
+    QCOMPARE(devices[1].activationRoot, std::string("mtp://SAMSUNG_SAMSUNG_Android_RFCX1234/"));
+    QCOMPARE(devices[1].unixDevice, std::string("/dev/bus/usb/001/015"));
+    QCOMPARE(devices[1].scheme, std::string("mtp"));
+    QVERIFY(!devices[1].isMounted);
+
+    QCOMPARE(devices[2].name, std::string("Pixel Camera"));
+    QCOMPARE(devices[2].activationRoot, std::string("gphoto2://Google_Pixel_Camera/"));
+    QCOMPARE(devices[2].scheme, std::string("gphoto2"));
+    QVERIFY(devices[2].isMounted);
 }
 
 QTEST_GUILESS_MAIN(CMtpServiceTest)

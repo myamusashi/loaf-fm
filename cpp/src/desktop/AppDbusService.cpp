@@ -4,6 +4,9 @@
 
 #include "qdbusconnection.h"
 #include "qdbusmessage.h"
+#include "qtimer.h"
+
+#include <array>
 
 namespace loaf {
     namespace {
@@ -45,7 +48,11 @@ namespace loaf {
             mService->dispatchOpen(decoded, QStringLiteral("properties"));
     }
 
-    CAppDbusService::CAppDbusService(QObject* parent) : QObject(parent) {}
+    CAppDbusService::CAppDbusService(QObject* parent) : QObject(parent), mMtpDebounceTimer(new QTimer(this)) {
+        mMtpDebounceTimer->setSingleShot(true);
+        mMtpDebounceTimer->setInterval(250);
+        connect(mMtpDebounceTimer, &QTimer::timeout, this, &CAppDbusService::mtpDevicesChanged);
+    }
 
     QString CAppDbusService::sanitizeOpenMode(const QString& mode) {
         if (mode == QLatin1StringView("tab") || mode == QLatin1StringView("window") || mode == QLatin1StringView("select") || mode == QLatin1StringView("properties") ||
@@ -107,9 +114,38 @@ namespace loaf {
         QDBusConnection bus = QDBusConnection::sessionBus();
         if (!bus.isConnected())
             return;
-        bus.connect(QStringLiteral("org.kde.kmtpd5"), QStringLiteral("/modules/kmtpd"), QStringLiteral("org.kde.kmtp.Daemon"), QStringLiteral("devicesChanged"), this,
-                    SIGNAL(mtpDevicesChanged()));
+
+        // KDE KMTP daemons (fallback backend)
+        static const std::array<QString, 3> kKmtpServices = {
+            QStringLiteral("org.kde.kmtpd5"),
+            QStringLiteral("org.kde.kiod6"),
+            QStringLiteral("org.kde.kiod5"),
+        };
+        for (const QString& service : kKmtpServices) {
+            bus.connect(service, QStringLiteral("/modules/kmtpd"), QStringLiteral("org.kde.kmtp.Daemon"), QStringLiteral("devicesChanged"), this, SLOT(scheduleMtpRefresh()));
+        }
+
+        // GVfs MTP & GPhoto2 volume monitors (primary Android mounting backend)
+        static const std::array<QString, 2> kGvfsMonitors = {
+            QStringLiteral("org.gtk.vfs.MTPVolumeMonitor"),
+            QStringLiteral("org.gtk.vfs.GPhoto2VolumeMonitor"),
+        };
+        static const std::array<QString, 6> kGvfsSignals = {
+            QStringLiteral("VolumeAdded"), QStringLiteral("VolumeRemoved"), QStringLiteral("VolumeChanged"),
+            QStringLiteral("MountAdded"),  QStringLiteral("MountRemoved"),  QStringLiteral("MountChanged"),
+        };
+        for (const QString& monitor : kGvfsMonitors) {
+            for (const QString& sig : kGvfsSignals) {
+                bus.connect(monitor, QStringLiteral("/org/gtk/Private/RemoteVolumeMonitor"), QStringLiteral("org.gtk.Private.RemoteVolumeMonitor"), sig, this,
+                            SLOT(scheduleMtpRefresh()));
+            }
+        }
         mMtpConnected = true;
+    }
+
+    void CAppDbusService::scheduleMtpRefresh() {
+        if (mMtpDebounceTimer != nullptr)
+            mMtpDebounceTimer->start();
     }
 
     void CAppDbusService::dispatchOpen(const QStringList& paths, const QString& mode) {

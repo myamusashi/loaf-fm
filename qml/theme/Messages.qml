@@ -279,6 +279,12 @@ QtObject {
             return qsTr("gdbus (glib2) is not installed");
         case "drive.error-rename-failed":
             return qsTr("Could not rename the drive");
+        case "drive.error-mtp-mount-failed":
+            return qsTr("Could not mount Android device");
+        case "drive.error-mtp-unmount-failed":
+            return qsTr("Could not unmount Android device");
+        case "drive.error-mtp-no-mountpoint":
+            return qsTr("Device mounted, but its local folder was not found");
         case "drive.mtp-device":
             return qsTr("MTP Device");
         case "outcome.drive-ejected":

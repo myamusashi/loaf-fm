@@ -376,7 +376,8 @@ namespace loaf {
         }
 
         std::optional<SKmtpServiceInfo> findKmtpService(QDBusConnection& bus) {
-            static const std::array<std::pair<QString, QString>, 2> kCandidates = {{
+            static const std::array<std::pair<QString, QString>, 3> kCandidates = {{
+                {QStringLiteral("org.kde.kmtpd5"), QStringLiteral("/modules/kmtpd")},
                 {QStringLiteral("org.kde.kiod6"), QStringLiteral("/modules/kmtpd")},
                 {QStringLiteral("org.kde.kiod5"), QStringLiteral("/modules/kmtpd")},
             }};
@@ -511,11 +512,13 @@ namespace loaf {
         if (!stPath)
             return std::unexpected(SError::notFound("MTP storage not found"));
 
-        QDBusMessage listMsg = QDBusMessage::createMethodCall(svc->service, *stPath, QStringLiteral("org.kde.kmtp.Storage"), QStringLiteral("listFilesAndFolders"));
+        QDBusMessage listMsg = QDBusMessage::createMethodCall(svc->service, *stPath, QStringLiteral("org.kde.kmtp.Storage"), QStringLiteral("getFilesAndFolders"));
         listMsg << QString::fromStdString(storageRelativePath(location));
         const auto reply = bus.call(listMsg, QDBus::Block, 10000);
         if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty())
             return std::unexpected(SError::io(reply.errorMessage().isEmpty() ? "Failed to list MTP directory" : reply.errorMessage().toStdString()));
+        if (reply.arguments().size() >= 2 && reply.arguments().at(1).toInt() != 0)
+            return std::unexpected(SError::io("Failed to list MTP directory"));
 
         const QVariant first = reply.arguments().constFirst();
         if (first.canConvert<QDBusArgument>()) {
@@ -634,7 +637,8 @@ namespace loaf {
         }
 
         void asyncFindKmtpService(std::size_t idx, std::move_only_function<void(std::optional<SKmtpServiceInfo>, std::vector<QString>)> onFound) {
-            static const std::array<std::pair<QString, QString>, 2> kCandidates = {{
+            static const std::array<std::pair<QString, QString>, 3> kCandidates = {{
+                {QStringLiteral("org.kde.kmtpd5"), QStringLiteral("/modules/kmtpd")},
                 {QStringLiteral("org.kde.kiod6"), QStringLiteral("/modules/kmtpd")},
                 {QStringLiteral("org.kde.kiod5"), QStringLiteral("/modules/kmtpd")},
             }};
@@ -788,7 +792,7 @@ namespace loaf {
                                     return;
                                 }
                                 QDBusMessage listMsg =
-                                    QDBusMessage::createMethodCall(svc.service, *stPath, QStringLiteral("org.kde.kmtp.Storage"), QStringLiteral("listFilesAndFolders"));
+                                    QDBusMessage::createMethodCall(svc.service, *stPath, QStringLiteral("org.kde.kmtp.Storage"), QStringLiteral("getFilesAndFolders"));
                                 listMsg << QString::fromStdString(storageRelativePath(location));
                                 asyncDbusCall(listMsg, 10000, [location = std::move(location), onFinished = std::move(onFinished)](const QDBusMessage& reply) mutable {
                                     if (!onFinished)
@@ -796,6 +800,10 @@ namespace loaf {
                                     if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty()) {
                                         onFinished(
                                             std::unexpected(SError::io(reply.errorMessage().isEmpty() ? "Failed to list MTP directory" : reply.errorMessage().toStdString())));
+                                        return;
+                                    }
+                                    if (reply.arguments().size() >= 2 && reply.arguments().at(1).toInt() != 0) {
+                                        onFinished(std::unexpected(SError::io("Failed to list MTP directory")));
                                         return;
                                     }
                                     std::vector<SFileEntry> out;

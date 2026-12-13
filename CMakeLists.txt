@@ -385,6 +385,8 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/network/AvahiSmbBrowser.cpp
     cpp/src/network/SmbDiscovery.hpp
     cpp/src/network/SmbDiscovery.cpp
+    cpp/src/network/GvfsMtpService.hpp
+    cpp/src/network/GvfsMtpService.cpp
     cpp/src/network/MtpService.hpp
     cpp/src/network/MtpService.cpp
     cpp/src/network/ShareService.hpp
