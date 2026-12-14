@@ -309,6 +309,10 @@ namespace loaf {
         return true;
     }
 
+    std::optional<bool> CThemeEngine::detectDarkModeFromGtk() {
+        return darkFromGtkSettings();
+    }
+
     std::string CThemeEngine::readSystemHostname() {
         if (const auto s = readTextFile("/proc/sys/kernel/hostname"); s.has_value()) {
             const std::string_view trimmed = trimView(*s);

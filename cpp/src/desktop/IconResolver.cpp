@@ -379,7 +379,7 @@ namespace loaf {
             return val;
         }
 
-        std::string detectSystemTheme(std::string_view qtThemeHint) {
+        std::string detectSystemTheme(std::string_view qtThemeHint, const std::optional<std::string>& prefetchedPortal, bool allowPortalDbus) {
             if (const char* envTheme = std::getenv("LOAF_ICON_THEME"); envTheme != nullptr && envTheme[0] != '\0')
                 return envTheme;
 
@@ -398,6 +398,11 @@ namespace loaf {
                     v = iniValue(cfg / "gtk-3.0/settings.ini", "[Settings]", "gtk-icon-theme-name");
                 return v;
             };
+            const auto portal = [&]() -> std::optional<std::string> {
+                if (prefetchedPortal.has_value())
+                    return prefetchedPortal;
+                return allowPortalDbus ? portalIconTheme() : std::nullopt;
+            };
 
             std::optional<std::string> picked;
             if (desktop.find("KDE") != std::string::npos) {
@@ -405,11 +410,11 @@ namespace loaf {
                 if (!picked)
                     picked = qtIconTheme(qtThemeHint);
                 if (!picked)
-                    picked = portalIconTheme();
+                    picked = portal();
                 if (!picked)
                     picked = gtk();
             } else {
-                picked = portalIconTheme();
+                picked = portal();
                 if (!picked)
                     picked = qtIconTheme(qtThemeHint);
                 if (!picked)
@@ -713,7 +718,15 @@ namespace loaf {
         std::scoped_lock lock(gSystemThemeMutex);
         if (gSystemTheme)
             return *gSystemTheme;
-        gSystemTheme = detectSystemTheme(qtThemeHint);
+        gSystemTheme = detectSystemTheme(qtThemeHint, std::nullopt, true);
+        return *gSystemTheme;
+    }
+
+    std::string CIconResolver::systemThemeWithPortalHint(std::string_view qtThemeHint, std::optional<std::string> portalHint) {
+        std::scoped_lock lock(gSystemThemeMutex);
+        if (gSystemTheme)
+            return *gSystemTheme;
+        gSystemTheme = detectSystemTheme(qtThemeHint, portalHint, false);
         return *gSystemTheme;
     }
 

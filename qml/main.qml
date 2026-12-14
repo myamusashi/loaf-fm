@@ -1250,7 +1250,7 @@ ApplicationWindow {
                     newTab(p);
                 continue;
             }
-            var info = JSON.parse(core.get_item_info(p) || "{}");
+            var info = core.probe_path(p);
             if (!info.exists)
                 continue;
             if (mode === "properties") {
@@ -1323,7 +1323,7 @@ ApplicationWindow {
                     newTab(p);
                 continue;
             }
-            var info = JSON.parse(core.get_item_info(p) || "{}");
+            var info = core.probe_path(p);
             if (!info.exists)
                 continue;
             var dir = info.is_dir ? p : info.parent;

@@ -398,6 +398,37 @@ namespace loaf {
             return ord;
         }
 
+        [[nodiscard]] constexpr bool canDirectSort(const SParsedSortSpec& spec) noexcept {
+            return spec.groupBy == ESortGroupBy::None && (spec.key == ESortKey::Name || spec.key == ESortKey::Size);
+        }
+
+        [[nodiscard]] std::strong_ordering compareUngroupedDirect(const SFileEntry& a, const SFileEntry& b, const SParsedSortSpec& spec) {
+            if (spec.folders != EFoldersOrder::Mixed && a.isDir != b.isDir) {
+                if (spec.folders == EFoldersOrder::Last)
+                    return a.isDir ? std::strong_ordering::greater : std::strong_ordering::less;
+                return a.isDir ? std::strong_ordering::less : std::strong_ordering::greater;
+            }
+
+            std::strong_ordering ord = std::strong_ordering::equal;
+            if (spec.key == ESortKey::Name) {
+                ord = CFileSorter::naturalCmp(a.name, b.name);
+                if (!spec.ascending)
+                    ord = reverseOrder(ord);
+            } else {
+                ord = a.size <=> b.size;
+                if (ord == 0)
+                    ord = CFileSorter::naturalCmp(a.name, b.name);
+                if (!spec.ascending)
+                    ord = reverseOrder(ord);
+            }
+
+            if (ord == 0)
+                ord = CFileSorter::naturalCmp(a.name, b.name);
+            if (ord == 0)
+                ord = a.path <=> b.path;
+            return ord;
+        }
+
         template <typename T>
         void applyPermutationInPlace(std::span<T> items, const std::vector<SSortRow>& rows) {
             const std::size_t n = items.size();
@@ -569,6 +600,10 @@ namespace loaf {
         if (entries.size() <= 1)
             return;
         const SParsedSortSpec parsed = parseSortSpec(spec);
+        if (canDirectSort(parsed)) {
+            std::ranges::sort(entries, [&](const SFileEntry& a, const SFileEntry& b) { return compareUngroupedDirect(a, b, parsed) < 0; });
+            return;
+        }
         std::vector<SSortRow> rows;
         rows.reserve(entries.size());
         for (std::size_t i = 0; i < entries.size(); ++i)
@@ -581,6 +616,10 @@ namespace loaf {
         if (entries.size() <= 1)
             return;
         const SParsedSortSpec parsed = parseSortSpec(spec);
+        if (canDirectSort(parsed)) {
+            std::ranges::sort(entries, [&](const EntryPtr& a, const EntryPtr& b) { return compareUngroupedDirect(*a, *b, parsed) < 0; });
+            return;
+        }
         std::vector<SSortRow> rows;
         rows.reserve(entries.size());
         for (std::size_t i = 0; i < entries.size(); ++i)

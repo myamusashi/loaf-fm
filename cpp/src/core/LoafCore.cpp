@@ -493,6 +493,10 @@ namespace loaf {
         mFileOps->startSetPermissions(path, mode, recursive);
     }
 
+    QVariantMap CLoafCore::probe_path(const QString& path) const {
+        return mFileOps->probePath(path);
+    }
+
     QString CLoafCore::get_item_info(const QString& path) const {
         return mFileOps->itemInfo(path);
     }

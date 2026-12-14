@@ -15,7 +15,10 @@
 #include "qjsonarray.h"
 #include "qjsondocument.h"
 #include "qjsonobject.h"
+#include "qmetaobject.h"
+#include "qpointer.h"
 #include "qstring.h"
+#include "qthread.h"
 
 #include <fcntl.h>
 #include <unistd.h>
@@ -749,7 +752,113 @@ namespace loaf {
             });
         }
 
+        struct SAsyncListDevicesState {
+            SKmtpServiceInfo                                       svc;
+            std::vector<QString>                                   devPaths;
+            std::size_t                                            devIdx = 0;
+            std::vector<SMtpDevice>                                out;
+            std::move_only_function<void(std::vector<SMtpDevice>)> onFinished;
+        };
+
+        void collectNextMtpDevice(std::shared_ptr<SAsyncListDevicesState> state);
+
+        void collectNextStorageStats(std::shared_ptr<SAsyncListDevicesState> state, std::string udi, std::string name, std::vector<QString> stPaths, std::size_t stIdx,
+                                     std::uint64_t totalBytes, std::uint64_t freeBytes) {
+            if (!state)
+                return;
+            if (stIdx >= stPaths.size()) {
+                SMtpLocation root{udi, std::nullopt, {}};
+                state->out.push_back(SMtpDevice{
+                    .udi        = std::move(udi),
+                    .name       = name.empty() ? "MTP Device" : std::move(name),
+                    .url        = root.url(),
+                    .totalBytes = totalBytes,
+                    .freeBytes  = freeBytes,
+                });
+                collectNextMtpDevice(std::move(state));
+                return;
+            }
+            const QString stPath = stPaths[stIdx];
+            asyncDbusProperty(state->svc.service, stPath, QStringLiteral("org.kde.kmtp.Storage"), QStringLiteral("maxCapacity"),
+                              [state, udi = std::move(udi), name = std::move(name), stPaths = std::move(stPaths), stIdx, stPath, totalBytes, freeBytes](QVariant capVal) mutable {
+                                  const std::uint64_t nextTotal = totalBytes + capVal.toULongLong();
+                                  asyncDbusProperty(
+                                      state->svc.service, stPath, QStringLiteral("org.kde.kmtp.Storage"), QStringLiteral("freeSpaceInBytes"),
+                                      [state, udi = std::move(udi), name = std::move(name), stPaths = std::move(stPaths), stIdx, nextTotal, freeBytes](QVariant freeVal) mutable {
+                                          collectNextStorageStats(std::move(state), std::move(udi), std::move(name), std::move(stPaths), stIdx + 1, nextTotal,
+                                                                  freeBytes + freeVal.toULongLong());
+                                      });
+                              });
+        }
+
+        void collectNextMtpDevice(std::shared_ptr<SAsyncListDevicesState> state) {
+            if (!state)
+                return;
+            if (state->devIdx >= state->devPaths.size()) {
+                if (state->onFinished)
+                    state->onFinished(std::move(state->out));
+                return;
+            }
+            const QString devPath = state->devPaths[state->devIdx++];
+            asyncDbusProperty(state->svc.service, devPath, QStringLiteral("org.kde.kmtp.Device"), QStringLiteral("udi"), [state, devPath](QVariant udiVal) mutable {
+                const std::string udi = udiVal.toString().toStdString();
+                if (udi.empty()) {
+                    collectNextMtpDevice(std::move(state));
+                    return;
+                }
+                asyncDbusProperty(
+                    state->svc.service, devPath, QStringLiteral("org.kde.kmtp.Device"), QStringLiteral("friendlyName"), [state, devPath, udi](QVariant nameVal) mutable {
+                        std::string  name  = nameVal.toString().toStdString();
+                        QDBusMessage stMsg = QDBusMessage::createMethodCall(state->svc.service, devPath, QStringLiteral("org.kde.kmtp.Device"), QStringLiteral("listStorages"));
+                        asyncDbusCall(stMsg, 2000, [state, udi, name = std::move(name)](const QDBusMessage& stReply) mutable {
+                            collectNextStorageStats(std::move(state), udi, std::move(name), extractObjectPaths(stReply), 0, 0, 0);
+                        });
+                    });
+            });
+        }
+
     } // namespace
+
+    void CMtpService::startListDevices(std::move_only_function<void(std::vector<SMtpDevice>)> onFinished) {
+        QCoreApplication* app = QCoreApplication::instance();
+        if (app == nullptr) {
+            if (onFinished)
+                onFinished({});
+            return;
+        }
+        if (QThread::currentThread() != app->thread()) {
+            QPointer<QCoreApplication> guard(app);
+            QMetaObject::invokeMethod(
+                app,
+                [guard, onFinished = std::move(onFinished)]() mutable {
+                    if (!guard) {
+                        if (onFinished)
+                            onFinished({});
+                        return;
+                    }
+                    startListDevices(std::move(onFinished));
+                },
+                Qt::QueuedConnection);
+            return;
+        }
+        if (!QDBusConnection::sessionBus().isConnected()) {
+            if (onFinished)
+                onFinished({});
+            return;
+        }
+        asyncFindKmtpService(0, [onFinished = std::move(onFinished)](std::optional<SKmtpServiceInfo> svc, std::vector<QString> devPaths) mutable {
+            if (!svc || devPaths.empty()) {
+                if (onFinished)
+                    onFinished({});
+                return;
+            }
+            auto state        = std::make_shared<SAsyncListDevicesState>();
+            state->svc        = std::move(*svc);
+            state->devPaths   = std::move(devPaths);
+            state->onFinished = std::move(onFinished);
+            collectNextMtpDevice(std::move(state));
+        });
+    }
 
     void CMtpService::startListLocation(SMtpLocation location, std::move_only_function<void(TResult<std::vector<SFileEntry>>)> onFinished) {
         if (!QDBusConnection::sessionBus().isConnected()) {

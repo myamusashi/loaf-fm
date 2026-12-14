@@ -35,6 +35,7 @@ namespace loaf {
         [[nodiscard]] static std::filesystem::path                              gvfsRootDir();
 
         [[nodiscard]] static std::vector<SGvfsMtpDevice>                        listDevices();
+        static void                                                             startListDevices(std::move_only_function<void(std::vector<SGvfsMtpDevice>)> onFinished);
         [[nodiscard]] static TResult<std::string>                               mount(std::string_view uri);
         [[nodiscard]] static TResult<void>                                      unmount(std::string_view target);
 

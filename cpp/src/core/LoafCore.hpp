@@ -2,6 +2,7 @@
 
 #include "qobject.h"
 #include "qstring.h"
+#include "qvariant.h"
 
 #include <cstdint>
 
@@ -152,41 +153,42 @@ namespace loaf {
         Q_INVOKABLE void    reset_disk_format_state();
 
         // File operations, trash, undo, archives, info
-        Q_INVOKABLE void    transfer(const QString& pathsJson, const QString& destDir, const QString& mode, const QString& resolution);
-        Q_INVOKABLE QString check_conflicts(const QString& pathsJson, const QString& destDir) const;
-        Q_INVOKABLE void    trash_items(const QString& pathsJson);
-        Q_INVOKABLE void    delete_items(const QString& pathsJson);
-        Q_INVOKABLE void    restore_items(const QString& pathsJson);
-        Q_INVOKABLE void    empty_trash();
-        Q_INVOKABLE QString create_folder(const QString& parentDir, const QString& name);
-        Q_INVOKABLE QString create_file(const QString& parentDir, const QString& name);
-        Q_INVOKABLE QString create_from_template(const QString& templatePath, const QString& destDir);
-        Q_INVOKABLE void    start_create_from_template(const QString& templatePath, const QString& destDir);
-        Q_INVOKABLE QString create_symlink(const QString& target, const QString& linkPath);
-        Q_INVOKABLE QString rename_item(const QString& path, const QString& newName);
-        Q_INVOKABLE QString batch_rename(const QString& pairsJson);
-        Q_INVOKABLE void    undo();
-        Q_INVOKABLE void    redo();
-        Q_INVOKABLE void    cancel_operation(qint64 opId);
-        Q_INVOKABLE void    compress(const QString& pathsJson, const QString& format, const QString& password);
-        Q_INVOKABLE void    extract(const QString& archivePath, bool intoSubfolder, const QString& password);
-        Q_INVOKABLE bool    is_archive_file(const QString& path) const;
-        Q_INVOKABLE void    set_starred(const QString& pathsJson, bool on);
-        Q_INVOKABLE QString set_permissions(const QString& path, int mode, bool recursive);
-        Q_INVOKABLE void    start_set_permissions(const QString& path, int mode, bool recursive);
-        Q_INVOKABLE QString get_item_info(const QString& path) const;
-        Q_INVOKABLE QString quick_look(const QString& path) const;
-        Q_INVOKABLE void    start_quick_look(const QString& path);
-        Q_INVOKABLE void    start_quick_look_link(const QString& sourcePath, const QString& target);
-        Q_INVOKABLE void    start_dir_size(const QString& key, const QString& pathsJson);
-        Q_INVOKABLE bool    is_disk_usage_supported(const QString& path) const;
-        Q_INVOKABLE int     start_disk_usage(const QString& path);
-        Q_INVOKABLE void    cancel_disk_usage();
-        Q_INVOKABLE QString focus_disk_usage(int scanId, int nodeId) const;
-        Q_INVOKABLE void    start_item_details(const QString& path);
-        Q_INVOKABLE QString complete_path(const QString& input, bool showHidden) const;
-        Q_INVOKABLE void    copy_text(const QString& text) const;
-        Q_INVOKABLE void    release_heap() const;
+        Q_INVOKABLE void        transfer(const QString& pathsJson, const QString& destDir, const QString& mode, const QString& resolution);
+        Q_INVOKABLE QString     check_conflicts(const QString& pathsJson, const QString& destDir) const;
+        Q_INVOKABLE void        trash_items(const QString& pathsJson);
+        Q_INVOKABLE void        delete_items(const QString& pathsJson);
+        Q_INVOKABLE void        restore_items(const QString& pathsJson);
+        Q_INVOKABLE void        empty_trash();
+        Q_INVOKABLE QString     create_folder(const QString& parentDir, const QString& name);
+        Q_INVOKABLE QString     create_file(const QString& parentDir, const QString& name);
+        Q_INVOKABLE QString     create_from_template(const QString& templatePath, const QString& destDir);
+        Q_INVOKABLE void        start_create_from_template(const QString& templatePath, const QString& destDir);
+        Q_INVOKABLE QString     create_symlink(const QString& target, const QString& linkPath);
+        Q_INVOKABLE QString     rename_item(const QString& path, const QString& newName);
+        Q_INVOKABLE QString     batch_rename(const QString& pairsJson);
+        Q_INVOKABLE void        undo();
+        Q_INVOKABLE void        redo();
+        Q_INVOKABLE void        cancel_operation(qint64 opId);
+        Q_INVOKABLE void        compress(const QString& pathsJson, const QString& format, const QString& password);
+        Q_INVOKABLE void        extract(const QString& archivePath, bool intoSubfolder, const QString& password);
+        Q_INVOKABLE bool        is_archive_file(const QString& path) const;
+        Q_INVOKABLE void        set_starred(const QString& pathsJson, bool on);
+        Q_INVOKABLE QString     set_permissions(const QString& path, int mode, bool recursive);
+        Q_INVOKABLE void        start_set_permissions(const QString& path, int mode, bool recursive);
+        Q_INVOKABLE QVariantMap probe_path(const QString& path) const;
+        Q_INVOKABLE QString     get_item_info(const QString& path) const;
+        Q_INVOKABLE QString     quick_look(const QString& path) const;
+        Q_INVOKABLE void        start_quick_look(const QString& path);
+        Q_INVOKABLE void        start_quick_look_link(const QString& sourcePath, const QString& target);
+        Q_INVOKABLE void        start_dir_size(const QString& key, const QString& pathsJson);
+        Q_INVOKABLE bool        is_disk_usage_supported(const QString& path) const;
+        Q_INVOKABLE int         start_disk_usage(const QString& path);
+        Q_INVOKABLE void        cancel_disk_usage();
+        Q_INVOKABLE QString     focus_disk_usage(int scanId, int nodeId) const;
+        Q_INVOKABLE void        start_item_details(const QString& path);
+        Q_INVOKABLE QString     complete_path(const QString& input, bool showHidden) const;
+        Q_INVOKABLE void        copy_text(const QString& text) const;
+        Q_INVOKABLE void        release_heap() const;
 
         // Applications, templates, scripts, terminal, launch
         Q_INVOKABLE void    open_item(const QString& path);

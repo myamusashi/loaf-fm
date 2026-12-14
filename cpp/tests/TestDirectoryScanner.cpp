@@ -66,6 +66,7 @@ namespace loaf {
         void diffSharedRowsMatchOwned();
         void disambiguateSharedStreams();
         void scansRealFolder();
+        void scanSharedAndDirectSortParity();
     };
 
     void CDirectoryScannerTest::naturalOrder() {
@@ -448,6 +449,54 @@ namespace loaf {
         const auto* png = findByName("x.png");
         QVERIFY(png != nullptr);
         QVERIFY(png->thumbable);
+    }
+
+    void CDirectoryScannerTest::scanSharedAndDirectSortParity() {
+        QTemporaryDir tmpDir;
+        QVERIFY(tmpDir.isValid());
+        const std::filesystem::path d(tmpDir.path().toStdString());
+        std::filesystem::create_directories(d / "dir10");
+        std::filesystem::create_directories(d / "dir2");
+        QVERIFY(writeAtomic(d / "photo_10.png", std::string_view{"12345"}).has_value());
+        QVERIFY(writeAtomic(d / "photo_2.png", std::string_view{"12"}).has_value());
+        QVERIFY(writeAtomic(d / "alpha.txt", std::string_view{"12"}).has_value());
+
+        const auto owned  = CDirectoryScanner::scan(d, []() { return false; });
+        const auto shared = CDirectoryScanner::scanShared(
+            d, []() { return false; },
+            [](SFileEntry& e) {
+                if (e.name == "alpha.txt")
+                    e.customIconSpec = R"({"kind":"glyph","name":"star"})";
+            });
+        QVERIFY(owned.has_value());
+        QVERIFY(shared.has_value());
+        QCOMPARE(shared->size(), owned->size());
+
+        auto expectedOwned = *owned;
+        for (auto& e : expectedOwned) {
+            if (e.name == "alpha.txt")
+                e.customIconSpec = R"({"kind":"glyph","name":"star"})";
+        }
+        const auto ctx = SDateGroupContext::create(0);
+        for (const char* key : {"name", "size"}) {
+            for (const bool asc : {true, false}) {
+                for (const char* folders : {"first", "last", "mixed"}) {
+                    const SSortSpec spec{"none", true, key, asc, folders};
+                    auto            byCompare = expectedOwned;
+                    std::ranges::sort(byCompare, [&](const SFileEntry& a, const SFileEntry& b) { return CFileSorter::compareWithCtx(a, b, spec, ctx) < 0; });
+
+                    auto byOwned = expectedOwned;
+                    CFileSorter::sortWithCtx(byOwned, spec, ctx);
+                    QCOMPARE(byOwned, byCompare);
+
+                    auto byShared = *shared;
+                    CFileSorter::sortShared(byShared, spec, ctx);
+                    QCOMPARE(byShared.size(), byCompare.size());
+                    for (std::size_t i = 0; i < byCompare.size(); ++i)
+                        QCOMPARE(*byShared[i], byCompare[i]);
+                }
+            }
+        }
     }
 
 } // namespace loaf

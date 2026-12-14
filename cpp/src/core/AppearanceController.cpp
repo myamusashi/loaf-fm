@@ -12,6 +12,8 @@
 
 #include "qcoreapplication.h"
 #include "qdbusconnection.h"
+#include "qdbusmessage.h"
+#include "qdbuspendingcall.h"
 #include "qfile.h"
 #include "qguiapplication.h"
 #include "qicon.h"
@@ -22,6 +24,7 @@
 
 #include <cstdint>
 #include <fstream>
+#include <functional>
 #include <optional>
 #include <sstream>
 #include <string_view>
@@ -47,6 +50,36 @@ namespace loaf {
                 }
             }
             return false;
+        }
+
+        void asyncReadPortalSetting(QObject* parent, const QString& ns, const QString& key, std::move_only_function<void(QVariant)> onValue) {
+            QDBusConnection bus = QDBusConnection::sessionBus();
+            if (!bus.isConnected()) {
+                if (onValue)
+                    onValue({});
+                return;
+            }
+            QDBusMessage call = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.portal.Desktop"), QStringLiteral("/org/freedesktop/portal/desktop"),
+                                                               QStringLiteral("org.freedesktop.portal.Settings"), QStringLiteral("Read"));
+            call << ns << key;
+            const QDBusPendingCall pending = bus.asyncCall(call, 500);
+            auto*                  watcher = new QDBusPendingCallWatcher(pending, parent);
+            QObject::connect(watcher, &QDBusPendingCallWatcher::finished, watcher, [onValue = std::move(onValue)](QDBusPendingCallWatcher* self) mutable {
+                const QDBusMessage reply = self->reply();
+                self->deleteLater();
+                if (!onValue)
+                    return;
+                if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty()) {
+                    onValue({});
+                    return;
+                }
+                QVariant outer = reply.arguments().constFirst();
+                if (outer.canConvert<QDBusVariant>())
+                    outer = outer.value<QDBusVariant>().variant();
+                if (outer.canConvert<QDBusVariant>())
+                    outer = outer.value<QDBusVariant>().variant();
+                onValue(outer);
+            });
         }
 
     } // namespace
@@ -88,23 +121,71 @@ namespace loaf {
             });
         }
 
-        // Defer portal/filesystem startup probes off the GUI thread.
+        // Defer portal D-Bus reads to async watchers and filesystem fallbacks to bulk lane
+        // so startup probes never block the GUI thread or interactive directory scans.
         const auto token         = mDispatcher.token();
         const bool needDarkProbe = !qtDark.has_value();
-        runInteractive([this, token, needDarkProbe, qtIconHint = std::move(qtIconHint)]() {
-            const std::optional<bool> dark      = needDarkProbe ? std::optional<bool>(CThemeEngine::detectSystemDarkMode()) : std::nullopt;
-            const QString             iconTheme = QString::fromStdString(CIconResolver::systemTheme(qtIconHint));
-            CGuiDispatcher::post(token, [this, dark, iconTheme]() {
-                if (dark.has_value() && mIsDark != *dark) {
-                    mIsDark = *dark;
-                    emit isDarkChanged();
+
+        auto       applyDark = [this](bool dark) {
+            if (mIsDark != dark) {
+                mIsDark = dark;
+                emit isDarkChanged();
+            }
+        };
+
+        if (needDarkProbe) {
+            asyncReadPortalSetting(this, QStringLiteral("org.freedesktop.appearance"), QStringLiteral("color-scheme"), [this, token, applyDark](const QVariant& valVar) {
+                if (valVar.isValid()) {
+                    bool       ok  = false;
+                    const uint val = valVar.toUInt(&ok);
+                    if (ok && (val == 1U || val == 2U)) {
+                        applyDark(val == 1U);
+                        return;
+                    }
                 }
-                if (mIconTheme != iconTheme) {
-                    mIconTheme = iconTheme;
-                    emit iconThemeChanged();
-                }
+                asyncReadPortalSetting(this, QStringLiteral("org.gnome.desktop.interface"), QStringLiteral("color-scheme"), [this, token, applyDark](const QVariant& gnomeVar) {
+                    if (gnomeVar.isValid()) {
+                        const std::string low = toLowerCopy(gnomeVar.toString().toStdString());
+                        if (low.find("prefer-dark") != std::string::npos) {
+                            applyDark(true);
+                            return;
+                        }
+                        if (low.find("prefer-light") != std::string::npos) {
+                            applyDark(false);
+                            return;
+                        }
+                    }
+                    runBulk([this, token]() {
+                        const bool dark = CThemeEngine::detectDarkModeFromGtk().value_or(true);
+                        CGuiDispatcher::post(token, [this, dark]() {
+                            if (mIsDark != dark) {
+                                mIsDark = dark;
+                                emit isDarkChanged();
+                            }
+                        });
+                    });
+                });
             });
-        });
+        }
+
+        asyncReadPortalSetting(this, QStringLiteral("org.gnome.desktop.interface"), QStringLiteral("icon-theme"),
+                               [this, token, qtIconHint = std::move(qtIconHint)](const QVariant& iconVar) mutable {
+                                   std::optional<std::string> portalHint;
+                                   if (iconVar.isValid()) {
+                                       const std::string val = trimCopy(iconVar.toString().toStdString());
+                                       if (!val.empty())
+                                           portalHint = val;
+                                   }
+                                   runBulk([this, token, qtIconHint = std::move(qtIconHint), portalHint = std::move(portalHint)]() mutable {
+                                       const QString iconTheme = QString::fromStdString(CIconResolver::systemThemeWithPortalHint(qtIconHint, std::move(portalHint)));
+                                       CGuiDispatcher::post(token, [this, iconTheme]() {
+                                           if (mIconTheme != iconTheme) {
+                                               mIconTheme = iconTheme;
+                                               emit iconThemeChanged();
+                                           }
+                                       });
+                                   });
+                               });
     }
 
     CAppearanceController::~CAppearanceController() {

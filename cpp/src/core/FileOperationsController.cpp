@@ -81,7 +81,7 @@ namespace loaf {
 
     void CFileOperationsController::refreshTrashEmpty() {
         const auto token = mDispatcher.token();
-        runInteractive([this, token]() {
+        runBulk([this, token]() {
             const bool empty = CTrashService::isEmpty();
             CGuiDispatcher::post(token, [this, empty]() {
                 if (mTrashEmpty == empty)
@@ -587,6 +587,15 @@ namespace loaf {
             const QString err = res.has_value() ? QString{} : res.error().toQString();
             CGuiDispatcher::post(token, [this, path, err]() { emit permissionsChanged(path, err); });
         });
+    }
+
+    QVariantMap CFileOperationsController::probePath(const QString& path) const {
+        const SPathProbe probed = CFileInfoProvider::probePath(std::filesystem::path(path.toStdString()));
+        return {
+            {QStringLiteral("exists"), probed.exists},
+            {QStringLiteral("is_dir"), probed.isDir},
+            {QStringLiteral("parent"), QString::fromStdString(probed.parent)},
+        };
     }
 
     QString CFileOperationsController::itemInfo(const QString& path) const {

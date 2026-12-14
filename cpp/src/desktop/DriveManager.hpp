@@ -50,6 +50,7 @@ namespace loaf {
         [[nodiscard]] static std::vector<SDrive>                                    parseMtpDevices(std::string_view json);
         [[nodiscard]] static std::vector<SDrive>                                    listBlock();
         [[nodiscard]] static std::vector<SDrive>                                    list();
+        static void                                                                 startList(std::move_only_function<void(std::vector<SDrive>)> onFinished);
         [[nodiscard]] static std::string                                            udisksObjectPath(std::string_view device);
 
         [[nodiscard]] static TResult<std::string>                                   mount(std::string_view device);

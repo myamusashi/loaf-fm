@@ -184,7 +184,7 @@ namespace loaf {
         const auto ctx       = mContextProvider ? mContextProvider() : SPlacesContext{};
         const auto token     = mDispatcher.token();
 
-        runInteractive([this, token, hiddenIds, ctx]() {
+        runBulk([this, token, hiddenIds, ctx]() {
             auto       items = buildStandardAndBookmarkPlaces(ctx.pcName, ctx.hostname, ctx.deviceType, hiddenIds, false);
             QJsonArray arr;
             for (const auto& o : items)
@@ -340,7 +340,7 @@ namespace loaf {
 
     void CPlacesController::refreshFrequentDirs() {
         const auto token = mDispatcher.token();
-        runInteractive([this, token]() {
+        runBulk([this, token]() {
             QJsonArray arr;
             for (const auto& dir : CVisitTracker::frequent(12)) {
                 const std::filesystem::path p(dir);

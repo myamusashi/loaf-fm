@@ -75,6 +75,73 @@ namespace loaf {
             return out;
         }
 
+        TResult<void> scanEach(const std::filesystem::path& dir, std::function_ref<bool()> cancelled, std::function_ref<void(SFileEntry&&)> onEntry) {
+            std::error_code ec;
+            if (!std::filesystem::exists(dir, ec))
+                return std::unexpected(SError{EErrorCode::NotFound, "directory not found"});
+            if (!std::filesystem::is_directory(dir, ec))
+                return std::unexpected(SError{EErrorCode::InvalidArgument, "not a directory"});
+
+            CScopedDir dirHandle(::opendir(dir.c_str()));
+            if (dirHandle.get() == nullptr)
+                return std::unexpected(SError{EErrorCode::PermissionDenied, "cannot open directory"});
+
+            const int   dirFd     = ::dirfd(dirHandle.get());
+            const auto  hidden    = dotHidden(dir);
+            std::string dirPrefix = dir.string();
+            if (!dirPrefix.empty() && dirPrefix.back() != '/')
+                dirPrefix.push_back('/');
+
+            std::size_t seenCount = 0;
+            while (const dirent* dent = ::readdir(dirHandle.get())) {
+                if ((seenCount++ & 63U) == 0U && cancelled())
+                    return std::unexpected(SError{EErrorCode::Cancelled, "cancelled"});
+
+                const std::string_view name(dent->d_name);
+                if (name == "." || name == "..")
+                    continue;
+
+                struct stat lmeta{};
+                if (::fstatat(dirFd, dent->d_name, &lmeta, AT_SYMLINK_NOFOLLOW) != 0)
+                    continue;
+
+                const bool  isSymlink = S_ISLNK(lmeta.st_mode);
+                struct stat meta      = lmeta;
+                if (isSymlink) {
+                    struct stat target{};
+                    if (::fstatat(dirFd, dent->d_name, &target, 0) == 0)
+                        meta = target;
+                }
+
+                const bool            isDir = S_ISDIR(meta.st_mode);
+                const SClassifyResult cls   = CFileClassifier::classify(name, isDir);
+                std::string           nameStr(name);
+                std::string           fullPath;
+                fullPath.reserve(dirPrefix.size() + name.size());
+                fullPath.append(dirPrefix);
+                fullPath.append(name);
+
+                const bool isHidden = name.starts_with('.') || (!hidden.empty() && hidden.contains(nameStr));
+                onEntry(SFileEntry{
+                    nameStr,
+                    toLowerUtf8(name),
+                    std::move(fullPath),
+                    isDir,
+                    isSymlink,
+                    isHidden,
+                    isDir ? 0ULL : static_cast<std::uint64_t>(meta.st_size),
+                    static_cast<std::int64_t>(meta.st_mtime),
+                    cls.icon,
+                    cls.systemIcon,
+                    cls.category,
+                    cls.thumbable,
+                    {},
+                    std::move(nameStr),
+                });
+            }
+            return {};
+        }
+
     } // namespace
 
     std::optional<SFileEntry> CDirectoryScanner::entryFor(const std::filesystem::path& path, std::string_view name, const std::unordered_set<std::string>& hiddenNames) {
@@ -110,72 +177,28 @@ namespace loaf {
     }
 
     TResult<std::vector<SFileEntry>> CDirectoryScanner::scan(const std::filesystem::path& dir, std::function_ref<bool()> cancelled) {
-        std::error_code ec;
-        if (!std::filesystem::exists(dir, ec))
-            return std::unexpected(SError{EErrorCode::NotFound, "directory not found"});
-        if (!std::filesystem::is_directory(dir, ec))
-            return std::unexpected(SError{EErrorCode::InvalidArgument, "not a directory"});
-
-        CScopedDir dirHandle(::opendir(dir.c_str()));
-        if (dirHandle.get() == nullptr)
-            return std::unexpected(SError{EErrorCode::PermissionDenied, "cannot open directory"});
-
-        const int   dirFd     = ::dirfd(dirHandle.get());
-        const auto  hidden    = dotHidden(dir);
-        std::string dirPrefix = dir.string();
-        if (!dirPrefix.empty() && dirPrefix.back() != '/')
-            dirPrefix.push_back('/');
-
         std::vector<SFileEntry> out;
         out.reserve(256);
-        std::size_t seenCount = 0;
+        auto res = scanEach(dir, cancelled, [&](SFileEntry&& entry) { out.push_back(std::move(entry)); });
+        if (!res.has_value())
+            return std::unexpected(res.error());
+        return out;
+    }
 
-        while (const dirent* dent = ::readdir(dirHandle.get())) {
-            if ((seenCount++ & 63U) == 0U && cancelled())
-                return std::unexpected(SError{EErrorCode::Cancelled, "cancelled"});
+    TResult<std::vector<EntryPtr>> CDirectoryScanner::scanShared(const std::filesystem::path& dir, std::function_ref<bool()> cancelled) {
+        return scanShared(dir, cancelled, [](SFileEntry&) {});
+    }
 
-            const std::string_view name(dent->d_name);
-            if (name == "." || name == "..")
-                continue;
-
-            struct stat lmeta{};
-            if (::fstatat(dirFd, dent->d_name, &lmeta, AT_SYMLINK_NOFOLLOW) != 0)
-                continue;
-
-            const bool  isSymlink = S_ISLNK(lmeta.st_mode);
-            struct stat meta      = lmeta;
-            if (isSymlink) {
-                struct stat target{};
-                if (::fstatat(dirFd, dent->d_name, &target, 0) == 0)
-                    meta = target;
-            }
-
-            const bool            isDir = S_ISDIR(meta.st_mode);
-            const SClassifyResult cls   = CFileClassifier::classify(name, isDir);
-            std::string           nameStr(name);
-            std::string           fullPath;
-            fullPath.reserve(dirPrefix.size() + name.size());
-            fullPath.append(dirPrefix);
-            fullPath.append(name);
-
-            const bool isHidden = name.starts_with('.') || (!hidden.empty() && hidden.contains(nameStr));
-            out.push_back(SFileEntry{
-                nameStr,
-                toLowerUtf8(name),
-                std::move(fullPath),
-                isDir,
-                isSymlink,
-                isHidden,
-                isDir ? 0ULL : static_cast<std::uint64_t>(meta.st_size),
-                static_cast<std::int64_t>(meta.st_mtime),
-                cls.icon,
-                cls.systemIcon,
-                cls.category,
-                cls.thumbable,
-                {},
-                std::move(nameStr),
-            });
-        }
+    TResult<std::vector<EntryPtr>> CDirectoryScanner::scanShared(const std::filesystem::path& dir, std::function_ref<bool()> cancelled,
+                                                                 std::function_ref<void(SFileEntry&)> transform) {
+        std::vector<EntryPtr> out;
+        out.reserve(256);
+        auto res = scanEach(dir, cancelled, [&](SFileEntry&& entry) {
+            transform(entry);
+            out.push_back(std::make_shared<const SFileEntry>(std::move(entry)));
+        });
+        if (!res.has_value())
+            return std::unexpected(res.error());
         return out;
     }
 

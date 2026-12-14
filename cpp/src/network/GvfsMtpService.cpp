@@ -118,6 +118,56 @@ namespace loaf {
             out.push_back(std::move(candidate));
         }
 
+        std::vector<SGvfsMtpDevice> collectGvfsMtpDevices(std::string_view gioStdout, const std::filesystem::path& gdir) {
+            std::vector<SGvfsMtpDevice>                  devices;
+            std::unordered_map<std::string, std::size_t> indexByUri;
+
+            if (!gioStdout.empty()) {
+                for (SGvfsMtpDevice& dev : CGvfsMtpService::parseGioMountList(gioStdout)) {
+                    if (const auto mp = CGvfsMtpService::findMountPoint(dev.activationRoot, gdir)) {
+                        dev.mountPoint = mp->string();
+                        dev.isMounted  = true;
+                    } else {
+                        dev.mountPoint.clear();
+                        dev.isMounted = false;
+                    }
+                    mergeDevice(devices, indexByUri, std::move(dev));
+                }
+            }
+
+            // Also surface any already-mounted GVfs MTP/PTP directories even if gio volume listing omitted them.
+            std::error_code ec;
+            if (std::filesystem::is_directory(gdir, ec)) {
+                for (const auto& entry : std::filesystem::directory_iterator(gdir, ec)) {
+                    if (ec)
+                        break;
+                    const std::string fname = entry.path().filename().string();
+                    std::string       scheme;
+                    std::string_view  host;
+                    if (fname.starts_with("mtp:host=")) {
+                        scheme = "mtp";
+                        host   = std::string_view(fname).substr(9);
+                    } else if (fname.starts_with("gphoto2:host=")) {
+                        scheme = "gphoto2";
+                        host   = std::string_view(fname).substr(13);
+                    } else {
+                        continue;
+                    }
+                    if (host.empty())
+                        continue;
+                    SGvfsMtpDevice dev;
+                    dev.name           = friendlyNameFromHost(host);
+                    dev.activationRoot = std::format("{}://{}/", scheme, host);
+                    dev.mountPoint     = entry.path().string();
+                    dev.scheme         = scheme;
+                    dev.isMounted      = true;
+                    mergeDevice(devices, indexByUri, std::move(dev));
+                }
+            }
+
+            return devices;
+        }
+
         void probeMountPointAsync(std::string uri, int remainingRetries, std::move_only_function<void(TResult<std::string>)> onFinished) {
             if (const auto mp = CGvfsMtpService::findMountPoint(uri)) {
                 if (onFinished)
@@ -324,57 +374,37 @@ namespace loaf {
     }
 
     std::vector<SGvfsMtpDevice> CGvfsMtpService::listDevices() {
-        std::vector<SGvfsMtpDevice>                  devices;
-        std::unordered_map<std::string, std::size_t> indexByUri;
-        const auto                                   gdir = gvfsRootDir();
-
+        const auto  gdir = gvfsRootDir();
+        std::string gioStdout;
         if (const auto gio = which("gio")) {
             const auto res = runCapture(QString::fromStdString(gio->string()), {QStringLiteral("mount"), QStringLiteral("-li")}, std::nullopt, kGioListTimeoutMs, true);
-            if (res.ok) {
-                for (SGvfsMtpDevice& dev : parseGioMountList(res.stdoutText)) {
-                    if (const auto mp = findMountPoint(dev.activationRoot, gdir)) {
-                        dev.mountPoint = mp->string();
-                        dev.isMounted  = true;
-                    } else {
-                        dev.mountPoint.clear();
-                        dev.isMounted = false;
-                    }
-                    mergeDevice(devices, indexByUri, std::move(dev));
-                }
-            }
+            if (res.ok)
+                gioStdout = res.stdoutText;
         }
+        return collectGvfsMtpDevices(gioStdout, gdir);
+    }
 
-        // Also surface any already-mounted GVfs MTP/PTP directories even if gio volume listing omitted them.
-        std::error_code ec;
-        if (std::filesystem::is_directory(gdir, ec)) {
-            for (const auto& entry : std::filesystem::directory_iterator(gdir, ec)) {
-                if (ec)
-                    break;
-                const std::string fname = entry.path().filename().string();
-                std::string       scheme;
-                std::string_view  host;
-                if (fname.starts_with("mtp:host=")) {
-                    scheme = "mtp";
-                    host   = std::string_view(fname).substr(9);
-                } else if (fname.starts_with("gphoto2:host=")) {
-                    scheme = "gphoto2";
-                    host   = std::string_view(fname).substr(13);
-                } else {
-                    continue;
-                }
-                if (host.empty())
-                    continue;
-                SGvfsMtpDevice dev;
-                dev.name           = friendlyNameFromHost(host);
-                dev.activationRoot = std::format("{}://{}/", scheme, host);
-                dev.mountPoint     = entry.path().string();
-                dev.scheme         = scheme;
-                dev.isMounted      = true;
-                mergeDevice(devices, indexByUri, std::move(dev));
-            }
+    void CGvfsMtpService::startListDevices(std::move_only_function<void(std::vector<SGvfsMtpDevice>)> onFinished) {
+        const auto gdir = gvfsRootDir();
+        const auto gio  = which("gio");
+        if (!gio || QCoreApplication::instance() == nullptr) {
+            runBulk([gdir, onFinished = std::move(onFinished)]() mutable {
+                if (onFinished)
+                    onFinished(collectGvfsMtpDevices({}, gdir));
+            });
+            return;
         }
-
-        return devices;
+        SAsyncProcessSpec spec;
+        spec.program   = QString::fromStdString(gio->string());
+        spec.args      = {QStringLiteral("mount"), QStringLiteral("-li")};
+        spec.timeoutMs = kGioListTimeoutMs;
+        spec.cLocale   = true;
+        CAsyncProcess::start(std::move(spec), [gdir, onFinished = std::move(onFinished)](SAsyncProcessResult res) mutable {
+            runBulk([gdir, out = res.ok ? std::move(res.stdoutText) : std::string{}, onFinished = std::move(onFinished)]() mutable {
+                if (onFinished)
+                    onFinished(collectGvfsMtpDevices(out, gdir));
+            });
+        });
     }
 
     TResult<std::string> CGvfsMtpService::mount(std::string_view uri) {

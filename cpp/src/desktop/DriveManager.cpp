@@ -20,6 +20,7 @@
 #include <fstream>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -193,6 +194,109 @@ namespace loaf {
                     if (state->onFinished)
                         state->onFinished(std::move(res));
                 });
+            });
+        }
+
+        void appendMtpDrives(std::vector<SDrive>& drives, const std::vector<SGvfsMtpDevice>& gvfsMtpDevices, const std::vector<SMtpDevice>& kmtpDevices) {
+            if (!gvfsMtpDevices.empty()) {
+                for (const SGvfsMtpDevice& dev : gvfsMtpDevices) {
+                    std::uint64_t total = 0;
+                    std::uint64_t free  = 0;
+                    if (dev.isMounted && !dev.mountPoint.empty()) {
+                        if (const auto u = CDriveManager::statvfsMount(dev.mountPoint)) {
+                            total = u->first;
+                            free  = std::min(u->second, total);
+                        }
+                    }
+                    const std::uint64_t used = total > free ? total - free : 0;
+                    const double        pct  = total > 0 ? std::round((static_cast<double>(used) / static_cast<double>(total)) * 1000.0) / 10.0 : 0.0;
+                    drives.push_back(SDrive{
+                        .name        = SMessage::raw(dev.name).toJsonString(),
+                        .device      = dev.activationRoot,
+                        .disk        = {},
+                        .mountPoint  = dev.mountPoint,
+                        .isMounted   = dev.isMounted,
+                        .isExternal  = true,
+                        .isLocked    = false,
+                        .isEncrypted = false,
+                        .cryptDevice = {},
+                        .fsType      = dev.scheme,
+                        .totalBytes  = total,
+                        .usedBytes   = used,
+                        .freeBytes   = free,
+                        .totalStr    = formatSize(total),
+                        .usedStr     = formatSize(used),
+                        .freeStr     = formatSize(free),
+                        .percent     = pct,
+                        .model       = dev.name,
+                        .provider    = "gvfs-mtp",
+                        .icon        = "device-mobile",
+                    });
+                }
+                return;
+            }
+
+            for (const SMtpDevice& dev : kmtpDevices) {
+                const std::uint64_t total = dev.totalBytes;
+                const std::uint64_t free  = std::min(dev.freeBytes, total);
+                const std::uint64_t used  = total > free ? total - free : 0;
+                const double        pct   = total > 0 ? std::round((static_cast<double>(used) / static_cast<double>(total)) * 1000.0) / 10.0 : 0.0;
+                drives.push_back(SDrive{
+                    .name        = SMessage::raw(dev.name).toJsonString(),
+                    .device      = dev.url,
+                    .disk        = {},
+                    .mountPoint  = {},
+                    .isMounted   = false,
+                    .isExternal  = true,
+                    .isLocked    = false,
+                    .isEncrypted = false,
+                    .cryptDevice = {},
+                    .fsType      = "mtp",
+                    .totalBytes  = total,
+                    .usedBytes   = used,
+                    .freeBytes   = free,
+                    .totalStr    = formatSize(total),
+                    .usedStr     = formatSize(used),
+                    .freeStr     = formatSize(free),
+                    .percent     = pct,
+                    .model       = dev.name,
+                    .provider    = "mtp",
+                    .icon        = "device-mobile",
+                });
+            }
+        }
+
+        struct SAsyncListDrivesState {
+            std::mutex                                         mutex;
+            bool                                               blockDone = false;
+            bool                                               mtpDone   = false;
+            std::optional<SUdisksSnapshot>                     snapshot;
+            std::vector<SGvfsMtpDevice>                        gvfsMtpDevices;
+            std::vector<SMtpDevice>                            kmtpDevices;
+            std::move_only_function<void(std::vector<SDrive>)> onFinished;
+        };
+
+        void finishAsyncDriveListIfReady(const std::shared_ptr<SAsyncListDrivesState>& state) {
+            std::optional<SUdisksSnapshot>                     snapshot;
+            std::vector<SGvfsMtpDevice>                        gvfsMtp;
+            std::vector<SMtpDevice>                            kmtp;
+            std::move_only_function<void(std::vector<SDrive>)> cb;
+            {
+                std::scoped_lock lock(state->mutex);
+                if (!state->blockDone || !state->mtpDone || !state->onFinished)
+                    return;
+                snapshot = std::move(state->snapshot);
+                gvfsMtp  = std::move(state->gvfsMtpDevices);
+                kmtp     = std::move(state->kmtpDevices);
+                cb       = std::move(state->onFinished);
+            }
+            runBulk([snapshot = std::move(snapshot), gvfsMtp = std::move(gvfsMtp), kmtp = std::move(kmtp), cb = std::move(cb)]() mutable {
+                std::vector<SDrive> drives;
+                if (snapshot.has_value())
+                    drives = CDriveManager::parseUdisksSnapshot(
+                        *snapshot, [](std::string_view m) { return CDriveManager::statvfsMount(m); }, [](std::string_view n) { return sysfsRemovable(n); });
+                appendMtpDrives(drives, gvfsMtp, kmtp);
+                cb(std::move(drives));
             });
         }
 
@@ -415,75 +519,48 @@ namespace loaf {
     }
 
     std::vector<SDrive> CDriveManager::list() {
-        auto       drives         = listBlock();
-        const auto gvfsMtpDevices = CGvfsMtpService::listDevices();
-        if (!gvfsMtpDevices.empty()) {
-            for (const SGvfsMtpDevice& dev : gvfsMtpDevices) {
-                std::uint64_t total = 0;
-                std::uint64_t free  = 0;
-                if (dev.isMounted && !dev.mountPoint.empty()) {
-                    if (const auto u = statvfsMount(dev.mountPoint)) {
-                        total = u->first;
-                        free  = std::min(u->second, total);
-                    }
-                }
-                const std::uint64_t used = total > free ? total - free : 0;
-                const double        pct  = total > 0 ? std::round((static_cast<double>(used) / static_cast<double>(total)) * 1000.0) / 10.0 : 0.0;
-                drives.push_back(SDrive{
-                    .name        = SMessage::raw(dev.name).toJsonString(),
-                    .device      = dev.activationRoot,
-                    .disk        = {},
-                    .mountPoint  = dev.mountPoint,
-                    .isMounted   = dev.isMounted,
-                    .isExternal  = true,
-                    .isLocked    = false,
-                    .isEncrypted = false,
-                    .cryptDevice = {},
-                    .fsType      = dev.scheme,
-                    .totalBytes  = total,
-                    .usedBytes   = used,
-                    .freeBytes   = free,
-                    .totalStr    = formatSize(total),
-                    .usedStr     = formatSize(used),
-                    .freeStr     = formatSize(free),
-                    .percent     = pct,
-                    .model       = dev.name,
-                    .provider    = "gvfs-mtp",
-                    .icon        = "device-mobile",
-                });
-            }
-            return drives;
-        }
-
-        for (const SMtpDevice& dev : CMtpService::listDevices()) {
-            const std::uint64_t total = dev.totalBytes;
-            const std::uint64_t free  = std::min(dev.freeBytes, total);
-            const std::uint64_t used  = total > free ? total - free : 0;
-            const double        pct   = total > 0 ? std::round((static_cast<double>(used) / static_cast<double>(total)) * 1000.0) / 10.0 : 0.0;
-            drives.push_back(SDrive{
-                .name        = SMessage::raw(dev.name).toJsonString(),
-                .device      = dev.url,
-                .disk        = {},
-                .mountPoint  = {},
-                .isMounted   = false,
-                .isExternal  = true,
-                .isLocked    = false,
-                .isEncrypted = false,
-                .cryptDevice = {},
-                .fsType      = "mtp",
-                .totalBytes  = total,
-                .usedBytes   = used,
-                .freeBytes   = free,
-                .totalStr    = formatSize(total),
-                .usedStr     = formatSize(used),
-                .freeStr     = formatSize(free),
-                .percent     = pct,
-                .model       = dev.name,
-                .provider    = "mtp",
-                .icon        = "device-mobile",
-            });
-        }
+        auto                    drives         = listBlock();
+        const auto              gvfsMtpDevices = CGvfsMtpService::listDevices();
+        std::vector<SMtpDevice> kmtpDevices;
+        if (gvfsMtpDevices.empty())
+            kmtpDevices = CMtpService::listDevices();
+        appendMtpDrives(drives, gvfsMtpDevices, kmtpDevices);
         return drives;
+    }
+
+    void CDriveManager::startList(std::move_only_function<void(std::vector<SDrive>)> onFinished) {
+        auto state        = std::make_shared<SAsyncListDrivesState>();
+        state->onFinished = std::move(onFinished);
+
+        CUdisksClient::startListObjects([state](TResult<SUdisksSnapshot> res) mutable {
+            {
+                std::scoped_lock lock(state->mutex);
+                if (res.has_value())
+                    state->snapshot = std::move(*res);
+                state->blockDone = true;
+            }
+            finishAsyncDriveListIfReady(state);
+        });
+
+        CGvfsMtpService::startListDevices([state](std::vector<SGvfsMtpDevice> gvfsMtp) mutable {
+            if (!gvfsMtp.empty()) {
+                {
+                    std::scoped_lock lock(state->mutex);
+                    state->gvfsMtpDevices = std::move(gvfsMtp);
+                    state->mtpDone        = true;
+                }
+                finishAsyncDriveListIfReady(state);
+                return;
+            }
+            CMtpService::startListDevices([state](std::vector<SMtpDevice> kmtp) mutable {
+                {
+                    std::scoped_lock lock(state->mutex);
+                    state->kmtpDevices = std::move(kmtp);
+                    state->mtpDone     = true;
+                }
+                finishAsyncDriveListIfReady(state);
+            });
+        });
     }
 
     std::string CDriveManager::udisksObjectPath(std::string_view device) {

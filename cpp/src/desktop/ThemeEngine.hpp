@@ -19,6 +19,7 @@ namespace loaf {
     class CThemeEngine {
       public:
         [[nodiscard]] static bool                detectSystemDarkMode();
+        [[nodiscard]] static std::optional<bool> detectDarkModeFromGtk();
         [[nodiscard]] static std::string         readSystemHostname();
         [[nodiscard]] static std::string         detectDeviceType();
 

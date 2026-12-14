@@ -123,6 +123,23 @@ namespace loaf {
         return best;
     }
 
+    SPathProbe CFileInfoProvider::probePath(const std::filesystem::path& path) {
+        struct stat lst{};
+        if (::lstat(path.c_str(), &lst) != 0)
+            return {};
+        struct stat st = lst;
+        if (S_ISLNK(lst.st_mode)) {
+            struct stat targetSt{};
+            if (::stat(path.c_str(), &targetSt) == 0)
+                st = targetSt;
+        }
+        return SPathProbe{
+            .exists = true,
+            .isDir  = S_ISDIR(st.st_mode),
+            .parent = path.parent_path().string(),
+        };
+    }
+
     QJsonObject CFileInfoProvider::itemInfo(const std::filesystem::path& path) {
         struct stat lst{};
         if (::lstat(path.c_str(), &lst) != 0) {

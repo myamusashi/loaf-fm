@@ -42,7 +42,8 @@ namespace loaf {
 
     } // namespace
 
-    CDriveController::CDriveController(QObject* parent) : QObject(parent), mDeviceWatcher(new CDeviceWatcher(this)), mDispatcher(this) {
+    CDriveController::CDriveController(QObject* parent) :
+        QObject(parent), mDeviceWatcher(new CDeviceWatcher(this)), mLoadGeneration(std::make_shared<std::atomic<std::uint64_t>>(0)), mDispatcher(this) {
         connect(mDeviceWatcher, &CDeviceWatcher::devicesChanged, this, [this]() {
             loadDrives();
             emit mountTableChanged();
@@ -51,18 +52,24 @@ namespace loaf {
     }
 
     CDriveController::~CDriveController() {
+        mLoadGeneration->fetch_add(1, std::memory_order_seq_cst);
         mDispatcher.invalidate();
     }
 
     void CDriveController::loadDrives() {
-        const auto token = mDispatcher.token();
-        runInteractive([this, token]() {
-            auto       drives = CDriveManager::list();
+        const std::uint64_t gen    = mLoadGeneration->fetch_add(1, std::memory_order_seq_cst) + 1;
+        auto                genPtr = mLoadGeneration;
+        const auto          token  = mDispatcher.token();
+        CDriveManager::startList([this, token, gen, genPtr = std::move(genPtr)](std::vector<SDrive> drives) mutable {
+            if (genPtr->load(std::memory_order_seq_cst) != gen)
+                return;
             QJsonArray arr;
             for (const auto& d : drives)
                 arr.append(driveToJson(d));
             const QString json = QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact));
-            CGuiDispatcher::post(token, [this, drives = std::move(drives), json]() mutable {
+            CGuiDispatcher::post(token, [this, gen, genPtr, drives = std::move(drives), json]() mutable {
+                if (genPtr->load(std::memory_order_seq_cst) != gen)
+                    return;
                 mDrives = std::move(drives);
                 if (mDrivesJson != json) {
                     mDrivesJson = json;

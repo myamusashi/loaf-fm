@@ -145,7 +145,7 @@ namespace loaf {
         auto profiles = mProfiles;
         auto genPtr   = mProbeGeneration;
         auto token    = mDispatcher.token();
-        runInteractive([this, token = std::move(token), gen, genPtr = std::move(genPtr), profiles = std::move(profiles)]() {
+        runBulk([this, token = std::move(token), gen, genPtr = std::move(genPtr), profiles = std::move(profiles)]() {
             if (genPtr->load(std::memory_order_seq_cst) != gen)
                 return;
             QJsonArray allArr;

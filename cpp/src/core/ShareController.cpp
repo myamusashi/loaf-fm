@@ -16,7 +16,7 @@ namespace loaf {
 
     CShareController::CShareController(QObject* parent) : QObject(parent), mDispatcher(this) {
         const auto token = mDispatcher.token();
-        runInteractive([this, token]() {
+        runBulk([this, token]() {
             const bool cloudReady = !QStandardPaths::findExecutable(QStringLiteral("cloudflared")).isEmpty();
             CGuiDispatcher::post(token, [this, cloudReady]() {
                 if (mCloudflaredReady != cloudReady) {

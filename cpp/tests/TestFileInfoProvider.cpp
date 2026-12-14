@@ -26,6 +26,7 @@ class CFileInfoProviderTest : public QObject {
     void recursivePermissionsKeepFileExecBits();
     void formatsPermissionsAndParsesExifFields();
     void quickLookKindsFolderDocumentAndLinks();
+    void probePathDistinguishesDirsFilesSymlinksAndMissing();
 };
 
 void CFileInfoProviderTest::modes() {
@@ -193,6 +194,45 @@ void CFileInfoProviderTest::quickLookKindsFolderDocumentAndLinks() {
     QCOMPARE(resolved, (root / "note.md").string());
     const std::string fallback = CQuickLookProvider::resolveNoteLink(root / "beta.txt", "missing");
     QCOMPARE(fallback, (root / "missing.md").string());
+}
+
+void CFileInfoProviderTest::probePathDistinguishesDirsFilesSymlinksAndMissing() {
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+    const std::filesystem::path root(tempDir.path().toStdString());
+    const auto                  subDir  = root / "sub";
+    const auto                  file    = subDir / "note.txt";
+    const auto                  dirLink = root / "link_to_dir";
+    const auto                  broken  = root / "broken_link";
+    std::filesystem::create_directories(subDir);
+    { std::ofstream(file) << "hello"; }
+    std::filesystem::create_symlink(subDir, dirLink);
+    std::filesystem::create_symlink(root / "does_not_exist", broken);
+
+    const SPathProbe dirProbe = CFileInfoProvider::probePath(subDir);
+    QVERIFY(dirProbe.exists);
+    QVERIFY(dirProbe.isDir);
+    QCOMPARE(dirProbe.parent, root.string());
+
+    const SPathProbe fileProbe = CFileInfoProvider::probePath(file);
+    QVERIFY(fileProbe.exists);
+    QVERIFY(!fileProbe.isDir);
+    QCOMPARE(fileProbe.parent, subDir.string());
+
+    const SPathProbe linkProbe = CFileInfoProvider::probePath(dirLink);
+    QVERIFY(linkProbe.exists);
+    QVERIFY(linkProbe.isDir);
+    QCOMPARE(linkProbe.parent, root.string());
+
+    const SPathProbe brokenProbe = CFileInfoProvider::probePath(broken);
+    QVERIFY(brokenProbe.exists);
+    QVERIFY(!brokenProbe.isDir);
+    QCOMPARE(brokenProbe.parent, root.string());
+
+    const SPathProbe missingProbe = CFileInfoProvider::probePath(root / "missing");
+    QVERIFY(!missingProbe.exists);
+    QVERIFY(!missingProbe.isDir);
+    QVERIFY(missingProbe.parent.empty());
 }
 
 QTEST_MAIN(CFileInfoProviderTest)

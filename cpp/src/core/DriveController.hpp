@@ -6,6 +6,9 @@
 #include "qobject.h"
 #include "qstring.h"
 
+#include <atomic>
+#include <cstdint>
+#include <memory>
 #include <vector>
 
 namespace loaf {
@@ -42,12 +45,13 @@ namespace loaf {
         void passwordRequired(const QString& json);
 
       private:
-        void                emitDriveOutcome(const QString& action, const QString& device, bool ok, const QString& mountPoint, const QString& errorText);
+        void                                        emitDriveOutcome(const QString& action, const QString& device, bool ok, const QString& mountPoint, const QString& errorText);
 
-        CDeviceWatcher*     mDeviceWatcher = nullptr;
-        std::vector<SDrive> mDrives;
-        QString             mDrivesJson = QStringLiteral("[]");
-        CGuiDispatcher      mDispatcher;
+        CDeviceWatcher*                             mDeviceWatcher = nullptr;
+        std::vector<SDrive>                         mDrives;
+        QString                                     mDrivesJson = QStringLiteral("[]");
+        std::shared_ptr<std::atomic<std::uint64_t>> mLoadGeneration;
+        CGuiDispatcher                              mDispatcher;
     };
 
 } // namespace loaf

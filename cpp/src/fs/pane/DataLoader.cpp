@@ -143,16 +143,11 @@ namespace loaf {
             SPaneLoadResult result;
 
             if (loc.kind == ELocationKind::Dir) {
-                auto res = CDirectoryScanner::scan(loc.path, cancelled);
-                if (res.has_value()) {
-                    result.entries.reserve(res->size());
-                    for (auto& e : *res) {
-                        applyCustomIcon(e, customMap);
-                        result.entries.push_back(std::make_shared<const SFileEntry>(std::move(e)));
-                    }
-                } else {
+                auto res = CDirectoryScanner::scanShared(loc.path, cancelled, [&](SFileEntry& e) { applyCustomIcon(e, customMap); });
+                if (res.has_value())
+                    result.entries = std::move(*res);
+                else
                     result.errorText = res.error().toQString();
-                }
             } else if (loc.kind == ELocationKind::Trash) {
                 const auto items = CTrashService::list();
                 result.entries.reserve(items.size());

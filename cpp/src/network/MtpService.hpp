@@ -67,6 +67,7 @@ namespace loaf {
         [[nodiscard]] static TResult<std::vector<SFileEntry>> listLocation(const SMtpLocation& location);
         [[nodiscard]] static TResult<std::filesystem::path>   downloadToTemp(const SMtpLocation& location);
 
+        static void                                           startListDevices(std::move_only_function<void(std::vector<SMtpDevice>)> onFinished);
         static void                                           startListLocation(SMtpLocation location, std::move_only_function<void(TResult<std::vector<SFileEntry>>)> onFinished);
         static void                                           startDownloadToTemp(SMtpLocation location, std::move_only_function<void(TResult<std::filesystem::path>)> onFinished);
     };
