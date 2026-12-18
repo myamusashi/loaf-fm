@@ -258,10 +258,15 @@ namespace loaf {
                             probeMountStatusAsync();
                             emit placesRefreshNeeded();
                             if (!res.mountPoint.empty()) {
-                                emit notify(QStringLiteral("success"), SMessage::key(EMessageKey::OutcomeSmbConnected).text(prof.label()).toQString());
+                                if (res.passwordSaveFailed)
+                                    emit notify(QStringLiteral("error"), SMessage::key(EMessageKey::NotifyKeyringError).toQString());
+                                else
+                                    emit notify(QStringLiteral("success"), SMessage::key(EMessageKey::OutcomeSmbConnected).text(prof.label()).toQString());
                                 emit smbMounted(QString::fromStdString(prof.id), QString::fromStdString(res.mountPoint));
                             } else {
-                                emit notify(QStringLiteral("error"), SMessage::key(EMessageKey::NetworkErrorFolderNotFound).text(prof.label()).toQString());
+                                const auto key =
+                                    prof.protocol == ENetworkProtocol::Smb ? EMessageKey::NetworkErrorSmbLocalMountUnavailable : EMessageKey::NetworkErrorFolderNotFound;
+                                emit notify(QStringLiteral("error"), SMessage::key(key).text(prof.label()).toQString());
                             }
                             return;
                         }

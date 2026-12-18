@@ -63,10 +63,8 @@ Item {
             return root.controller.externalDrives.length > 0;
         if (key === "internal")
             return root.controller.internalDrives.length > 0;
-        if (key === "remotes")
-            return root.controller.remoteItems.length > 0;
         if (key === "network")
-            return root.smbAutoDiscovery && root.controller.discoveredServers.length > 0;
+            return root.smbAutoDiscovery;
         return true;
     }
 

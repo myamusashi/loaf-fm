@@ -71,6 +71,7 @@ namespace loaf {
         bool        authRequired = false;
         std::string mountPoint;
         std::string error;
+        bool        passwordSaveFailed = false;
     };
 
     class CNetworkService {

@@ -45,17 +45,14 @@ Item {
         return (cfg && cfg.view === "carousel") ? "carousel" : "grid";
     }
 
-    // A section only exists when it has something to show. External Storage in
-    // particular must never appear (not even while customizing) with no drives.
+    // Keep network actions available without results; storage sections need drives.
     function sectionExists(secKey) {
         if (secKey === "external")
             return pcView.externalDrives.length > 0;
         if (secKey === "internal")
             return pcView.internalDrives.length > 0;
-        if (secKey === "remotes")
-            return pcView.remoteItems.length > 0;
         if (secKey === "network")
-            return theme.smbAutoDiscovery && pcView.discoveredServers.length > 0;
+            return theme.smbAutoDiscovery;
         return true;
     }
 
@@ -508,11 +505,11 @@ Item {
                     property string secKey: sectionDelegate.modelData
                     property bool secVisible: pcView.sectionVisible(sectionDelegate.secKey)
                     property string secView: pcView.sectionView(sectionDelegate.secKey)
-                    readonly property bool sectionHasContent: pcView.sectionExists(sectionDelegate.secKey)
+                    readonly property bool sectionAvailable: pcView.sectionExists(sectionDelegate.secKey)
 
                     Layout.fillWidth: true
                     spacing: 12
-                    visible: sectionDelegate.sectionHasContent && sectionDelegate.secVisible
+                    visible: sectionDelegate.sectionAvailable && sectionDelegate.secVisible
                     opacity: 0
 
                     Component.onCompleted: opacity = 1
@@ -549,7 +546,7 @@ Item {
                     Loader {
                         Layout.fillWidth: true
                         Layout.preferredHeight: item ? item.implicitHeight : 0
-                        active: sectionDelegate.secVisible && sectionDelegate.sectionHasContent
+                        active: sectionDelegate.sectionAvailable && sectionDelegate.secVisible && (sectionDelegate.secKey !== "network" || pcView.discoveredServers.length > 0) && (sectionDelegate.secKey !== "remotes" || pcView.remoteItems.length > 0)
                         sourceComponent: pcView.sectionBodyComponent(sectionDelegate.secKey)
                     }
                 }

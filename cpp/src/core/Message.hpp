@@ -144,6 +144,8 @@ namespace loaf {
         NetworkErrorGioMissing,
         NetworkErrorMountFailed,
         NetworkErrorFolderNotFound,
+        NetworkErrorSmbBackendUnavailable,
+        NetworkErrorSmbLocalMountUnavailable,
         DriveErrorBlockOnly,
         DriveErrorUdisksMissing,
         DriveErrorUdisksFailed,

@@ -12,6 +12,7 @@ Loaf.Dialog {
 
     property string editingId: ""
     property string editingProtocol: "smb"
+    readonly property bool addingSmb: editingId.length === 0 && editingProtocol === "smb"
     title: editingId.length > 0 ? qsTr("Edit Network Drive") : qsTr("Add Network Drive")
 
     function openFor(profile) {
@@ -178,10 +179,11 @@ Loaf.Dialog {
             onClicked: networkDialog.close()
         }
         Loaf.Button {
-            text: networkDialog.editingId.length > 0 ? qsTr("Save") : qsTr("Add")
+            text: networkDialog.editingId.length > 0 ? qsTr("Save") : (networkDialog.addingSmb ? qsTr("Add and Connect") : qsTr("Add"))
             variant: "filled"
             enabled: networkServerField.text.trim().length > 0 && (networkDialog.editingProtocol === "webdav" || networkShareField.text.trim().length > 0)
             onClicked: {
+                var connectAfterSaving = networkDialog.addingSmb;
                 var portNum = parseInt(networkPortField.text.trim(), 10);
                 if (isNaN(portNum) || portNum <= 0 || portNum > 65535)
                     portNum = 0;
@@ -193,7 +195,10 @@ Loaf.Dialog {
                 }
                 networkDialog.editingId = id;
                 networkDialog.close();
-                window.toast("info", qsTr("Network drive saved"));
+                if (connectAfterSaving)
+                    core.connect_network(id, "", false);
+                else
+                    window.toast("info", qsTr("Network drive saved"));
             }
         }
     }

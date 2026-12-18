@@ -265,6 +265,10 @@ QtObject {
             return qsTr("The share could not be mounted");
         case "network.error-folder-not-found":
             return qsTr("%1 mounted, but its local folder was not found");
+        case "network.error-smb-backend-unavailable":
+            return qsTr("Enable the GVfs SMB backend to open this share.");
+        case "network.error-smb-local-mount-unavailable":
+            return qsTr("%1 mounted. Check that GVfs FUSE is running to open it.");
         case "drive.error-block-only":
             return qsTr("This action is only supported for block devices");
         case "drive.error-udisks-missing":

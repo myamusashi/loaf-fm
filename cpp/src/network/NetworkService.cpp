@@ -1,6 +1,7 @@
 #include "NetworkService.hpp"
 
 #include "../core/AsyncProcess.hpp"
+#include "../core/Message.hpp"
 #include "../core/MountUriUtil.hpp"
 #include "../core/Util.hpp"
 #include "NetworkKeyring.hpp"
@@ -840,6 +841,13 @@ namespace loaf {
             return attempts;
         }
 
+        std::string mountFailureMessage(ENetworkProtocol protocol, std::string_view stderrText) {
+            const auto error = trimView(stderrText);
+            if (protocol == ENetworkProtocol::Smb && (error.contains("volume doesn’t implement mount") || error.contains("volume doesn't implement mount")))
+                return SMessage::key(EMessageKey::NetworkErrorSmbBackendUnavailable).toJsonString();
+            return error.empty() ? "Could not mount network share" : std::string(error);
+        }
+
         void runMountAttemptsAsync(SNetworkProfile profile, std::vector<SGioMountAttempt> attempts, std::size_t idx, std::string resolvedPw, bool hasExplicitPw, bool remember,
                                    std::move_only_function<void(SMountResult)> onFinished) {
             if (idx >= attempts.size()) {
@@ -853,16 +861,16 @@ namespace loaf {
                 [profile = std::move(profile), attempts = std::move(attempts), idx, resolvedPw = std::move(resolvedPw), hasExplicitPw, remember,
                  onFinished = std::move(onFinished)](SGioAttemptResult res) mutable {
                     if (res.ok) {
-                        auto completeMount = [profile, onFinished = std::move(onFinished)]() mutable {
+                        auto completeMount = [profile, onFinished = std::move(onFinished)](bool passwordSaveFailed) mutable {
                             const auto mp = CNetworkService::findMountPoint(profile);
                             if (onFinished)
-                                onFinished(SMountResult{true, false, mp ? mp->string() : std::string{}, {}});
+                                onFinished(SMountResult{true, false, mp ? mp->string() : std::string{}, {}, passwordSaveFailed});
                         };
                         if (remember && hasExplicitPw && !resolvedPw.empty()) {
-                            CNetworkKeyring::startStorePassword(profile, resolvedPw, [completeMount = std::move(completeMount)](bool) mutable { completeMount(); });
+                            CNetworkKeyring::startStorePassword(profile, resolvedPw, [completeMount = std::move(completeMount)](bool stored) mutable { completeMount(!stored); });
                             return;
                         }
-                        completeMount();
+                        completeMount(false);
                         return;
                     }
 
@@ -883,9 +891,8 @@ namespace loaf {
                         return;
                     }
 
-                    const std::string errMsg = trimCopy(res.stderrText);
                     if (onFinished)
-                        onFinished(SMountResult{false, false, {}, errMsg.empty() ? "Could not mount network share" : errMsg});
+                        onFinished(SMountResult{false, false, {}, mountFailureMessage(profile.protocol, res.stderrText)});
                 });
         }
 
@@ -897,10 +904,10 @@ namespace loaf {
 
         const auto gio = which("gio");
         if (!gio)
-            return {false, false, {}, "gio is not installed"};
+            return {false, false, {}, SMessage::key(EMessageKey::NetworkErrorGioMissing).toJsonString()};
 
         std::string resolvedPw;
-        const bool  hasExplicitPw = (mode == EMountAuthMode::ExplicitPassword) ? password.has_value() : (password.has_value() && !password->empty());
+        const bool  hasExplicitPw = mode != EMountAuthMode::Guest && password.has_value() && (mode == EMountAuthMode::ExplicitPassword || !password->empty());
         if (hasExplicitPw) {
             resolvedPw = std::string(*password);
         } else if (mode == EMountAuthMode::Auto) {
@@ -915,10 +922,9 @@ namespace loaf {
         for (std::size_t i = 0; i < attempts.size(); ++i) {
             lastRes = runGioMountSync(attempts[i]);
             if (lastRes.ok) {
-                if (remember && hasExplicitPw && !resolvedPw.empty())
-                    (void)CNetworkKeyring::storePassword(profile, resolvedPw);
-                const auto mp = findMountPoint(profile);
-                return {true, false, mp ? mp->string() : std::string{}, {}};
+                const bool passwordSaveFailed = remember && hasExplicitPw && !resolvedPw.empty() && !CNetworkKeyring::storePassword(profile, resolvedPw);
+                const auto mp                 = findMountPoint(profile);
+                return {true, false, mp ? mp->string() : std::string{}, {}, passwordSaveFailed};
             }
             if (const auto mp = findMountPoint(profile))
                 return {true, false, mp->string(), {}};
@@ -929,14 +935,13 @@ namespace loaf {
         if (lastRes.authFail)
             return {false, true, {}, trimCopy(lastRes.stderrText)};
 
-        const std::string errMsg = trimCopy(lastRes.stderrText);
-        return {false, false, {}, errMsg.empty() ? "Could not mount network share" : errMsg};
+        return {false, false, {}, mountFailureMessage(profile.protocol, lastRes.stderrText)};
     }
 
     TResult<void> CNetworkService::unmountProfile(const SNetworkProfile& profile) {
         const auto gio = which("gio");
         if (!gio)
-            return std::unexpected(SError::notFound("gio is not installed"));
+            return std::unexpected(SError::notFound(SMessage::key(EMessageKey::NetworkErrorGioMissing).toJsonString()));
         const QString target = QString::fromStdString(unmountTarget(profile));
         const auto    res    = runCapture(QString::fromStdString(gio->string()), {QStringLiteral("mount"), QStringLiteral("-u"), target}, std::nullopt, 8000, true);
         if (!res.ok) {
@@ -956,30 +961,29 @@ namespace loaf {
         const auto gio = which("gio");
         if (!gio) {
             if (onFinished)
-                onFinished(SMountResult{false, false, {}, "gio is not installed"});
+                onFinished(SMountResult{false, false, {}, SMessage::key(EMessageKey::NetworkErrorGioMissing).toJsonString()});
             return;
         }
         const QString gioProgram    = QString::fromStdString(gio->string());
-        const bool    hasExplicitPw = (mode == EMountAuthMode::ExplicitPassword) ? password.has_value() : (password.has_value() && !password->empty());
+        const bool    hasExplicitPw = mode != EMountAuthMode::Guest && password.has_value() && (mode == EMountAuthMode::ExplicitPassword || !password->empty());
         if (hasExplicitPw || mode != EMountAuthMode::Auto) {
             const std::string pw       = password.value_or(std::string{});
             auto              attempts = buildMountAttempts(profile, pw, hasExplicitPw, mode, gioProgram);
             runMountAttemptsAsync(std::move(profile), std::move(attempts), 0, pw, hasExplicitPw, remember, std::move(onFinished));
             return;
         }
-        CNetworkKeyring::startLookupPassword(
-            profile, [profile = std::move(profile), remember, gioProgram, mode, onFinished = std::move(onFinished)](std::optional<std::string> cachedPw) mutable {
-                const std::string pw       = cachedPw.value_or(std::string{});
-                auto              attempts = buildMountAttempts(profile, pw, false, mode, gioProgram);
-                runMountAttemptsAsync(std::move(profile), std::move(attempts), 0, pw, false, remember, std::move(onFinished));
-            });
+        CNetworkKeyring::startLookupPassword(profile, [profile, remember, gioProgram, mode, onFinished = std::move(onFinished)](std::optional<std::string> cachedPw) mutable {
+            const std::string pw       = cachedPw.value_or(std::string{});
+            auto              attempts = buildMountAttempts(profile, pw, false, mode, gioProgram);
+            runMountAttemptsAsync(std::move(profile), std::move(attempts), 0, pw, false, remember, std::move(onFinished));
+        });
     }
 
     void CNetworkService::startUnmountProfile(SNetworkProfile profile, std::move_only_function<void(TResult<void>)> onFinished) {
         const auto gio = which("gio");
         if (!gio) {
             if (onFinished)
-                onFinished(std::unexpected(SError::notFound("gio is not installed")));
+                onFinished(std::unexpected(SError::notFound(SMessage::key(EMessageKey::NetworkErrorGioMissing).toJsonString())));
             return;
         }
         SAsyncProcessSpec spec;

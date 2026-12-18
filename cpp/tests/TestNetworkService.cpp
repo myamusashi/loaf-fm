@@ -146,7 +146,24 @@ void CNetworkServiceTest::readsAvahiRecords() {
 
 void CNetworkServiceTest::readsNmblookupHostsAndMergesByAddress() {
     std::map<std::string, SDiscoveredServer> found;
-    CSmbDiscovery::parseNmblookup("querying * on 192.168.1.255\n192.168.1.5 NAS<00>\n192.168.1.5 NAS<20>\n192.168.1.7 DESKTOP<00>\n", found);
+    CSmbDiscovery::parseNmblookup("querying * on 192.168.1.255\n"
+                                  "192.168.1.5 *<00>\n"
+                                  "Looking up status of 192.168.1.5\n"
+                                  "\tWORKSTATION     <00> -         B <ACTIVE>\n"
+                                  "\tGROUP           <20> - <GROUP> B <ACTIVE>\n"
+                                  "\tINACTIVE        <20> -         B <PERMANENT>\n"
+                                  "\tNAS             <20> -         B <ACTIVE>\n"
+                                  "\tNAS-ALIAS       <20> -         B <ACTIVE>\n"
+                                  "192.168.1.7 *<00>\n"
+                                  "Looking up status of 192.168.1.7\n"
+                                  "\tDESKTOP         <20> -         B <ACTIVE>\n"
+                                  "192.168.1.8 *<00>\n"
+                                  "Looking up status of 192.168.1.8\n"
+                                  "No reply from 192.168.1.8\n"
+                                  "\tSTALE           <20> -         B <ACTIVE>\n"
+                                  "Looking up status of 999.1.1.1\n"
+                                  "\tMALFORMED       <20> -         B <ACTIVE>\n",
+                                  found);
     QCOMPARE(found.size(), std::size_t{2});
     bool hasNas     = false;
     bool hasDesktop = false;
@@ -162,7 +179,10 @@ void CNetworkServiceTest::readsNmblookupHostsAndMergesByAddress() {
 
 void CNetworkServiceTest::mergesMdnsNamesWithNetbiosAddresses() {
     std::map<std::string, SDiscoveredServer> found;
-    CSmbDiscovery::parseNmblookup("192.168.1.5 NAS<00>\n", found);
+    CSmbDiscovery::parseNmblookup("192.168.1.5 *<00>\n"
+                                  "Looking up status of 192.168.1.5\n"
+                                  "\tNAS             <20> -         B <ACTIVE>\n",
+                                  found);
     CSmbDiscovery::addAvahiRecord("NAS", "_smb._tcp", "nas.local", "192.168.1.5", found);
     QCOMPARE(found.size(), std::size_t{1});
     QCOMPARE(found.begin()->second.server, std::string("nas.local"));
@@ -171,9 +191,18 @@ void CNetworkServiceTest::mergesMdnsNamesWithNetbiosAddresses() {
 
 void CNetworkServiceTest::readsGioNetworkServers() {
     std::map<std::string, SDiscoveredServer> found;
-    CSmbDiscovery::parseGioNetwork("smb://nas.local/\ndns-sd://printer/\nsmb://\n", found);
-    QCOMPARE(found.size(), std::size_t{1});
-    QCOMPARE(found.begin()->second.server, std::string("nas.local"));
+    CSmbDiscovery::parseGioNetwork("wsdd-server-studio\t0\t(shortcut)\tstandard::target-uri=smb://studio/\n"
+                                   "smb-server-ipv6\t0\t(shortcut)\tstandard::target-uri=smb://[2001:db8::5]:1445/\n"
+                                   "smb-server-missing\n"
+                                   "smb://not-a-target/\n"
+                                   "smb-workgroup\t0\t(shortcut)\tstandard::target-uri=smb:///\n"
+                                   "smb-server-invalid\t0\t(shortcut)\tstandard::target-uri=smb://[broken/\n"
+                                   "smb-server-credentials\t0\t(shortcut)\tstandard::target-uri=smb://alice@private/\n"
+                                   "dnssd-server-printer\t0\t(shortcut)\tstandard::target-uri=ipp://printer/\n",
+                                   found);
+    QCOMPARE(found.size(), std::size_t{2});
+    QCOMPARE(found.at("studio").server, std::string("studio"));
+    QCOMPARE(found.at("2001:db8::5").server, std::string("[2001:db8::5]:1445"));
 }
 
 void CNetworkServiceTest::readsSmbclientShareList() {

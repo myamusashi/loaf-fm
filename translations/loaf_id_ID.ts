@@ -3309,6 +3309,16 @@
     </message>
     <message>
         <location filename="../qml/theme/Messages.qml" line="269"/>
+        <source>Enable the GVfs SMB backend to open this share.</source>
+        <translation>Aktifkan backend SMB GVfs untuk membuka share ini.</translation>
+    </message>
+    <message>
+        <location filename="../qml/theme/Messages.qml" line="271"/>
+        <source>%1 mounted. Check that GVfs FUSE is running to open it.</source>
+        <translation>%1 berhasil di-mount. Pastikan GVfs FUSE berjalan untuk membukanya.</translation>
+    </message>
+    <message>
+        <location filename="../qml/theme/Messages.qml" line="269"/>
         <source>This action is only supported for block devices</source>
         <translation>Tindakan ini hanya didukung untuk perangkat blok</translation>
     </message>
@@ -3996,6 +4006,11 @@
         <location filename="../qml/dialogs/NetworkDriveDialog.qml" line="181"/>
         <source>Add</source>
         <translation>Tambah</translation>
+    </message>
+    <message>
+        <location filename="../qml/dialogs/NetworkDriveDialog.qml" line="182"/>
+        <source>Add and Connect</source>
+        <translation>Tambah dan Hubungkan</translation>
     </message>
     <message>
         <location filename="../qml/dialogs/NetworkDriveDialog.qml" line="191"/>

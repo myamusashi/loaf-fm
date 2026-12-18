@@ -5,6 +5,9 @@
 #include "AvahiSmbBrowser.hpp"
 #include "NetworkService.hpp"
 
+#include "qhostaddress.h"
+#include "qurl.h"
+
 #include <algorithm>
 #include <cctype>
 #include <format>
@@ -71,6 +74,20 @@ namespace loaf {
                 entry.source = std::string(source);
         }
 
+        QStringList gioNetworkListArguments() {
+            return {QStringLiteral("list"), QStringLiteral("--attributes=standard::target-uri"), QStringLiteral("network:///")};
+        }
+
+        QStringList smbShareProbeArguments(const SDiscoveredServer& server) {
+            const auto [host, port]       = CNetworkService::splitServer(server.server);
+            const std::string_view target = server.address.empty() ? host : std::string_view(server.address);
+            QStringList            args{QStringLiteral("-g"), QStringLiteral("-N")};
+            if (port)
+                args << QStringLiteral("-p") << QString::number(*port);
+            args << QStringLiteral("-L") << QString::fromUtf8(target.data(), static_cast<qsizetype>(target.size()));
+            return args;
+        }
+
         struct SDiscoverState {
             std::map<std::string, SDiscoveredServer>                      found;
             int                                                           pendingProbes = 0;
@@ -88,12 +105,10 @@ namespace loaf {
                     state->onFinished(std::move(state->results));
                 return;
             }
-            const std::size_t idx    = state->shareIdx++;
-            const auto&       srv    = state->results[idx];
-            const std::string target = srv.address.empty() ? srv.server : srv.address;
+            const std::size_t idx = state->shareIdx++;
             SAsyncProcessSpec spec;
             spec.program   = state->smbclientProgram;
-            spec.args      = {QStringLiteral("-g"), QStringLiteral("-N"), QStringLiteral("-L"), QString::fromStdString(target)};
+            spec.args      = smbShareProbeArguments(state->results[idx]);
             spec.timeoutMs = 2500;
             spec.cLocale   = true;
             CAsyncProcess::start(std::move(spec), [state = std::move(state), idx](SAsyncProcessResult res) mutable {
@@ -135,26 +150,34 @@ namespace loaf {
     void CSmbDiscovery::parseNmblookup(std::string_view output, std::map<std::string, SDiscoveredServer>& found) {
         std::istringstream ss{std::string(output)};
         std::string        line;
+        std::string        address;
         while (std::getline(ss, line)) {
-            std::istringstream ls(line);
-            std::string        address;
-            std::string        record;
-            if (!(ls >> address >> record))
+            const std::string_view     row    = trimView(line);
+            constexpr std::string_view header = "Looking up status of ";
+            if (row.starts_with(header)) {
+                const std::string_view value = row.substr(header.size());
+                QHostAddress           parsedAddress;
+                if (parsedAddress.setAddress(QString::fromUtf8(value.data(), static_cast<qsizetype>(value.size()))) && parsedAddress.protocol() == QAbstractSocket::IPv4Protocol)
+                    address = parsedAddress.toString().toStdString();
+                else
+                    address.clear();
                 continue;
-            if (address.empty() || std::isdigit(static_cast<unsigned char>(address.front())) == 0)
+            }
+            if (row.empty() || row.starts_with("No reply from ") || !std::isspace(static_cast<unsigned char>(line.front())))
+                address.clear();
+            if (address.empty())
                 continue;
-            const std::size_t lt = record.rfind('<');
-            if (lt == std::string::npos)
+
+            constexpr std::string_view suffix    = " <20> - ";
+            const auto                 separator = row.find(suffix);
+            if (separator == std::string_view::npos)
                 continue;
-            std::string name   = trimCopy(std::string_view(record).substr(0, lt));
-            std::string suffix = record.substr(lt + 1);
-            while (!suffix.empty() && suffix.back() == '>')
-                suffix.pop_back();
-            if (suffix != "00" && suffix != "20")
+            const auto name  = trimView(row.substr(0, separator));
+            const auto flags = row.substr(separator + suffix.size());
+            if (name.empty() || name == "*" || eqIgnoreCase(name, "__MSBROWSE__") || flags.contains("<GROUP>") || !flags.contains("<ACTIVE>"))
                 continue;
-            if (name.empty() || eqIgnoreCase(name, "__MSBROWSE__"))
-                continue;
-            addFoundServer(found, name, name, address, "netbios");
+            addFoundServer(found, std::string(name), std::string(name), std::move(address), "netbios");
+            address.clear();
         }
     }
 
@@ -162,13 +185,16 @@ namespace loaf {
         std::istringstream ss{std::string(output)};
         std::string        line;
         while (std::getline(ss, line)) {
-            const std::string uri = trimCopy(line);
-            if (!uri.starts_with("smb://"))
+            constexpr std::string_view attribute = "\tstandard::target-uri=";
+            const auto                 offset    = line.find(attribute);
+            if (offset == std::string::npos)
                 continue;
-            const std::string_view rest   = std::string_view(uri).substr(6);
-            const std::size_t      slash  = rest.find('/');
-            const std::string      server = trimCopy(slash == std::string_view::npos ? rest : rest.substr(0, slash));
-            if (server.empty())
+            const std::string_view target = trimView(std::string_view(line).substr(offset + attribute.size()));
+            const QUrl             uri(QString::fromUtf8(target.data(), static_cast<qsizetype>(target.size())), QUrl::StrictMode);
+            if (!uri.isValid() || uri.scheme() != QLatin1StringView("smb") || uri.host().isEmpty())
+                continue;
+            const std::string server = uri.authority(QUrl::FullyEncoded).toStdString();
+            if (server.contains('@'))
                 continue;
             addFoundServer(found, server, server, {}, "gvfs");
         }
@@ -279,7 +305,7 @@ namespace loaf {
         }
 
         if (const auto gio = which("gio")) {
-            const auto res = runCapture(QString::fromStdString(gio->string()), {QStringLiteral("list"), QStringLiteral("network:///")}, std::nullopt, 3500, true);
+            const auto res = runCapture(QString::fromStdString(gio->string()), gioNetworkListArguments(), std::nullopt, 3500, true);
             if (res.ok || !res.stdoutText.empty())
                 parseGioNetwork(res.stdoutText, found);
         }
@@ -291,9 +317,7 @@ namespace loaf {
         for (auto& [key, srv] : found) {
             if (smbclient && probed < 12) {
                 ++probed;
-                const std::string target = srv.address.empty() ? srv.server : srv.address;
-                const auto        res    = runCapture(QString::fromStdString(smbclient->string()),
-                                                      {QStringLiteral("-g"), QStringLiteral("-N"), QStringLiteral("-L"), QString::fromStdString(target)}, std::nullopt, 2500, true);
+                const auto res = runCapture(QString::fromStdString(smbclient->string()), smbShareProbeArguments(srv), std::nullopt, 2500, true);
                 if (!res.stdoutText.empty())
                     srv.shares = parseSmbclientShares(res.stdoutText);
             }
@@ -331,7 +355,7 @@ namespace loaf {
         if (gio) {
             SAsyncProcessSpec spec;
             spec.program   = QString::fromStdString(gio->string());
-            spec.args      = {QStringLiteral("list"), QStringLiteral("network:///")};
+            spec.args      = gioNetworkListArguments();
             spec.timeoutMs = 3500;
             spec.cLocale   = true;
             CAsyncProcess::start(std::move(spec), [state](SAsyncProcessResult res) {

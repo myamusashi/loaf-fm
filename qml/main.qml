@@ -1574,7 +1574,8 @@ ApplicationWindow {
     Timer {
         interval: 300000
         repeat: true
-        running: window.visible && !window.portalOnly && theme.smbAutoDiscovery
+        triggeredOnStart: true
+        running: window.visible && !window.portalOnly && theme.preferences.loaded && theme.smbAutoDiscovery
         onTriggered: core.refresh_smb_discovery()
     }
 

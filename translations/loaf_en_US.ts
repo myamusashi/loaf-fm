@@ -2303,6 +2303,16 @@
         <translation>%1 mounted, but its local folder was not found</translation>
     </message>
     <message>
+        <location filename="../qml/theme/Messages.qml" line="269"/>
+        <source>Enable the GVfs SMB backend to open this share.</source>
+        <translation>Enable the GVfs SMB backend to open this share.</translation>
+    </message>
+    <message>
+        <location filename="../qml/theme/Messages.qml" line="271"/>
+        <source>%1 mounted. Check that GVfs FUSE is running to open it.</source>
+        <translation>%1 mounted. Check that GVfs FUSE is running to open it.</translation>
+    </message>
+    <message>
         <location filename="../qml/Messages.qml" line="136"/>
         <source>This action is only supported for block devices</source>
         <translation>This action is only supported for block devices</translation>
