@@ -93,7 +93,7 @@ namespace loaf {
         mProfiles.clear();
         auto raw             = CSettingsStore::get("networkProfiles");
         bool migratedFromSmb = false;
-        if (!raw.has_value() || raw->empty() || *raw == "[]") {
+        if (!raw.has_value()) {
             if (const auto legacy = CSettingsStore::get("smbProfiles"); legacy.has_value() && !legacy->empty() && *legacy != "[]") {
                 raw             = legacy;
                 migratedFromSmb = true;
@@ -121,7 +121,7 @@ namespace loaf {
                 }
             }
         }
-        if (migratedFromSmb && !mProfiles.empty())
+        if (migratedFromSmb)
             saveProfiles();
         QJsonArray allArr;
         QJsonArray smbArr;
@@ -185,6 +185,8 @@ namespace loaf {
         for (const auto& p : mProfiles)
             arr.append(profileConfigToJson(p));
         CSettingsStore::set("networkProfiles", QJsonDocument(arr).toJson(QJsonDocument::Compact).toStdString());
+        if (const auto legacy = CSettingsStore::get("smbProfiles"); legacy.has_value() && !legacy->empty() && *legacy != "[]")
+            CSettingsStore::set("smbProfiles", "[]");
     }
 
     QString CNetworkController::saveProfile(const QString& id, const QString& protocol, const QString& name, const QString& server, const QString& share, const QString& username,

@@ -4,6 +4,7 @@
 #include "../src/core/NetworkController.hpp"
 #include "../src/core/OperationTracker.hpp"
 #include "../src/core/PlacesController.hpp"
+#include "../src/core/SettingsStore.hpp"
 #include "../src/core/UndoStack.hpp"
 #include "../src/core/Util.hpp"
 
@@ -38,6 +39,7 @@ namespace loaf {
         void undoRedoRenameAndCopyCycle();
         void undoRedoEmptyStackCopyTrashCyclicAndPartialFailure();
         void operationTrackerPublishesProgressBusyAndCancellation();
+        void networkControllerMigratesLegacySmbAndRemovesAllProfiles();
         void networkControllerSavesUpdatesAndRemovesProfiles();
         void placesControllerHidesReordersAndResetsPlaces();
         void placesControllerReportsConnectedNetworkProfiles();
@@ -288,6 +290,50 @@ namespace loaf {
         QVERIFY(!tracker.busy());
         QCOMPARE(busySpy.count(), 2);
         QCOMPARE(tracker.operationsJson(), QStringLiteral("[]"));
+    }
+
+    void CLoafCoreTest::networkControllerMigratesLegacySmbAndRemovesAllProfiles() {
+        QTemporaryDir cfgDir;
+        QVERIFY(cfgDir.isValid());
+        const QByteArray oldXdg = qgetenv("XDG_CONFIG_HOME");
+        qputenv("XDG_CONFIG_HOME", cfgDir.path().toUtf8());
+
+        const std::filesystem::path loafDir = std::filesystem::path(cfgDir.path().toStdString()) / "loaf";
+        std::filesystem::create_directories(loafDir);
+        {
+            std::ofstream out(loafDir / "config.json", std::ios::binary);
+            out << R"({"smbProfiles":"[{\"id\":\"legacy-1\",\"protocol\":\"smb\",\"name\":\"NAS 1\",\"server\":\"nas1.local\",\"share\":\"media\"},{\"id\":\"legacy-2\",\"protocol\":\"smb\",\"name\":\"NAS 2\",\"server\":\"nas2.local\",\"share\":\"docs\"}]"})";
+        }
+
+        CNetworkController net;
+        QCOMPARE(net.profiles().size(), std::size_t{2});
+        QCOMPARE(CSettingsStore::get("smbProfiles"), std::optional<std::string>("[]"));
+
+        net.removeProfile(QStringLiteral("legacy-1"));
+        QCOMPARE(net.profiles().size(), std::size_t{1});
+
+        net.removeProfile(QStringLiteral("legacy-2"));
+        QCOMPARE(net.profiles().size(), std::size_t{0});
+        QCOMPARE(net.networkProfilesJson(), QStringLiteral("[]"));
+        QCOMPARE(net.smbProfilesJson(), QStringLiteral("[]"));
+
+        // Reloading after removing all drives must keep the list empty.
+        net.loadProfiles();
+        QCOMPARE(net.profiles().size(), std::size_t{0});
+
+        // Stale legacy smbProfiles alongside networkProfiles must not resurrect drives when the last drive is removed.
+        (void)net.saveProfile(QStringLiteral("p-last"), QStringLiteral("smb"), QStringLiteral("Last"), QStringLiteral("last.local"), QStringLiteral("share"), QString{}, QString{},
+                              445, false);
+        CSettingsStore::set("smbProfiles", R"([{"id":"stale-1","protocol":"smb","name":"Stale","server":"stale.local","share":"old"}])");
+        net.removeProfile(QStringLiteral("p-last"));
+        QCOMPARE(net.profiles().size(), std::size_t{0});
+        QCOMPARE(net.networkProfilesJson(), QStringLiteral("[]"));
+        QCOMPARE(CSettingsStore::get("smbProfiles"), std::optional<std::string>("[]"));
+
+        if (oldXdg.isEmpty())
+            qunsetenv("XDG_CONFIG_HOME");
+        else
+            qputenv("XDG_CONFIG_HOME", oldXdg);
     }
 
     void CLoafCoreTest::networkControllerSavesUpdatesAndRemovesProfiles() {
