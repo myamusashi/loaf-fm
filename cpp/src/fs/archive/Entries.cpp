@@ -4,6 +4,8 @@
 #include "../file/Classifier.hpp"
 #include "../file/Filter.hpp"
 
+#include <cctype>
+#include <charconv>
 #include <format>
 #include <functional>
 #include <unordered_set>
@@ -88,6 +90,111 @@ namespace loaf {
                 {},
                 nameStr,
             });
+        }
+        return out;
+    }
+
+    std::vector<SArchiveListEntry> parse7zArchiveListing(std::string_view output) {
+        std::vector<SArchiveListEntry> out;
+        bool                           inBlock = false;
+        SArchiveListEntry              cur;
+        bool                           hasPath = false;
+
+        auto                           flush = [&]() {
+            if (hasPath && !cur.path.empty()) {
+                while (cur.path.starts_with("./"))
+                    cur.path.erase(0, 2);
+                while (!cur.path.empty() && cur.path.back() == '/')
+                    cur.path.pop_back();
+                if (!cur.path.empty())
+                    out.push_back(std::move(cur));
+            }
+            cur     = SArchiveListEntry{};
+            hasPath = false;
+        };
+
+        std::size_t pos = 0;
+        while (pos < output.size()) {
+            const std::size_t nl   = output.find('\n', pos);
+            std::string_view  line = (nl == std::string_view::npos) ? output.substr(pos) : output.substr(pos, nl - pos);
+            pos                    = (nl == std::string_view::npos) ? output.size() : nl + 1;
+            while (!line.empty() && (line.back() == '\r' || line.back() == '\n'))
+                line.remove_suffix(1);
+            if (line == "----------") {
+                inBlock = true;
+                continue;
+            }
+            if (!inBlock)
+                continue;
+            if (line.empty()) {
+                flush();
+                continue;
+            }
+            if (line.starts_with("Path = ")) {
+                flush();
+                cur.path.assign(line.substr(7));
+                hasPath = true;
+            } else if (line.starts_with("Folder = ")) {
+                cur.isDir = (line.substr(9) == "+");
+            } else if (line.starts_with("Attributes = ")) {
+                if (line.substr(13).starts_with('D'))
+                    cur.isDir = true;
+            } else if (line.starts_with("Size = ")) {
+                std::uint64_t          sz = 0;
+                const std::string_view v  = line.substr(7);
+                if (std::from_chars(v.data(), v.data() + v.size(), sz).ec == std::errc{})
+                    cur.size = sz;
+            } else if (line.starts_with("Modified = ")) {
+                cur.modified.assign(line.substr(11));
+            }
+        }
+        flush();
+        return withImpliedArchiveDirs(std::move(out));
+    }
+
+    std::vector<SArchiveListEntry> parseTarArchiveListing(std::string_view output) {
+        std::vector<SArchiveListEntry> out;
+        std::size_t                    pos = 0;
+        while (pos < output.size()) {
+            const std::size_t nl   = output.find('\n', pos);
+            std::string_view  line = (nl == std::string_view::npos) ? output.substr(pos) : output.substr(pos, nl - pos);
+            pos                    = (nl == std::string_view::npos) ? output.size() : nl + 1;
+            if (!line.empty() && line.back() == '\r')
+                line.remove_suffix(1);
+            if (line.empty())
+                continue;
+            // Format: perms owner/group size YYYY-MM-DD HH:MM[:SS] path [-> link]
+            std::string_view       rest    = line;
+            const std::string_view perms   = nextWsToken(rest);
+            const std::string_view owner   = nextWsToken(rest);
+            const std::string_view sizeStr = nextWsToken(rest);
+            const std::string_view dateStr = nextWsToken(rest);
+            const std::string_view timeStr = nextWsToken(rest);
+            if (perms.empty() || owner.empty() || sizeStr.empty() || dateStr.empty() || timeStr.empty())
+                continue;
+
+            while (!rest.empty() && std::isspace(static_cast<unsigned char>(rest.front())) != 0)
+                rest.remove_prefix(1);
+            if (perms.starts_with('l')) {
+                if (const std::size_t arrow = rest.find(" -> "); arrow != std::string_view::npos)
+                    rest = rest.substr(0, arrow);
+            }
+            while (rest.starts_with("./"))
+                rest.remove_prefix(2);
+            while (!rest.empty() && rest.back() == '/')
+                rest.remove_suffix(1);
+            if (rest.empty())
+                continue;
+
+            std::uint64_t size = 0;
+            (void)std::from_chars(sizeStr.data(), sizeStr.data() + sizeStr.size(), size);
+            const bool  isDir = perms.front() == 'd';
+            std::string modified;
+            modified.reserve(dateStr.size() + 1U + timeStr.size());
+            modified.append(dateStr);
+            modified.push_back(' ');
+            modified.append(timeStr);
+            out.push_back(SArchiveListEntry{std::string(rest), isDir, size, std::move(modified)});
         }
         return out;
     }

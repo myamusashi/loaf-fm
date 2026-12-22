@@ -1,7 +1,7 @@
 #pragma once
 
-#include "../core/Error.hpp"
-#include "../fs/DirectoryScanner.hpp"
+#include "../../core/Error.hpp"
+#include "../../fs/DirectoryScanner.hpp"
 
 #include <cstdint>
 #include <filesystem>

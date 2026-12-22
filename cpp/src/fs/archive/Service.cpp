@@ -3,14 +3,10 @@
 #include "../../core/AsyncProcess.hpp"
 #include "../../core/Util.hpp"
 #include "../file/OperationRunner.hpp"
+#include "CommandBuilder.hpp"
+#include "SafeExtractor.hpp"
 
-#include "qprocess.h"
-
-#include <algorithm>
 #include <array>
-#include <cctype>
-#include <charconv>
-#include <csignal>
 #include <format>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -19,143 +15,50 @@ namespace loaf {
 
     namespace {
 
-        constexpr std::size_t   kMaxStdoutBytes         = 64ULL * 1024ULL * 1024ULL;
-        constexpr std::size_t   kMaxStderrBytes         = 2ULL * 1024ULL * 1024ULL;
-        constexpr std::size_t   kMaxExtractedEntries    = 200000U;
-        constexpr std::uint64_t kMaxExtractedTotalBytes = 16ULL * 1024ULL * 1024ULL * 1024ULL;
+        constexpr std::size_t kMaxStdoutBytes = 64ULL * 1024ULL * 1024ULL;
+        constexpr std::size_t kMaxStderrBytes = 2ULL * 1024ULL * 1024ULL;
 
-        bool                    isSafeRelativeMember(std::string_view member) {
-            if (member.empty() || member.front() == '/' || member.find('\0') != std::string_view::npos)
-                return false;
-            const std::filesystem::path p(member);
-            if (p.is_absolute())
-                return false;
-            for (const auto& comp : p) {
-                if (comp == "..")
-                    return false;
-            }
-            return true;
-        }
-
-        bool isLexicallyInside(const std::filesystem::path& child, const std::filesystem::path& root) {
-            const auto normChild = child.lexically_normal();
-            const auto normRoot  = root.lexically_normal();
-            auto       ic        = normChild.begin();
-            auto       ir        = normRoot.begin();
-            for (; ir != normRoot.end(); ++ir, ++ic) {
-                if (ic == normChild.end() || *ic != *ir)
-                    return false;
-            }
-            return true;
-        }
-
-        TResult<void> auditExtractedTree(const std::filesystem::path& stagingRoot) {
-            std::error_code                    ec;
-            const auto                         canonRoot  = std::filesystem::canonical(stagingRoot, ec);
-            const auto                         checkRoot  = ec ? stagingRoot.lexically_normal() : canonRoot;
-            std::size_t                        entryCount = 0;
-            std::uint64_t                      totalBytes = 0;
-            std::vector<std::filesystem::path> stack{stagingRoot};
-
-            while (!stack.empty()) {
-                const auto cur = std::move(stack.back());
-                stack.pop_back();
-                ec.clear();
-                auto it = std::filesystem::directory_iterator(cur, ec);
-                while (!ec && it != std::filesystem::directory_iterator{}) {
-                    if (++entryCount > kMaxExtractedEntries)
-                        return std::unexpected(SError{EErrorCode::InvalidArgument, "archive exceeds maximum entry count"});
-                    const auto  p = it->path();
-                    struct stat st{};
-                    if (::lstat(p.c_str(), &st) == 0) {
-                        if (S_ISLNK(st.st_mode)) {
-                            std::error_code linkEc;
-                            const auto      target = std::filesystem::read_symlink(p, linkEc);
-                            if (linkEc)
-                                return std::unexpected(SError{EErrorCode::InvalidArgument, "unreadable archive symlink"});
-                            if (target.is_absolute())
-                                return std::unexpected(SError{EErrorCode::InvalidArgument, "archive contains absolute symlink"});
-                            const auto resolved = (p.parent_path() / target).lexically_normal();
-                            if (!isLexicallyInside(resolved, stagingRoot) && !isLexicallyInside(resolved, checkRoot))
-                                return std::unexpected(SError{EErrorCode::InvalidArgument, "archive symlink escapes extraction directory"});
-                        } else if (S_ISREG(st.st_mode)) {
-                            if (st.st_size > 0) {
-                                totalBytes += static_cast<std::uint64_t>(st.st_size);
-                                if (totalBytes > kMaxExtractedTotalBytes)
-                                    return std::unexpected(SError{EErrorCode::InvalidArgument, "archive exceeds maximum uncompressed size"});
-                            }
-                        } else if (S_ISDIR(st.st_mode)) {
-                            stack.push_back(p);
-                        }
-                    }
-                    it.increment(ec);
-                }
-            }
-            return {};
-        }
-
-        bool looksLikePasswordError(std::string_view text) {
+        bool                  looksLikePasswordError(std::string_view text) {
             const std::string low = toLowerCopy(text);
             return low.find("wrong password") != std::string::npos || low.find("enter password") != std::string::npos || low.find("cannot open encrypted") != std::string::npos ||
                 low.find("password required") != std::string::npos || low.find("encrypted") != std::string::npos;
         }
 
-        std::vector<SArchiveListEntry> parse7zListing(std::string_view output) {
-            std::vector<SArchiveListEntry> out;
-            bool                           inBlock = false;
-            SArchiveListEntry              cur;
-            bool                           hasPath = false;
-
-            auto                           flush = [&]() {
-                if (hasPath && !cur.path.empty()) {
-                    while (cur.path.starts_with("./"))
-                        cur.path.erase(0, 2);
-                    while (!cur.path.empty() && cur.path.back() == '/')
-                        cur.path.pop_back();
-                    if (!cur.path.empty())
-                        out.push_back(std::move(cur));
-                }
-                cur     = SArchiveListEntry{};
-                hasPath = false;
-            };
-
-            std::size_t pos = 0;
-            while (pos < output.size()) {
-                const std::size_t nl   = output.find('\n', pos);
-                std::string_view  line = (nl == std::string_view::npos) ? output.substr(pos) : output.substr(pos, nl - pos);
-                pos                    = (nl == std::string_view::npos) ? output.size() : nl + 1;
-                while (!line.empty() && (line.back() == '\r' || line.back() == '\n'))
-                    line.remove_suffix(1);
-                if (line == "----------") {
-                    inBlock = true;
-                    continue;
-                }
-                if (!inBlock)
-                    continue;
-                if (line.empty()) {
-                    flush();
-                    continue;
-                }
-                if (line.starts_with("Path = ")) {
-                    flush();
-                    cur.path.assign(line.substr(7));
-                    hasPath = true;
-                } else if (line.starts_with("Folder = ")) {
-                    cur.isDir = (line.substr(9) == "+");
-                } else if (line.starts_with("Attributes = ")) {
-                    if (line.substr(13).starts_with('D'))
-                        cur.isDir = true;
-                } else if (line.starts_with("Size = ")) {
-                    std::uint64_t          sz = 0;
-                    const std::string_view v  = line.substr(7);
-                    if (std::from_chars(v.data(), v.data() + v.size(), sz).ec == std::errc{})
-                        cur.size = sz;
-                } else if (line.starts_with("Modified = ")) {
-                    cur.modified.assign(line.substr(11));
-                }
+        TResult<std::string> interpretAsyncToolResult(const SAsyncProcessResult& res) {
+            if (res.failedToStart)
+                return std::unexpected(SError{EErrorCode::MissingTool, res.errorString.empty() ? "failed to start archive tool" : res.errorString});
+            if (res.outputOverflow)
+                return std::unexpected(SError{EErrorCode::IoError, "archive tool output exceeded limit"});
+            if (res.cancelled)
+                return std::unexpected(SError{EErrorCode::Cancelled, "cancelled"});
+            if (!res.ok) {
+                const std::string combined = res.stderrText.empty() ? res.stdoutText : res.stderrText;
+                if (looksLikePasswordError(combined) || looksLikePasswordError(res.stdoutText))
+                    return std::unexpected(SError{EErrorCode::NeedPassword, combined});
+                return std::unexpected(SError{EErrorCode::IoError, combined});
             }
-            flush();
-            return withImpliedArchiveDirs(std::move(out));
+            return res.stdoutText;
+        }
+
+        SAsyncProcessSpec makeArchiveSpec(archive::SToolCommand cmd, std::shared_ptr<std::atomic<bool>> cancelFlag, std::function<bool()> cancelCheck) {
+            SAsyncProcessSpec spec;
+            spec.program        = std::move(cmd.program);
+            spec.args           = std::move(cmd.args);
+            spec.workingDir     = std::move(cmd.workingDir);
+            spec.stdinData      = std::move(cmd.stdinData);
+            spec.detachSession  = true;
+            spec.failOnOverflow = true;
+            spec.maxOutputBytes = kMaxStdoutBytes;
+            spec.maxStderrBytes = kMaxStderrBytes;
+            spec.cancelFlag     = std::move(cancelFlag);
+            spec.cancelCheck    = std::move(cancelCheck);
+            return spec;
+        }
+
+        std::optional<std::string_view> stdinView(const std::optional<QByteArray>& bytes) {
+            if (!bytes.has_value())
+                return std::nullopt;
+            return std::string_view(bytes->constData(), static_cast<std::size_t>(bytes->size()));
         }
 
     } // namespace
@@ -241,190 +144,47 @@ namespace loaf {
 
     TResult<void> CArchiveService::compress(const std::filesystem::path& archivePath, std::span<const std::filesystem::path> sources, std::string_view format,
                                             std::string_view password, std::function_ref<bool()> cancelled) {
-        if (sources.empty())
-            return std::unexpected(SError{EErrorCode::InvalidArgument, "no sources to compress"});
-
-        const std::filesystem::path baseDir = sources.front().parent_path();
-        QStringList                 members;
-        for (const auto& s : sources)
-            members << QStringLiteral("./") + QString::fromStdString(s.filename().string());
-
-        const QString qArchive       = QString::fromStdString(archivePath.string());
-        const QString qBaseDir       = QString::fromStdString(baseDir.string());
-        auto          cleanupPartial = [&]() {
+        const auto cmd = archive::buildCompressCommand(archivePath, sources, format, password);
+        if (!cmd.has_value())
+            return std::unexpected(cmd.error());
+        const auto r = runTool(cmd->program, cmd->args, cmd->workingDir, stdinView(cmd->stdinData), cancelled);
+        if (!r.has_value()) {
             std::error_code ec;
             std::filesystem::remove(archivePath, ec);
-        };
-
-        if (format == "tar" || format == "tar.gz" || format == "tar.xz" || format == "tar.bz2" || format == "tar.zst") {
-            const auto tarBin = which("tar");
-            if (!tarBin.has_value())
-                return std::unexpected(SError{EErrorCode::MissingTool, "tar"});
-            QStringList args;
-            args << QStringLiteral("--force-local");
-            if (format == "tar")
-                args << QStringLiteral("-cf");
-            else if (format == "tar.gz")
-                args << QStringLiteral("-czf");
-            else if (format == "tar.xz")
-                args << QStringLiteral("-cJf");
-            else if (format == "tar.bz2")
-                args << QStringLiteral("-cjf");
-            else
-                args << QStringLiteral("--zstd") << QStringLiteral("-cf");
-            args << qArchive << QStringLiteral("--") << members;
-            auto r = runTool(QString::fromStdString(tarBin->string()), args, qBaseDir, std::nullopt, cancelled);
-            if (!r.has_value()) {
-                cleanupPartial();
-                return std::unexpected(r.error());
-            }
-            return {};
+            return std::unexpected(r.error());
         }
-
-        if (format == "7z" || format == "zip_encrypted" || (!password.empty() && format == "zip")) {
-            const auto sz = sevenZipBinary();
-            if (!sz.has_value())
-                return std::unexpected(SError{EErrorCode::MissingTool, "7z"});
-            QStringList args;
-            args << QStringLiteral("a") << QStringLiteral("-y") << QStringLiteral("-bd") << (format == "7z" ? QStringLiteral("-t7z") : QStringLiteral("-tzip"));
-            if (format != "7z" && !password.empty())
-                args << QStringLiteral("-mem=AES256");
-            std::optional<std::string> stdinPw;
-            if (!password.empty()) {
-                args << QStringLiteral("-p");
-                if (format == "7z")
-                    args << QStringLiteral("-mhe=on");
-                stdinPw = std::format("{}\n{}\n", password, password);
-            }
-            args << QStringLiteral("--") << qArchive << members;
-            auto r = runTool(QString::fromStdString(sz->string()), args, qBaseDir, stdinPw ? std::optional<std::string_view>(*stdinPw) : std::nullopt, cancelled);
-            if (!r.has_value()) {
-                cleanupPartial();
-                return std::unexpected(r.error());
-            }
-            return {};
-        }
-
-        if (format == "zip") {
-            if (const auto sz = sevenZipBinary(); sz.has_value()) {
-                QStringList args;
-                args << QStringLiteral("a") << QStringLiteral("-tzip") << QStringLiteral("--") << qArchive << members;
-                auto r = runTool(QString::fromStdString(sz->string()), args, qBaseDir, std::nullopt, cancelled);
-                if (!r.has_value()) {
-                    cleanupPartial();
-                    return std::unexpected(r.error());
-                }
-                return {};
-            }
-            const auto zipBin = which("zip");
-            if (!zipBin.has_value())
-                return std::unexpected(SError{EErrorCode::MissingTool, "zip"});
-            const QString safeArchive = qArchive.startsWith(QLatin1Char('-')) ? (QStringLiteral("./") + qArchive) : qArchive;
-            QStringList   args;
-            args << QStringLiteral("-r") << QStringLiteral("-q") << QStringLiteral("-y") << safeArchive << QStringLiteral("--") << members;
-            auto r = runTool(QString::fromStdString(zipBin->string()), args, qBaseDir, std::nullopt, cancelled);
-            if (!r.has_value()) {
-                cleanupPartial();
-                return std::unexpected(r.error());
-            }
-            return {};
-        }
-
-        return std::unexpected(SError{EErrorCode::Unsupported, "unsupported archive format"});
+        return {};
     }
 
     TResult<void> CArchiveService::extract(const std::filesystem::path& archivePath, const std::filesystem::path& destDir, std::string_view password,
                                            std::function_ref<bool()> cancelled) {
-        const auto kind = kindOf(archivePath);
-        if (!kind.has_value())
-            return std::unexpected(SError{EErrorCode::Unsupported, "not an archive"});
-
+        const auto cmd = archive::buildExtractCommand(archivePath, destDir, password);
+        if (!cmd.has_value())
+            return std::unexpected(cmd.error());
         std::error_code ec;
         std::filesystem::create_directories(destDir, ec);
         if (ec)
             return std::unexpected(SError{EErrorCode::IoError, ec.message()});
-
-        const QString qArchive = QString::fromStdString(archivePath.string());
-        const QString qDest    = QString::fromStdString(destDir.string());
-
-        if (*kind == EArchiveKind::Tar || *kind == EArchiveKind::TarGz || *kind == EArchiveKind::TarXz || *kind == EArchiveKind::TarBz2 || *kind == EArchiveKind::TarZst) {
-            const auto tarBin = which("tar");
-            if (!tarBin.has_value())
-                return std::unexpected(SError{EErrorCode::MissingTool, "tar"});
-            QStringList args;
-            args << QStringLiteral("--force-local") << QStringLiteral("--no-same-owner") << QStringLiteral("--no-same-permissions");
-            if (*kind == EArchiveKind::TarZst)
-                args << QStringLiteral("--zstd");
-            args << QStringLiteral("-xf") << qArchive << QStringLiteral("-C") << qDest;
-            auto r = runTool(QString::fromStdString(tarBin->string()), args, {}, std::nullopt, cancelled);
-            if (!r.has_value())
-                return std::unexpected(r.error());
-            return {};
-        }
-
-        if (const auto sz = sevenZipBinary(); sz.has_value()) {
-            QStringList args;
-            args << QStringLiteral("x") << QStringLiteral("-y") << QStringLiteral("-bd") << (QStringLiteral("-o") + qDest);
-            // Without -p, 7-Zip asks for a password on stdin only when needed (-p alone means empty password).
-            std::optional<std::string> stdinPw;
-            if (!password.empty())
-                stdinPw = std::format("{}\n", password);
-            else
-                stdinPw = "\n";
-            args << QStringLiteral("--") << qArchive;
-            auto r = runTool(QString::fromStdString(sz->string()), args, {}, stdinPw ? std::optional<std::string_view>(*stdinPw) : std::nullopt, cancelled);
-            if (!r.has_value())
-                return std::unexpected(r.error());
-            return {};
-        }
-
-        return std::unexpected(SError{EErrorCode::MissingTool, "7z"});
+        const auto r = runTool(cmd->program, cmd->args, cmd->workingDir, stdinView(cmd->stdinData), cancelled);
+        if (!r.has_value())
+            return std::unexpected(r.error());
+        return {};
     }
 
     TResult<std::vector<SArchiveListEntry>> CArchiveService::list(const std::filesystem::path& archivePath, std::string_view password) {
-        const auto kind = kindOf(archivePath);
-        if (!kind.has_value())
-            return std::unexpected(SError{EErrorCode::Unsupported, "not an archive"});
-
-        const QString qArchive = QString::fromStdString(archivePath.string());
-        auto          never    = []() { return false; };
-
-        if (*kind == EArchiveKind::Tar || *kind == EArchiveKind::TarGz || *kind == EArchiveKind::TarXz || *kind == EArchiveKind::TarBz2 || *kind == EArchiveKind::TarZst) {
-            const auto tarBin = which("tar");
-            if (!tarBin.has_value())
-                return std::unexpected(SError{EErrorCode::MissingTool, "tar"});
-            QStringList args;
-            args << QStringLiteral("--force-local");
-            if (*kind == EArchiveKind::TarZst)
-                args << QStringLiteral("--zstd");
-            args << QStringLiteral("-tvf") << qArchive;
-            const auto out = runTool(QString::fromStdString(tarBin->string()), args, {}, std::nullopt, never);
-            if (!out.has_value())
-                return std::unexpected(out.error());
-            return withImpliedArchiveDirs(parseTarListing(*out));
-        }
-
-        if (const auto sz = sevenZipBinary(); sz.has_value()) {
-            QStringList args;
-            args << QStringLiteral("l") << QStringLiteral("-slt");
-            std::optional<std::string> stdinPw;
-            if (!password.empty())
-                stdinPw = std::format("{}\n", password);
-            else
-                stdinPw = "\n";
-            args << QStringLiteral("--") << qArchive;
-            const auto out = runTool(QString::fromStdString(sz->string()), args, {}, stdinPw ? std::optional<std::string_view>(*stdinPw) : std::nullopt, never);
-            if (!out.has_value())
-                return std::unexpected(out.error());
-            return parse7zListing(*out);
-        }
-
-        return std::unexpected(SError{EErrorCode::MissingTool, "7z"});
+        const auto cmd = archive::buildListCommand(archivePath, password);
+        if (!cmd.has_value())
+            return std::unexpected(cmd.error());
+        auto       never = []() { return false; };
+        const auto out   = runTool(cmd->program, cmd->args, cmd->workingDir, stdinView(cmd->stdinData), never);
+        if (!out.has_value())
+            return std::unexpected(out.error());
+        return cmd->isTar ? withImpliedArchiveDirs(parseTarArchiveListing(*out)) : parse7zArchiveListing(*out);
     }
 
     TResult<std::filesystem::path> CArchiveService::extractMember(const std::filesystem::path& archivePath, std::string_view member, const std::filesystem::path& destDir,
                                                                   std::string_view password) {
-        if (!isSafeRelativeMember(member))
+        if (!archive::isSafeRelativeMember(member))
             return std::unexpected(SError{EErrorCode::InvalidArgument, "unsafe archive member path"});
         const auto kind = kindOf(archivePath);
         if (!kind.has_value())
@@ -449,16 +209,15 @@ namespace loaf {
                 return std::unexpected(SError{EErrorCode::InvalidArgument, "archive member is a symlink"});
             std::error_code checkEc;
             const auto      canonOut = std::filesystem::canonical(outPath, checkEc);
-            if (checkEc || !isLexicallyInside(canonOut, canonDest))
+            if (checkEc || !archive::isLexicallyInside(canonOut, canonDest))
                 return std::unexpected(SError{EErrorCode::InvalidArgument, "extracted member escapes destination"});
             return outPath;
         };
 
-        if (*kind == EArchiveKind::Tar || *kind == EArchiveKind::TarGz || *kind == EArchiveKind::TarXz || *kind == EArchiveKind::TarBz2 || *kind == EArchiveKind::TarZst) {
+        if (archive::isTarKind(*kind)) {
             const auto tarBin = which("tar");
             if (!tarBin.has_value())
                 return std::unexpected(SError{EErrorCode::MissingTool, "tar"});
-            // Try exact member name and "./" prefixed member name
             for (const std::string& cand : {std::string(member), std::string("./") + std::string(member)}) {
                 QStringList args;
                 args << QStringLiteral("--force-local") << QStringLiteral("--no-same-owner") << QStringLiteral("--no-same-permissions");
@@ -467,9 +226,7 @@ namespace loaf {
                 args << QStringLiteral("-xf") << qArchive << QStringLiteral("-C") << qDest << QStringLiteral("--") << QString::fromStdString(cand);
                 if (runTool(QString::fromStdString(tarBin->string()), args, {}, std::nullopt, never).has_value()) {
                     const auto verified = verifyOutput(destDir / member);
-                    if (verified.has_value())
-                        return verified;
-                    if (verified.error().code != EErrorCode::NotFound)
+                    if (verified.has_value() || verified.error().code != EErrorCode::NotFound)
                         return verified;
                 }
             }
@@ -479,13 +236,9 @@ namespace loaf {
         if (const auto sz = sevenZipBinary(); sz.has_value()) {
             QStringList args;
             args << QStringLiteral("x") << QStringLiteral("-y") << QStringLiteral("-bd") << (QStringLiteral("-o") + qDest);
-            std::optional<std::string> stdinPw;
-            if (!password.empty())
-                stdinPw = std::format("{}\n", password);
-            else
-                stdinPw = "\n";
+            const std::string stdinPw = password.empty() ? std::string("\n") : std::format("{}\n", password);
             args << QStringLiteral("--") << qArchive << QString::fromUtf8(member.data(), static_cast<qsizetype>(member.size()));
-            const auto r = runTool(QString::fromStdString(sz->string()), args, {}, stdinPw ? std::optional<std::string_view>(*stdinPw) : std::nullopt, never);
+            const auto r = runTool(QString::fromStdString(sz->string()), args, {}, stdinPw, never);
             if (!r.has_value())
                 return std::unexpected(r.error());
             return verifyOutput(destDir / member);
@@ -497,280 +250,16 @@ namespace loaf {
     TResult<std::vector<std::filesystem::path>> CArchiveService::extractSafely(const std::filesystem::path& archivePath, const std::filesystem::path& targetDir, bool toFolder,
                                                                                std::string_view password, std::uint64_t opId, std::function_ref<bool()> cancelled) {
         const auto staging = targetDir / std::format(".loaf-extract-{}-{}", ::getpid(), opId);
-        auto       cleanup = [&]() { (void)CFileOperationRunner::removeTree(staging); };
-
         if (auto r = extract(archivePath, staging, password, cancelled); !r.has_value()) {
-            cleanup();
+            (void)CFileOperationRunner::removeTree(staging);
             return std::unexpected(r.error());
         }
-        if (auto audit = auditExtractedTree(staging); !audit.has_value()) {
-            cleanup();
-            return std::unexpected(audit.error());
-        }
-
-        std::vector<std::filesystem::path> topEntries;
-        std::error_code                    ec;
-        auto                               it = std::filesystem::directory_iterator(staging, ec);
-        while (!ec && it != std::filesystem::directory_iterator{}) {
-            topEntries.push_back(it->path());
-            it.increment(ec);
-        }
-
-        std::vector<std::filesystem::path> placed;
-        if (toFolder) {
-            const std::string folderName = baseName(archivePath);
-            if (topEntries.size() == 1 && std::filesystem::is_directory(topEntries[0], ec)) {
-                auto p = CFileOperationRunner::placeUnique(topEntries[0], targetDir, topEntries[0].filename().string());
-                cleanup();
-                if (!p.has_value())
-                    return std::unexpected(p.error());
-                placed.push_back(std::move(*p));
-                return placed;
-            }
-            auto p = CFileOperationRunner::placeUnique(staging, targetDir, folderName);
-            if (!p.has_value()) {
-                cleanup();
-                return std::unexpected(p.error());
-            }
-            placed.push_back(std::move(*p));
-            return placed;
-        }
-
-        for (const auto& entry : topEntries) {
-            auto p = CFileOperationRunner::placeUnique(entry, targetDir, entry.filename().string());
-            if (!p.has_value()) {
-                cleanup();
-                return std::unexpected(p.error());
-            }
-            placed.push_back(std::move(*p));
-        }
-        cleanup();
-        return placed;
+        return archive::finalizeExtractedStaging(archivePath, staging, targetDir, toFolder, baseName(archivePath));
     }
-
-    namespace {
-
-        struct SArchiveToolCommand {
-            QString                   program;
-            QStringList               args;
-            QString                   workingDir;
-            std::optional<QByteArray> stdinData;
-            bool                      isTar = false;
-        };
-
-        TResult<std::string> interpretAsyncToolResult(const SAsyncProcessResult& res) {
-            if (res.failedToStart)
-                return std::unexpected(SError{EErrorCode::MissingTool, res.errorString.empty() ? "failed to start archive tool" : res.errorString});
-            if (res.outputOverflow)
-                return std::unexpected(SError{EErrorCode::IoError, "archive tool output exceeded limit"});
-            if (res.cancelled)
-                return std::unexpected(SError{EErrorCode::Cancelled, "cancelled"});
-            if (!res.ok) {
-                const std::string combined = res.stderrText.empty() ? res.stdoutText : res.stderrText;
-                if (looksLikePasswordError(combined) || looksLikePasswordError(res.stdoutText))
-                    return std::unexpected(SError{EErrorCode::NeedPassword, combined});
-                return std::unexpected(SError{EErrorCode::IoError, combined});
-            }
-            return res.stdoutText;
-        }
-
-        SAsyncProcessSpec makeArchiveSpec(SArchiveToolCommand cmd, std::shared_ptr<std::atomic<bool>> cancelFlag, std::function<bool()> cancelCheck) {
-            SAsyncProcessSpec spec;
-            spec.program        = std::move(cmd.program);
-            spec.args           = std::move(cmd.args);
-            spec.workingDir     = std::move(cmd.workingDir);
-            spec.stdinData      = std::move(cmd.stdinData);
-            spec.detachSession  = true;
-            spec.failOnOverflow = true;
-            spec.maxOutputBytes = kMaxStdoutBytes;
-            spec.maxStderrBytes = kMaxStderrBytes;
-            spec.cancelFlag     = std::move(cancelFlag);
-            spec.cancelCheck    = std::move(cancelCheck);
-            return spec;
-        }
-
-        TResult<SArchiveToolCommand> buildCompressCommand(const std::filesystem::path& archivePath, const std::vector<std::filesystem::path>& sources, std::string_view format,
-                                                          std::string_view password) {
-            if (sources.empty())
-                return std::unexpected(SError{EErrorCode::InvalidArgument, "no sources to compress"});
-            const std::filesystem::path baseDir = sources.front().parent_path();
-            QStringList                 members;
-            for (const auto& s : sources)
-                members << QStringLiteral("./") + QString::fromStdString(s.filename().string());
-
-            const QString qArchive = QString::fromStdString(archivePath.string());
-            const QString qBaseDir = QString::fromStdString(baseDir.string());
-
-            if (format == "tar" || format == "tar.gz" || format == "tar.xz" || format == "tar.bz2" || format == "tar.zst") {
-                const auto tarBin = which("tar");
-                if (!tarBin.has_value())
-                    return std::unexpected(SError{EErrorCode::MissingTool, "tar"});
-                QStringList args;
-                args << QStringLiteral("--force-local");
-                if (format == "tar")
-                    args << QStringLiteral("-cf");
-                else if (format == "tar.gz")
-                    args << QStringLiteral("-czf");
-                else if (format == "tar.xz")
-                    args << QStringLiteral("-cJf");
-                else if (format == "tar.bz2")
-                    args << QStringLiteral("-cjf");
-                else
-                    args << QStringLiteral("--zstd") << QStringLiteral("-cf");
-                args << qArchive << QStringLiteral("--") << members;
-                return SArchiveToolCommand{QString::fromStdString(tarBin->string()), std::move(args), qBaseDir, std::nullopt, true};
-            }
-
-            if (format == "7z" || format == "zip_encrypted" || (!password.empty() && format == "zip")) {
-                const auto sz = CArchiveService::sevenZipBinary();
-                if (!sz.has_value())
-                    return std::unexpected(SError{EErrorCode::MissingTool, "7z"});
-                QStringList args;
-                args << QStringLiteral("a") << QStringLiteral("-y") << QStringLiteral("-bd") << (format == "7z" ? QStringLiteral("-t7z") : QStringLiteral("-tzip"));
-                if (format != "7z" && !password.empty())
-                    args << QStringLiteral("-mem=AES256");
-                std::optional<QByteArray> stdinPw;
-                if (!password.empty()) {
-                    args << QStringLiteral("-p");
-                    if (format == "7z")
-                        args << QStringLiteral("-mhe=on");
-                    stdinPw = QByteArray::fromStdString(std::format("{}\n{}\n", password, password));
-                }
-                args << QStringLiteral("--") << qArchive << members;
-                return SArchiveToolCommand{QString::fromStdString(sz->string()), std::move(args), qBaseDir, std::move(stdinPw), false};
-            }
-
-            if (format == "zip") {
-                if (const auto sz = CArchiveService::sevenZipBinary(); sz.has_value()) {
-                    QStringList args;
-                    args << QStringLiteral("a") << QStringLiteral("-tzip") << QStringLiteral("--") << qArchive << members;
-                    return SArchiveToolCommand{QString::fromStdString(sz->string()), std::move(args), qBaseDir, std::nullopt, false};
-                }
-                const auto zipBin = which("zip");
-                if (!zipBin.has_value())
-                    return std::unexpected(SError{EErrorCode::MissingTool, "zip"});
-                const QString safeArchive = qArchive.startsWith(QLatin1Char('-')) ? (QStringLiteral("./") + qArchive) : qArchive;
-                QStringList   args;
-                args << QStringLiteral("-r") << QStringLiteral("-q") << QStringLiteral("-y") << safeArchive << QStringLiteral("--") << members;
-                return SArchiveToolCommand{QString::fromStdString(zipBin->string()), std::move(args), qBaseDir, std::nullopt, false};
-            }
-
-            return std::unexpected(SError{EErrorCode::Unsupported, "unsupported archive format"});
-        }
-
-        TResult<SArchiveToolCommand> buildExtractCommand(const std::filesystem::path& archivePath, const std::filesystem::path& destDir, std::string_view password) {
-            const auto kind = CArchiveService::kindOf(archivePath);
-            if (!kind.has_value())
-                return std::unexpected(SError{EErrorCode::Unsupported, "not an archive"});
-
-            const QString qArchive = QString::fromStdString(archivePath.string());
-            const QString qDest    = QString::fromStdString(destDir.string());
-
-            if (*kind == EArchiveKind::Tar || *kind == EArchiveKind::TarGz || *kind == EArchiveKind::TarXz || *kind == EArchiveKind::TarBz2 || *kind == EArchiveKind::TarZst) {
-                const auto tarBin = which("tar");
-                if (!tarBin.has_value())
-                    return std::unexpected(SError{EErrorCode::MissingTool, "tar"});
-                QStringList args;
-                args << QStringLiteral("--force-local") << QStringLiteral("--no-same-owner") << QStringLiteral("--no-same-permissions");
-                if (*kind == EArchiveKind::TarZst)
-                    args << QStringLiteral("--zstd");
-                args << QStringLiteral("-xf") << qArchive << QStringLiteral("-C") << qDest;
-                return SArchiveToolCommand{QString::fromStdString(tarBin->string()), std::move(args), {}, std::nullopt, true};
-            }
-
-            if (const auto sz = CArchiveService::sevenZipBinary(); sz.has_value()) {
-                QStringList args;
-                args << QStringLiteral("x") << QStringLiteral("-y") << QStringLiteral("-bd") << (QStringLiteral("-o") + qDest);
-                QByteArray stdinPw = password.empty() ? QByteArray("\n") : QByteArray::fromStdString(std::format("{}\n", password));
-                args << QStringLiteral("--") << qArchive;
-                return SArchiveToolCommand{QString::fromStdString(sz->string()), std::move(args), {}, std::move(stdinPw), false};
-            }
-
-            return std::unexpected(SError{EErrorCode::MissingTool, "7z"});
-        }
-
-        TResult<SArchiveToolCommand> buildListCommand(const std::filesystem::path& archivePath, std::string_view password) {
-            const auto kind = CArchiveService::kindOf(archivePath);
-            if (!kind.has_value())
-                return std::unexpected(SError{EErrorCode::Unsupported, "not an archive"});
-
-            const QString qArchive = QString::fromStdString(archivePath.string());
-            if (*kind == EArchiveKind::Tar || *kind == EArchiveKind::TarGz || *kind == EArchiveKind::TarXz || *kind == EArchiveKind::TarBz2 || *kind == EArchiveKind::TarZst) {
-                const auto tarBin = which("tar");
-                if (!tarBin.has_value())
-                    return std::unexpected(SError{EErrorCode::MissingTool, "tar"});
-                QStringList args;
-                args << QStringLiteral("--force-local");
-                if (*kind == EArchiveKind::TarZst)
-                    args << QStringLiteral("--zstd");
-                args << QStringLiteral("-tvf") << qArchive;
-                return SArchiveToolCommand{QString::fromStdString(tarBin->string()), std::move(args), {}, std::nullopt, true};
-            }
-
-            if (const auto sz = CArchiveService::sevenZipBinary(); sz.has_value()) {
-                QStringList args;
-                args << QStringLiteral("l") << QStringLiteral("-slt");
-                QByteArray stdinPw = password.empty() ? QByteArray("\n") : QByteArray::fromStdString(std::format("{}\n", password));
-                args << QStringLiteral("--") << qArchive;
-                return SArchiveToolCommand{QString::fromStdString(sz->string()), std::move(args), {}, std::move(stdinPw), false};
-            }
-
-            return std::unexpected(SError{EErrorCode::MissingTool, "7z"});
-        }
-
-        TResult<std::vector<std::filesystem::path>> finalizeExtractedStaging(const std::filesystem::path& archivePath, const std::filesystem::path& staging,
-                                                                             const std::filesystem::path& targetDir, bool toFolder) {
-            auto cleanup = [&]() { (void)CFileOperationRunner::removeTree(staging); };
-            if (auto audit = auditExtractedTree(staging); !audit.has_value()) {
-                cleanup();
-                return std::unexpected(audit.error());
-            }
-
-            std::vector<std::filesystem::path> topEntries;
-            std::error_code                    ec;
-            auto                               it = std::filesystem::directory_iterator(staging, ec);
-            while (!ec && it != std::filesystem::directory_iterator{}) {
-                topEntries.push_back(it->path());
-                it.increment(ec);
-            }
-
-            std::vector<std::filesystem::path> placed;
-            if (toFolder) {
-                const std::string folderName = CArchiveService::baseName(archivePath);
-                if (topEntries.size() == 1 && std::filesystem::is_directory(topEntries[0], ec)) {
-                    auto p = CFileOperationRunner::placeUnique(topEntries[0], targetDir, topEntries[0].filename().string());
-                    cleanup();
-                    if (!p.has_value())
-                        return std::unexpected(p.error());
-                    placed.push_back(std::move(*p));
-                    return placed;
-                }
-                auto p = CFileOperationRunner::placeUnique(staging, targetDir, folderName);
-                if (!p.has_value()) {
-                    cleanup();
-                    return std::unexpected(p.error());
-                }
-                placed.push_back(std::move(*p));
-                return placed;
-            }
-
-            for (const auto& entry : topEntries) {
-                auto p = CFileOperationRunner::placeUnique(entry, targetDir, entry.filename().string());
-                if (!p.has_value()) {
-                    cleanup();
-                    return std::unexpected(p.error());
-                }
-                placed.push_back(std::move(*p));
-            }
-            cleanup();
-            return placed;
-        }
-
-    } // namespace
 
     void CArchiveService::startCompress(const std::filesystem::path& archivePath, std::vector<std::filesystem::path> sources, std::string format, std::string password,
                                         std::shared_ptr<std::atomic<bool>> cancelFlag, std::move_only_function<void(TResult<void>)> onFinished) {
-        auto cmd = buildCompressCommand(archivePath, sources, format, password);
+        auto cmd = archive::buildCompressCommand(archivePath, sources, format, password);
         if (!cmd.has_value()) {
             if (onFinished)
                 onFinished(std::unexpected(cmd.error()));
@@ -795,7 +284,7 @@ namespace loaf {
                                              std::uint64_t opId, std::shared_ptr<std::atomic<bool>> cancelFlag,
                                              std::move_only_function<void(TResult<std::vector<std::filesystem::path>>)> onFinished) {
         const auto staging = targetDir / std::format(".loaf-extract-{}-{}", ::getpid(), opId);
-        auto       cmd     = buildExtractCommand(archivePath, staging, password);
+        auto       cmd     = archive::buildExtractCommand(archivePath, staging, password);
         if (!cmd.has_value()) {
             if (onFinished)
                 onFinished(std::unexpected(cmd.error()));
@@ -821,7 +310,7 @@ namespace loaf {
                 return;
             }
             runBulk([archivePath, staging, targetDir, toFolder, onFinished = std::move(onFinished)]() mutable {
-                auto placed = finalizeExtractedStaging(archivePath, staging, targetDir, toFolder);
+                auto placed = archive::finalizeExtractedStaging(archivePath, staging, targetDir, toFolder, baseName(archivePath));
                 if (onFinished)
                     onFinished(std::move(placed));
             });
@@ -830,7 +319,7 @@ namespace loaf {
 
     void CArchiveService::startList(const std::filesystem::path& archivePath, std::string password, std::function<bool()> cancelled,
                                     std::move_only_function<void(TResult<std::vector<SArchiveListEntry>>)> onFinished) {
-        auto cmd = buildListCommand(archivePath, password);
+        auto cmd = archive::buildListCommand(archivePath, password);
         if (!cmd.has_value()) {
             if (onFinished)
                 onFinished(std::unexpected(cmd.error()));
@@ -846,55 +335,12 @@ namespace loaf {
                 return;
             }
             if (onFinished)
-                onFinished(isTar ? withImpliedArchiveDirs(parseTarListing(*interpreted)) : parse7zListing(*interpreted));
+                onFinished(isTar ? withImpliedArchiveDirs(parseTarArchiveListing(*interpreted)) : parse7zArchiveListing(*interpreted));
         });
     }
 
     std::vector<SArchiveListEntry> CArchiveService::parseTarListing(std::string_view output) {
-        std::vector<SArchiveListEntry> out;
-        std::size_t                    pos = 0;
-        while (pos < output.size()) {
-            const std::size_t nl   = output.find('\n', pos);
-            std::string_view  line = (nl == std::string_view::npos) ? output.substr(pos) : output.substr(pos, nl - pos);
-            pos                    = (nl == std::string_view::npos) ? output.size() : nl + 1;
-            if (!line.empty() && line.back() == '\r')
-                line.remove_suffix(1);
-            if (line.empty())
-                continue;
-            // Format: perms owner/group size YYYY-MM-DD HH:MM[:SS] path [-> link]
-            std::string_view       rest    = line;
-            const std::string_view perms   = nextWsToken(rest);
-            const std::string_view owner   = nextWsToken(rest);
-            const std::string_view sizeStr = nextWsToken(rest);
-            const std::string_view dateStr = nextWsToken(rest);
-            const std::string_view timeStr = nextWsToken(rest);
-            if (perms.empty() || owner.empty() || sizeStr.empty() || dateStr.empty() || timeStr.empty())
-                continue;
-
-            while (!rest.empty() && std::isspace(static_cast<unsigned char>(rest.front())) != 0)
-                rest.remove_prefix(1);
-            if (perms.starts_with('l')) {
-                if (const std::size_t arrow = rest.find(" -> "); arrow != std::string_view::npos)
-                    rest = rest.substr(0, arrow);
-            }
-            while (rest.starts_with("./"))
-                rest.remove_prefix(2);
-            while (!rest.empty() && rest.back() == '/')
-                rest.remove_suffix(1);
-            if (rest.empty())
-                continue;
-
-            std::uint64_t size = 0;
-            (void)std::from_chars(sizeStr.data(), sizeStr.data() + sizeStr.size(), size);
-            const bool  isDir = perms.front() == 'd';
-            std::string modified;
-            modified.reserve(dateStr.size() + 1U + timeStr.size());
-            modified.append(dateStr);
-            modified.push_back(' ');
-            modified.append(timeStr);
-            out.push_back(SArchiveListEntry{std::string(rest), isDir, size, std::move(modified)});
-        }
-        return out;
+        return parseTarArchiveListing(output);
     }
 
 } // namespace loaf

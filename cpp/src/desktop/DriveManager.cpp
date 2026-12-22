@@ -5,8 +5,8 @@
 #include "../utils/UriUtil.hpp"
 #include "../fs/file/OperationRunner.hpp"
 #include "../network/adb/Service.hpp"
-#include "../network/GvfsMtpService.hpp"
-#include "../network/MtpService.hpp"
+#include "../network/mtp/GvfsService.hpp"
+#include "../network/mtp/KmtpClient.hpp"
 #include "DiskImageService.hpp"
 
 #include "qjsonarray.h"

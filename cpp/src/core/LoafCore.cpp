@@ -5,12 +5,14 @@
 #include "../desktop/thumbnail/Provider.hpp"
 #include "AppLaunchService.hpp"
 #include "AppearanceController.hpp"
+#include "ArchiveController.hpp"
 #include "CoreHelpers.hpp"
 #include "DiskFormatController.hpp"
 #include "DiskUsageController.hpp"
 #include "DriveController.hpp"
 #include "../desktop/DiskImageService.hpp"
 #include "../desktop/usbflash/Service.hpp"
+#include "FileInspectionController.hpp"
 #include "FileOperationsController.hpp"
 #include "NetworkController.hpp"
 #include "OperationTracker.hpp"
@@ -26,7 +28,8 @@ namespace loaf {
         QObject(parent), mOperationTracker(new COperationTracker(this)), mShareController(new CShareController(this)), mDriveController(new CDriveController(this)),
         mAppearance(new CAppearanceController(this)), mAppLaunch(new CAppLaunchService(this)), mNetwork(new CNetworkController(this)),
         mPlaces(new CPlacesController([this]() { return SPlacesContext{mAppearance->pcName(), mAppearance->hostname(), mAppearance->deviceType(), mNetwork->profiles()}; }, this)),
-        mFileOps(new CFileOperationsController(mOperationTracker, this)), mDiskUsage(new CDiskUsageController(this)),
+        mFileOps(new CFileOperationsController(mOperationTracker, this)), mFileInspection(new CFileInspectionController(this)),
+        mArchive(new CArchiveController(mOperationTracker, this)), mDiskUsage(new CDiskUsageController(this)),
         mUsbFlash(new CUsbFlashController(mOperationTracker, mDriveController, this)), mDiskFormat(new CDiskFormatController(mOperationTracker, mDriveController, this)) {
         connect(mOperationTracker, &COperationTracker::operationsJsonChanged, this, &CLoafCore::operations_jsonChanged);
         connect(mOperationTracker, &COperationTracker::busyChanged, this, &CLoafCore::busyChanged);
@@ -71,14 +74,16 @@ namespace loaf {
         connect(mFileOps, &CFileOperationsController::trashEmptyChanged, this, &CLoafCore::trash_emptyChanged);
         connect(mFileOps, &CFileOperationsController::notify, this, &CLoafCore::notify);
         connect(mFileOps, &CFileOperationsController::operationFinished, this, &CLoafCore::operation_finished);
-        connect(mFileOps, &CFileOperationsController::passwordRequired, this, &CLoafCore::password_required);
         connect(mFileOps, &CFileOperationsController::starredChanged, this, &CLoafCore::starred_changed);
-        connect(mFileOps, &CFileOperationsController::dirSizeReady, this, &CLoafCore::dir_size_ready);
-        connect(mFileOps, &CFileOperationsController::itemDetailsReady, this, &CLoafCore::item_details_ready);
-        connect(mFileOps, &CFileOperationsController::quickLookReady, this, &CLoafCore::quick_look_ready);
-        connect(mFileOps, &CFileOperationsController::quickLookLinkResolved, this, &CLoafCore::quick_look_link_resolved);
         connect(mFileOps, &CFileOperationsController::permissionsChanged, this, &CLoafCore::permissions_changed);
         connect(mFileOps, &CFileOperationsController::templateCreated, this, &CLoafCore::template_created);
+        connect(mFileInspection, &CFileInspectionController::dirSizeReady, this, &CLoafCore::dir_size_ready);
+        connect(mFileInspection, &CFileInspectionController::itemDetailsReady, this, &CLoafCore::item_details_ready);
+        connect(mFileInspection, &CFileInspectionController::quickLookReady, this, &CLoafCore::quick_look_ready);
+        connect(mFileInspection, &CFileInspectionController::quickLookLinkResolved, this, &CLoafCore::quick_look_link_resolved);
+        connect(mArchive, &CArchiveController::notify, this, &CLoafCore::notify);
+        connect(mArchive, &CArchiveController::operationFinished, this, &CLoafCore::operation_finished);
+        connect(mArchive, &CArchiveController::passwordRequired, this, &CLoafCore::password_required);
         connect(mDiskUsage, &CDiskUsageController::progress, this, &CLoafCore::disk_usage_progress);
         connect(mDiskUsage, &CDiskUsageController::ready, this, &CLoafCore::disk_usage_ready);
         connect(mUsbFlash, &CUsbFlashController::flashTargetsJsonChanged, this, &CLoafCore::flash_targets_jsonChanged);
@@ -486,15 +491,15 @@ namespace loaf {
     }
 
     void CLoafCore::compress(const QString& pathsJson, const QString& format, const QString& password) {
-        mFileOps->compress(pathsJson, format, password);
+        mArchive->compress(pathsJson, format, password);
     }
 
     void CLoafCore::extract(const QString& archivePath, bool intoSubfolder, const QString& password) {
-        mFileOps->extract(archivePath, intoSubfolder, password);
+        mArchive->extract(archivePath, intoSubfolder, password);
     }
 
     bool CLoafCore::is_archive_file(const QString& path) const {
-        return mFileOps->isArchiveFile(path);
+        return mArchive->isArchiveFile(path);
     }
 
     void CLoafCore::set_starred(const QString& pathsJson, bool on) {
@@ -510,27 +515,27 @@ namespace loaf {
     }
 
     QVariantMap CLoafCore::probe_path(const QString& path) const {
-        return mFileOps->probePath(path);
+        return mFileInspection->probePath(path);
     }
 
     QString CLoafCore::get_item_info(const QString& path) const {
-        return mFileOps->itemInfo(path);
+        return mFileInspection->itemInfo(path);
     }
 
     QString CLoafCore::quick_look(const QString& path) const {
-        return mFileOps->quickLook(path);
+        return mFileInspection->quickLook(path);
     }
 
     void CLoafCore::start_quick_look(const QString& path) {
-        mFileOps->startQuickLook(path);
+        mFileInspection->startQuickLook(path);
     }
 
     void CLoafCore::start_quick_look_link(const QString& sourcePath, const QString& target) {
-        mFileOps->startQuickLookLink(sourcePath, target);
+        mFileInspection->startQuickLookLink(sourcePath, target);
     }
 
     void CLoafCore::start_dir_size(const QString& key, const QString& pathsJson) {
-        mFileOps->startDirSize(key, pathsJson);
+        mFileInspection->startDirSize(key, pathsJson);
     }
 
     bool CLoafCore::is_disk_usage_supported(const QString& path) const {
@@ -550,7 +555,7 @@ namespace loaf {
     }
 
     void CLoafCore::start_item_details(const QString& path) {
-        mFileOps->startItemDetails(path);
+        mFileInspection->startItemDetails(path);
     }
 
     QString CLoafCore::complete_path(const QString& input, bool showHidden) const {

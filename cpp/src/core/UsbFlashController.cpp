@@ -1,6 +1,6 @@
 #include "UsbFlashController.hpp"
 
-#include "../desktop/UdisksClient.hpp"
+#include "../desktop/udisks/Client.hpp"
 #include "CoreHelpers.hpp"
 #include "DriveController.hpp"
 #include "Message.hpp"

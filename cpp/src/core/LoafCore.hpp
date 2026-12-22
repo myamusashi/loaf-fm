@@ -10,9 +10,11 @@ namespace loaf {
 
     class CAppLaunchService;
     class CAppearanceController;
+    class CArchiveController;
     class CDiskFormatController;
     class CDiskUsageController;
     class CDriveController;
+    class CFileInspectionController;
     class CFileOperationsController;
     class CNetworkController;
     class COperationTracker;
@@ -301,6 +303,8 @@ namespace loaf {
         CNetworkController*        mNetwork          = nullptr;
         CPlacesController*         mPlaces           = nullptr;
         CFileOperationsController* mFileOps          = nullptr;
+        CFileInspectionController* mFileInspection   = nullptr;
+        CArchiveController*        mArchive          = nullptr;
         CDiskUsageController*      mDiskUsage        = nullptr;
         CUsbFlashController*       mUsbFlash         = nullptr;
         CDiskFormatController*     mDiskFormat       = nullptr;

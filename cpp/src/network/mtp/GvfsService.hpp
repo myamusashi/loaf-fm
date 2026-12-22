@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../core/Error.hpp"
+#include "../../core/Error.hpp"
 
 #include <filesystem>
 #include <functional>

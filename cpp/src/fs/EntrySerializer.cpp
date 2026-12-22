@@ -5,6 +5,7 @@
 #include "qjsonarray.h"
 #include "qjsondocument.h"
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <cstddef>
@@ -136,6 +137,35 @@ namespace loaf {
         map.insert(QStringLiteral("custom_icon_weight"), parsedIcon.weight);
         map.insert(QStringLiteral("custom_icon_color"), parsedIcon.color);
         return map;
+    }
+
+    QString CEntrySerializer::itemsJsonSlice(const std::vector<EntryPtr>& rows, int start, int count, const SDateGroupContext& dateCtx, std::string_view groupBy,
+                                             const TStarredSet& starredPaths) {
+        if (start < 0 || count <= 0 || static_cast<std::size_t>(start) >= rows.size())
+            return QStringLiteral("[]");
+        QJsonArray        arr;
+        const std::size_t begin = static_cast<std::size_t>(start);
+        const std::size_t end   = std::min(rows.size(), begin + static_cast<std::size_t>(count));
+        for (std::size_t i = begin; i < end; ++i) {
+            const SFileEntry& e = *rows[i];
+            arr.append(entryToJson(static_cast<int>(i), e, dateCtx, groupBy, starredPaths.contains(e.path)));
+        }
+        return QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact));
+    }
+
+    QVariantList CEntrySerializer::itemsVariantSlice(const std::vector<EntryPtr>& rows, int start, int count, const SDateGroupContext& dateCtx, std::string_view groupBy,
+                                                     const TStarredSet& starredPaths) {
+        QVariantList list;
+        if (start < 0 || count <= 0 || static_cast<std::size_t>(start) >= rows.size())
+            return list;
+        const std::size_t begin = static_cast<std::size_t>(start);
+        const std::size_t end   = std::min(rows.size(), begin + static_cast<std::size_t>(count));
+        list.reserve(static_cast<qsizetype>(end - begin));
+        for (std::size_t i = begin; i < end; ++i) {
+            const SFileEntry& e = *rows[i];
+            list.append(entryToVariant(static_cast<int>(i), e, dateCtx, groupBy, starredPaths.contains(e.path)));
+        }
+        return list;
     }
 
     QString CEntrySerializer::groupsJson(const std::vector<EntryPtr>& visibleRows, const SSortSpec& sortSpec, const SDateGroupContext& dateCtx) {

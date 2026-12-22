@@ -3,8 +3,11 @@
 #include "../../utils/GuiDispatcher.hpp"
 #include "Entry.hpp"
 #include "Sorter.hpp"
+#include "../pane/BandHitTester.hpp"
 #include "../pane/Location.hpp"
+#include "../pane/MetadataCache.hpp"
 #include "../pane/Selection.hpp"
+#include "../pane/SizeSummary.hpp"
 
 #include "qabstractitemmodel.h"
 #include "qstring.h"
@@ -16,7 +19,6 @@ class QTimer;
 #include <array>
 #include <atomic>
 #include <cstdint>
-#include <flat_map>
 #include <functional>
 #include <memory>
 #include <string>
@@ -174,7 +176,7 @@ namespace loaf {
             return mSearching;
         }
         [[nodiscard]] int metaRevision() const {
-            return mMetaRevision;
+            return mMetadataCache.revision();
         }
         [[nodiscard]] int selectedCount() const {
             return mSelection.count();
@@ -289,10 +291,7 @@ namespace loaf {
         Q_INVOKABLE void    set_picker_rules(const QString& filterJson, bool directoriesOnly);
         Q_INVOKABLE bool    is_remote_location() const;
 
-        struct SListGroupSpan {
-            int start = 0;
-            int count = 0;
-        };
+        using SListGroupSpan = loaf::SListGroupSpan;
 
         [[nodiscard]] const std::vector<SListGroupSpan>& listGroupSpans() const;
         [[nodiscard]] bool                               isRowSelected(int row) const noexcept;
@@ -349,6 +348,7 @@ namespace loaf {
         void                           emitAllSelectionDataChanged();
         [[nodiscard]] int              findVisibleRow(std::string_view path) const;
         void                           updateSelectionSize();
+        void                           applySelectionSize(const SSizeSummaryResult& result);
         void                           updateDirectorySizeSummary();
         void                           scheduleHeapTrim();
         void                           releaseRowsIfLarge(std::size_t previousCount);
@@ -370,8 +370,7 @@ namespace loaf {
         QString                        mSelectionSizeText;
         QString                        mSelectionSizeState;
         QString                        mSearchQuery;
-        bool                           mSearching    = false;
-        int                            mMetaRevision = 0;
+        bool                           mSearching = false;
         std::unique_ptr<CPickerFilter> mPickerFilter;
 
         struct SRowDisplayCache {
@@ -392,15 +391,12 @@ namespace loaf {
             QString           customIconColor;
         };
 
-        using TMetaRowMap = std::flat_map<std::string, std::string, std::less<>>;
-        using TMetaMap    = std::unordered_map<std::string, TMetaRowMap, SStringHash, std::equal_to<>>;
-
         std::vector<EntryPtr>                                                           mAllRows;
         std::vector<EntryPtr>                                                           mVisibleRows;
         CPaneSelection                                                                  mSelection;
         std::unordered_set<std::string, SStringHash, std::equal_to<>>                   mStarredPaths;
-        std::vector<std::string>                                                        mExtraColumns;
-        TMetaMap                                                                        mEntryMeta;
+        CPaneMetadataCache                                                              mMetadataCache;
+        CPaneSizeSummary                                                                mSizeSummary;
         SDateGroupContext                                                               mDateCtx;
         mutable std::array<SRowDisplayCache, 256>                                       mRowCache;
         std::uint64_t                                                                   mRowCacheEpoch = 1;
@@ -409,8 +405,6 @@ namespace loaf {
         mutable std::unordered_map<std::string_view, int, SStringHash, std::equal_to<>> mPathToRow;
         mutable std::uint64_t                                                           mPathToRowEpoch = 0;
         std::shared_ptr<std::atomic<std::uint64_t>>                                     mScanGeneration;
-        std::shared_ptr<std::atomic<std::uint64_t>>                                     mMetaGeneration;
-        std::shared_ptr<std::atomic<std::uint64_t>>                                     mSelectionSizeGeneration;
         CGroupedRowsModel*                                                              mGroupedRowsModel           = nullptr;
         int                                                                             mGroupedCols                = 0;
         double                                                                          mGroupedCellHeight          = 0.0;

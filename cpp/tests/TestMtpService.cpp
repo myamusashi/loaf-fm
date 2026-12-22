@@ -1,5 +1,5 @@
-#include "../src/network/GvfsMtpService.hpp"
-#include "../src/network/MtpService.hpp"
+#include "../src/network/mtp/GvfsService.hpp"
+#include "../src/network/mtp/KmtpClient.hpp"
 
 #include "qtemporarydir.h"
 #include "qtest.h"

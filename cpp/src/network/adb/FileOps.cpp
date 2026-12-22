@@ -5,7 +5,7 @@
 #include "../../core/Message.hpp"
 #include "../../core/Util.hpp"
 #include "../../fs/file/OperationRunner.hpp"
-#include "../MtpService.hpp"
+#include "../mtp/KmtpClient.hpp"
 
 #include "qprocess.h"
 

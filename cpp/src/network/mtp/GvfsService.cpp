@@ -1,9 +1,9 @@
-#include "GvfsMtpService.hpp"
+#include "GvfsService.hpp"
 
-#include "../core/AsyncProcess.hpp"
-#include "../core/Message.hpp"
-#include "../core/Util.hpp"
-#include "../utils/UriUtil.hpp"
+#include "../../core/AsyncProcess.hpp"
+#include "../../core/Message.hpp"
+#include "../../core/Util.hpp"
+#include "../../utils/UriUtil.hpp"
 
 #include "qcoreapplication.h"
 #include "qpointer.h"

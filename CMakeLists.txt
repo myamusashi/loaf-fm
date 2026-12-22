@@ -287,6 +287,10 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/core/NetworkController.cpp
     cpp/src/core/PlacesController.hpp
     cpp/src/core/PlacesController.cpp
+    cpp/src/core/ArchiveController.hpp
+    cpp/src/core/ArchiveController.cpp
+    cpp/src/core/FileInspectionController.hpp
+    cpp/src/core/FileInspectionController.cpp
     cpp/src/core/FileOperationsController.hpp
     cpp/src/core/FileOperationsController.cpp
     cpp/src/core/DiskUsageController.hpp
@@ -318,6 +322,10 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/fs/TrashService.cpp
     cpp/src/fs/archive/Entries.hpp
     cpp/src/fs/archive/Entries.cpp
+    cpp/src/fs/archive/CommandBuilder.hpp
+    cpp/src/fs/archive/CommandBuilder.cpp
+    cpp/src/fs/archive/SafeExtractor.hpp
+    cpp/src/fs/archive/SafeExtractor.cpp
     cpp/src/fs/archive/Service.hpp
     cpp/src/fs/archive/Service.cpp
     cpp/src/fs/SearchService.hpp
@@ -332,10 +340,20 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/fs/pane/Selection.cpp
     cpp/src/fs/PickerFilter.hpp
     cpp/src/fs/PickerFilter.cpp
+    cpp/src/fs/pane/BandHitTester.hpp
+    cpp/src/fs/pane/BandHitTester.cpp
     cpp/src/fs/pane/DataLoader.hpp
     cpp/src/fs/pane/DataLoader.cpp
+    cpp/src/fs/pane/MetadataCache.hpp
+    cpp/src/fs/pane/MetadataCache.cpp
+    cpp/src/fs/pane/SizeSummary.hpp
+    cpp/src/fs/pane/SizeSummary.cpp
     cpp/src/fs/file/PaneModel.hpp
     cpp/src/fs/file/PaneModel.cpp
+    cpp/src/desktop/SystemAppearance.hpp
+    cpp/src/desktop/SystemAppearance.cpp
+    cpp/src/desktop/SystemIdentity.hpp
+    cpp/src/desktop/SystemIdentity.cpp
     cpp/src/desktop/ThemeEngine.hpp
     cpp/src/desktop/ThemeEngine.cpp
     cpp/src/desktop/AppDbusService.hpp
@@ -387,8 +405,17 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/desktop/TerminalResolver.cpp
     cpp/src/desktop/Integration.hpp
     cpp/src/desktop/Integration.cpp
-    cpp/src/desktop/UdisksClient.hpp
-    cpp/src/desktop/UdisksClient.cpp
+    cpp/src/desktop/udisks/Client.hpp
+    cpp/src/desktop/udisks/Client.cpp
+    cpp/src/desktop/udisks/Codec.hpp
+    cpp/src/desktop/udisks/Codec.cpp
+    cpp/src/desktop/udisks/FormatClient.cpp
+    cpp/src/desktop/udisks/JobWatcher.hpp
+    cpp/src/desktop/udisks/JobWatcher.cpp
+    cpp/src/desktop/udisks/PrepareChain.hpp
+    cpp/src/desktop/udisks/PrepareChain.cpp
+    cpp/src/desktop/udisks/TargetUtil.hpp
+    cpp/src/desktop/udisks/TargetUtil.cpp
     cpp/src/desktop/DiskImageService.hpp
     cpp/src/desktop/DiskImageService.cpp
     cpp/src/desktop/usbflash/Service.hpp
@@ -419,6 +446,10 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/network/RcloneService.cpp
     cpp/src/network/Service.hpp
     cpp/src/network/Service.cpp
+    cpp/src/network/mount/Uri.cpp
+    cpp/src/network/mount/TableParser.cpp
+    cpp/src/network/mount/GioRunner.hpp
+    cpp/src/network/mount/GioRunner.cpp
     cpp/src/network/AvahiSmbBrowser.hpp
     cpp/src/network/AvahiSmbBrowser.cpp
     cpp/src/network/SmbDiscovery.hpp
@@ -429,10 +460,12 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/network/adb/DeviceWatcher.cpp
     cpp/src/network/adb/FileOps.hpp
     cpp/src/network/adb/FileOps.cpp
-    cpp/src/network/GvfsMtpService.hpp
-    cpp/src/network/GvfsMtpService.cpp
-    cpp/src/network/MtpService.hpp
-    cpp/src/network/MtpService.cpp
+    cpp/src/network/mtp/GvfsService.hpp
+    cpp/src/network/mtp/GvfsService.cpp
+    cpp/src/network/mtp/KmtpClient.hpp
+    cpp/src/network/mtp/Location.cpp
+    cpp/src/network/mtp/Codec.cpp
+    cpp/src/network/mtp/KmtpClient.cpp
     cpp/src/network/ShareService.hpp
     cpp/src/network/ShareService.cpp
     cpp/src/graphics/qr/Encoder.hpp

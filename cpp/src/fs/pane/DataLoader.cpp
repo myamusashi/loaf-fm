@@ -4,7 +4,7 @@
 #include "../../desktop/CustomIconStore.hpp"
 #include "../../desktop/xdg/CollectionsStore.hpp"
 #include "../../network/adb/Service.hpp"
-#include "../../network/MtpService.hpp"
+#include "../../network/mtp/KmtpClient.hpp"
 #include "../archive/Entries.hpp"
 #include "../archive/Service.hpp"
 #include "../DirectoryScanner.hpp"

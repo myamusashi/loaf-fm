@@ -8,7 +8,7 @@
 #include "../desktop/xdg/CollectionsStore.hpp"
 #include "../desktop/xdg/UserDirs.hpp"
 #include "../network/adb/Service.hpp"
-#include "../network/MtpService.hpp"
+#include "../network/mtp/KmtpClient.hpp"
 #include "AdminSnapshot.hpp"
 #include "CoreHelpers.hpp"
 #include "Message.hpp"

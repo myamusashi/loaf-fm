@@ -3,6 +3,7 @@
 #include "../../core/Message.hpp"
 #include "../../utils/ScopedFd.hpp"
 #include "../../core/Util.hpp"
+#include "../udisks/PrepareChain.hpp"
 
 #include "qcryptographichash.h"
 #include "qprocess.h"
@@ -222,8 +223,6 @@ namespace loaf {
             std::shared_ptr<std::atomic<bool>> cancelFlag;
             CUsbFlashService::TProgressFn      onProgress;
             CUsbFlashService::TFinishedFn      onFinished;
-            std::size_t                        unmountIdx = 0;
-            std::size_t                        lockIdx    = 0;
         };
 
         void finishJob(const std::shared_ptr<SFlashJobState>& state, TResult<SFlashOutcome> res) {
@@ -266,49 +265,32 @@ namespace loaf {
         void advancePrepStages(std::shared_ptr<SFlashJobState> state) {
             if (!state)
                 return;
-            if (isCancelled(state->cancelFlag)) {
-                finishJob(state, std::unexpected(makeCancelledError()));
-                return;
-            }
-            if (state->unmountIdx < state->target.unmountDevices.size()) {
-                if (state->unmountIdx == 0)
-                    reportPhase(state, EFlashPhase::Unmounting);
-                std::string dev = state->target.unmountDevices[state->unmountIdx++];
-                CUdisksClient::startUnmount(std::move(dev), [state = std::move(state)](TResult<void> res) mutable {
-                    if (!res.has_value()) {
-                        finishJob(state, std::unexpected(res.error()));
-                        return;
-                    }
-                    advancePrepStages(std::move(state));
-                });
-                return;
-            }
-            if (state->lockIdx < state->target.lockDevices.size()) {
-                if (state->lockIdx == 0 && state->target.unmountDevices.empty())
-                    reportPhase(state, EFlashPhase::Unmounting);
-                std::string dev = state->target.lockDevices[state->lockIdx++];
-                CUdisksClient::startLock(std::move(dev), [state = std::move(state)](TResult<void> res) mutable {
-                    if (!res.has_value()) {
-                        finishJob(state, std::unexpected(res.error()));
-                        return;
-                    }
-                    advancePrepStages(std::move(state));
-                });
-                return;
-            }
-            reportPhase(state, EFlashPhase::Authorizing);
-            const std::string openMode = state->request.verify ? "rw" : "w";
-            std::string       dev      = state->target.device;
-            CUdisksClient::startOpenDevice(std::move(dev), openMode, O_EXCL | O_CLOEXEC, [state = std::move(state)](TResult<CScopedFd> fdRes) mutable {
-                if (!fdRes.has_value()) {
-                    finishJob(state, std::unexpected(fdRes.error()));
-                    return;
-                }
-                if (isCancelled(state->cancelFlag)) {
-                    finishJob(state, std::unexpected(makeCancelledError()));
-                    return;
-                }
-                beginWriteStage(std::move(state), std::move(*fdRes));
+            udisks::startUnmountAndLockChain(udisks::SPrepareChainSpec{
+                .unmountDevices    = state->target.unmountDevices,
+                .lockDevices       = state->target.lockDevices,
+                .isCancelled       = [flag = state->cancelFlag]() { return isCancelled(flag); },
+                .onStartingUnmount = [state]() { reportPhase(state, EFlashPhase::Unmounting); },
+                .onFinished =
+                    [state](TResult<void> res) mutable {
+                        if (!res.has_value()) {
+                            finishJob(state, std::unexpected(std::move(res.error())));
+                            return;
+                        }
+                        reportPhase(state, EFlashPhase::Authorizing);
+                        const std::string openMode = state->request.verify ? "rw" : "w";
+                        std::string       dev      = state->target.device;
+                        CUdisksClient::startOpenDevice(std::move(dev), openMode, O_EXCL | O_CLOEXEC, [state = std::move(state)](TResult<CScopedFd> fdRes) mutable {
+                            if (!fdRes.has_value()) {
+                                finishJob(state, std::unexpected(fdRes.error()));
+                                return;
+                            }
+                            if (isCancelled(state->cancelFlag)) {
+                                finishJob(state, std::unexpected(makeCancelledError()));
+                                return;
+                            }
+                            beginWriteStage(std::move(state), std::move(*fdRes));
+                        });
+                    },
             });
         }
 

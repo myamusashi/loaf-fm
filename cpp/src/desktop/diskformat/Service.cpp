@@ -3,6 +3,7 @@
 #include "../../core/Message.hpp"
 #include "../../utils/DbusUtil.hpp"
 #include "../../utils/StringUtil.hpp"
+#include "../udisks/PrepareChain.hpp"
 
 #include "qcoreapplication.h"
 #include "qdbusargument.h"
@@ -18,22 +19,6 @@
 
 namespace loaf {
     namespace {
-
-        std::vector<std::string> extractObjectPathStrings(const QVariant& value) {
-            std::vector<std::string> out;
-            for (const QDBusObjectPath& path : demarshalObjectPathList(value))
-                out.push_back(path.path().toStdString());
-            return out;
-        }
-
-        double computeEtaSeconds(std::uint64_t expectedEndTimeUsec) {
-            if (expectedEndTimeUsec == 0)
-                return -1.0;
-            const auto nowUsec = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::system_clock::now().time_since_epoch()).count());
-            if (expectedEndTimeUsec <= nowUsec)
-                return 0.0;
-            return static_cast<double>(expectedEndTimeUsec - nowUsec) / 1'000'000.0;
-        }
 
         std::string devicePathForObject(const SUdisksSnapshot& snapshot, std::string_view objPath) {
             for (const SUdisksBlock& blk : snapshot.blocks) {
@@ -91,40 +76,8 @@ namespace loaf {
             }
         };
 
-        void unmountNext(std::shared_ptr<SFormatSession> session, std::size_t idx, std::move_only_function<void()> onDone);
-        void lockNext(std::shared_ptr<SFormatSession> session, std::size_t idx, std::move_only_function<void()> onDone);
         void executeFormatSteps(std::shared_ptr<SFormatSession> session);
         void maybeRemountAndComplete(std::shared_ptr<SFormatSession> session);
-
-        void unmountNext(std::shared_ptr<SFormatSession> session, std::size_t idx, std::move_only_function<void()> onDone) {
-            if (idx >= session->resolved.unmountDevices.size()) {
-                onDone();
-                return;
-            }
-            session->emitPhase(EFormatPhase::Unmounting);
-            CUdisksClient::startUnmount(session->resolved.unmountDevices[idx], [session, idx, onDone = std::move(onDone)](TResult<void> res) mutable {
-                if (!res.has_value()) {
-                    session->finish(std::unexpected(std::move(res.error())));
-                    return;
-                }
-                unmountNext(std::move(session), idx + 1, std::move(onDone));
-            });
-        }
-
-        void lockNext(std::shared_ptr<SFormatSession> session, std::size_t idx, std::move_only_function<void()> onDone) {
-            if (idx >= session->resolved.lockDevices.size()) {
-                onDone();
-                return;
-            }
-            session->emitPhase(EFormatPhase::Unmounting);
-            CUdisksClient::startLock(session->resolved.lockDevices[idx], [session, idx, onDone = std::move(onDone)](TResult<void> res) mutable {
-                if (!res.has_value()) {
-                    session->finish(std::unexpected(std::move(res.error())));
-                    return;
-                }
-                lockNext(std::move(session), idx + 1, std::move(onDone));
-            });
-        }
 
         void attachJobWatcher(const std::shared_ptr<SFormatSession>& session, const std::string& targetObjPath) {
             session->stopWatcher();
@@ -250,99 +203,6 @@ namespace loaf {
 
     } // namespace
 
-    CUdisksJobWatcher::CUdisksJobWatcher(std::string targetObjectPath, TJobUpdateFn onUpdate, QObject* parent) :
-        QObject(parent), mTargetObjectPath(std::move(targetObjectPath)), mOnUpdate(std::move(onUpdate)) {}
-
-    CUdisksJobWatcher::~CUdisksJobWatcher() {
-        stop();
-    }
-
-    void CUdisksJobWatcher::start() {
-        if (mConnected)
-            return;
-        QDBusConnection bus = QDBusConnection::systemBus();
-        if (!bus.isConnected())
-            return;
-        bus.connect(QStringLiteral("org.freedesktop.UDisks2"), QStringLiteral("/org/freedesktop/UDisks2"), QStringLiteral("org.freedesktop.DBus.ObjectManager"),
-                    QStringLiteral("InterfacesAdded"), this, SLOT(onInterfacesAdded(QDBusMessage)));
-        bus.connect(QStringLiteral("org.freedesktop.UDisks2"), QString{}, QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("PropertiesChanged"), this,
-                    SLOT(onPropertiesChanged(QDBusMessage)));
-        mConnected = true;
-    }
-
-    void CUdisksJobWatcher::stop() {
-        if (!mConnected)
-            return;
-        QDBusConnection bus = QDBusConnection::systemBus();
-        bus.disconnect(QStringLiteral("org.freedesktop.UDisks2"), QStringLiteral("/org/freedesktop/UDisks2"), QStringLiteral("org.freedesktop.DBus.ObjectManager"),
-                       QStringLiteral("InterfacesAdded"), this, SLOT(onInterfacesAdded(QDBusMessage)));
-        bus.disconnect(QStringLiteral("org.freedesktop.UDisks2"), QString{}, QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("PropertiesChanged"), this,
-                       SLOT(onPropertiesChanged(QDBusMessage)));
-        mConnected = false;
-    }
-
-    void CUdisksJobWatcher::onInterfacesAdded(const QDBusMessage& message) {
-        if (message.arguments().size() < 2)
-            return;
-        const std::string objPath = message.arguments().at(0).value<QDBusObjectPath>().path().toStdString();
-        if (!objPath.starts_with("/org/freedesktop/UDisks2/jobs/"))
-            return;
-        const QVariant second = message.arguments().at(1);
-        if (second.userType() != qMetaTypeId<QDBusArgument>())
-            return;
-
-        const QDBusArgument ifaces = second.value<QDBusArgument>();
-        ifaces.beginMap();
-        while (!ifaces.atEnd()) {
-            ifaces.beginMapEntry();
-            QString     ifaceName;
-            QVariantMap props;
-            ifaces >> ifaceName >> props;
-            ifaces.endMapEntry();
-            if (ifaceName == QLatin1StringView("org.freedesktop.UDisks2.Job")) {
-                const std::vector<std::string> objs = extractObjectPathStrings(props.value(QStringLiteral("Objects")));
-                for (const std::string& obj : objs) {
-                    if (obj == mTargetObjectPath || obj.starts_with(mTargetObjectPath)) {
-                        mActiveJobPath = objPath;
-                        inspectJobProperties(objPath, props);
-                        break;
-                    }
-                }
-            }
-        }
-        ifaces.endMap();
-    }
-
-    void CUdisksJobWatcher::onPropertiesChanged(const QDBusMessage& message) {
-        if (mActiveJobPath.empty() || message.path().toStdString() != mActiveJobPath || message.arguments().size() < 2)
-            return;
-        if (message.arguments().at(0).toString() != QLatin1StringView("org.freedesktop.UDisks2.Job"))
-            return;
-        const QVariant changed = message.arguments().at(1);
-        if (changed.userType() != qMetaTypeId<QDBusArgument>())
-            return;
-        QVariantMap props;
-        changed.value<QDBusArgument>() >> props;
-        inspectJobProperties(mActiveJobPath, props);
-    }
-
-    void CUdisksJobWatcher::inspectJobProperties(const std::string& jobPath, const QVariantMap& props) {
-        if (!mOnUpdate)
-            return;
-        double progress = -1.0;
-        if (props.contains(QStringLiteral("Progress"))) {
-            const double raw = props.value(QStringLiteral("Progress")).toDouble();
-            if (!props.contains(QStringLiteral("ProgressValid")) || props.value(QStringLiteral("ProgressValid")).toBool()) {
-                if (std::isfinite(raw) && raw >= 0.0 && raw <= 1.0)
-                    progress = raw;
-            }
-        }
-        const double rate       = props.contains(QStringLiteral("Rate")) ? static_cast<double>(props.value(QStringLiteral("Rate")).toULongLong()) : 0.0;
-        const double eta        = props.contains(QStringLiteral("ExpectedEndTime")) ? computeEtaSeconds(props.value(QStringLiteral("ExpectedEndTime")).toULongLong()) : -1.0;
-        const bool   cancelable = props.value(QStringLiteral("Cancelable"), true).toBool();
-        mOnUpdate(jobPath, progress, rate, eta, cancelable);
-    }
-
     void CDiskFormatService::probeFilesystems(std::move_only_function<void(std::vector<SFormatFilesystemSpec>)> onFinished) {
         struct SProbeState {
             std::vector<SFormatFilesystemSpec>                                specs     = CDiskFormatService::supportedFilesystems();
@@ -392,11 +252,19 @@ namespace loaf {
                 return;
             }
             session->resolved = std::move(*resolved);
-            unmountNext(session, 0, [session]() mutable {
-                lockNext(session, 0, [session]() mutable {
-                    session->emitPhase(EFormatPhase::Authorizing);
-                    executeFormatSteps(std::move(session));
-                });
+            udisks::startUnmountAndLockChain(udisks::SPrepareChainSpec{
+                .unmountDevices    = session->resolved.unmountDevices,
+                .lockDevices       = session->resolved.lockDevices,
+                .onStartingUnmount = [session]() { session->emitPhase(EFormatPhase::Unmounting); },
+                .onFinished =
+                    [session](TResult<void> res) mutable {
+                        if (!res.has_value()) {
+                            session->finish(std::unexpected(std::move(res.error())));
+                            return;
+                        }
+                        session->emitPhase(EFormatPhase::Authorizing);
+                        executeFormatSteps(std::move(session));
+                    },
             });
         });
     }

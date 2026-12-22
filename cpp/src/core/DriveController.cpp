@@ -1,7 +1,7 @@
 #include "DriveController.hpp"
 
 #include "../desktop/DiskImageService.hpp"
-#include "../desktop/UdisksClient.hpp"
+#include "../desktop/udisks/Client.hpp"
 #include "../fs/FolderWatcher.hpp"
 #include "Message.hpp"
 #include "Util.hpp"

@@ -2,7 +2,7 @@
 
 #include "../../core/Util.hpp"
 #include "../../network/adb/Service.hpp"
-#include "../../network/MtpService.hpp"
+#include "../../network/mtp/KmtpClient.hpp"
 #include "../../network/Service.hpp"
 
 #include "qjsonarray.h"

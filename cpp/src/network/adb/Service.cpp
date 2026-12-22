@@ -4,7 +4,7 @@
 #include "../../core/Message.hpp"
 #include "../../core/Util.hpp"
 #include "../../fs/file/Classifier.hpp"
-#include "../MtpService.hpp"
+#include "../mtp/KmtpClient.hpp"
 
 #include "qdatetime.h"
 #include "qstring.h"

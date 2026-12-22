@@ -1,18 +1,12 @@
 #include "ThemeEngine.hpp"
 
 #include "../core/Util.hpp"
-#include "../utils/DbusUtil.hpp"
+#include "SystemAppearance.hpp"
+#include "SystemIdentity.hpp"
 
-#include "qcoreapplication.h"
-#include "qdbusconnection.h"
-#include "qdbusextratypes.h"
-#include "qdbusmessage.h"
-#include "qguiapplication.h"
 #include "qjsonarray.h"
 #include "qjsondocument.h"
 #include "qjsonobject.h"
-#include "qstylehints.h"
-#include "qthread.h"
 
 #include <algorithm>
 #include <array>
@@ -136,72 +130,6 @@ namespace loaf {
             return std::nullopt;
         }
 
-        std::optional<bool> darkFromQtStyleHints() {
-            auto* app = qobject_cast<QGuiApplication*>(QCoreApplication::instance());
-            if (app == nullptr || QThread::currentThread() != app->thread())
-                return std::nullopt;
-            const Qt::ColorScheme scheme = app->styleHints()->colorScheme();
-            if (scheme == Qt::ColorScheme::Dark)
-                return true;
-            if (scheme == Qt::ColorScheme::Light)
-                return false;
-            return std::nullopt;
-        }
-
-        std::optional<bool> darkFromPortal() {
-            if (const QVariant valVar = readPortalSetting(QStringLiteral("org.freedesktop.appearance"), QStringLiteral("color-scheme")); valVar.isValid()) {
-                bool       ok  = false;
-                const uint val = valVar.toUInt(&ok);
-                if (ok) {
-                    if (val == 1U)
-                        return true;
-                    if (val == 2U)
-                        return false;
-                }
-            }
-            if (const QVariant gnomeVar = readPortalSetting(QStringLiteral("org.gnome.desktop.interface"), QStringLiteral("color-scheme")); gnomeVar.isValid()) {
-                const std::string low = toLowerCopy(gnomeVar.toString().toStdString());
-                if (low.find("prefer-dark") != std::string::npos)
-                    return true;
-                if (low.find("prefer-light") != std::string::npos)
-                    return false;
-            }
-            return std::nullopt;
-        }
-
-        std::optional<bool> darkFromGtkSettings() {
-            const std::vector<std::filesystem::path> candidates = {
-                configHome() / "gtk-3.0/settings.ini",
-                configHome() / "gtk-4.0/settings.ini",
-                homeDir() / ".config/gtk-3.0/settings.ini",
-                homeDir() / ".config/gtk-4.0/settings.ini",
-            };
-            for (const auto& candidate : candidates) {
-                const auto content = readTextFile(candidate);
-                if (!content.has_value())
-                    continue;
-                std::string_view sv(*content);
-                std::size_t      pos = 0;
-                while (pos < sv.size()) {
-                    const std::size_t      nl      = sv.find('\n', pos);
-                    const std::size_t      end     = (nl == std::string_view::npos) ? sv.size() : nl;
-                    const std::string_view trimmed = trimView(sv.substr(pos, end - pos));
-                    pos                            = (nl == std::string_view::npos) ? sv.size() : nl + 1;
-                    const std::size_t eq           = trimmed.find('=');
-                    if (eq == std::string_view::npos)
-                        continue;
-                    if (trimView(trimmed.substr(0, eq)) != "gtk-application-prefer-dark-theme")
-                        continue;
-                    const std::string val = toLowerCopy(trimView(trimmed.substr(eq + 1)));
-                    if (val == "1" || val == "true" || val == "yes" || val == "on")
-                        return true;
-                    if (val == "0" || val == "false" || val == "no" || val == "off")
-                        return false;
-                }
-            }
-            return std::nullopt;
-        }
-
         struct SPaletteScheme {
             std::string background;
             std::string surfaceContainerLowest;
@@ -253,38 +181,19 @@ namespace loaf {
     } // namespace
 
     bool CThemeEngine::detectSystemDarkMode() {
-        if (const auto dark = darkFromQtStyleHints(); dark.has_value())
-            return *dark;
-        if (const auto dark = darkFromPortal(); dark.has_value())
-            return *dark;
-        if (const auto dark = darkFromGtkSettings(); dark.has_value())
-            return *dark;
-        return true;
+        return loaf::detectSystemDarkMode();
     }
 
     std::optional<bool> CThemeEngine::detectDarkModeFromGtk() {
-        return darkFromGtkSettings();
+        return loaf::detectDarkModeFromGtk();
     }
 
     std::string CThemeEngine::readSystemHostname() {
-        if (const auto s = readTextFile("/proc/sys/kernel/hostname"); s.has_value()) {
-            const std::string_view trimmed = trimView(*s);
-            if (!trimmed.empty())
-                return std::string(trimmed);
-        }
-        return "PC";
+        return loaf::readSystemHostname();
     }
 
     std::string CThemeEngine::detectDeviceType() {
-        if (const auto chassis = readTextFile("/sys/class/dmi/id/chassis_type"); chassis.has_value()) {
-            const std::string_view t = trimView(*chassis);
-            if (t == "8" || t == "9" || t == "10" || t == "11" || t == "14" || t == "30" || t == "31" || t == "32")
-                return "laptop";
-        }
-        std::error_code ec;
-        if (std::filesystem::exists("/sys/class/power_supply/BAT0", ec) || std::filesystem::exists("/sys/class/power_supply/BAT1", ec))
-            return "laptop";
-        return "desktop";
+        return loaf::detectDeviceType();
     }
 
     std::optional<SRgb> CThemeEngine::parseHex(std::string_view hex) {

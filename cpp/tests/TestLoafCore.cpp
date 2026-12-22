@@ -1,5 +1,6 @@
 #include "../src/core/AdminSnapshot.hpp"
 #include "../src/core/CoreHelpers.hpp"
+#include "../src/core/FileInspectionController.hpp"
 #include "../src/core/FileOperationsController.hpp"
 #include "../src/core/NetworkController.hpp"
 #include "../src/core/OperationTracker.hpp"
@@ -537,11 +538,10 @@ namespace loaf {
         QVERIFY(writeAtomic(root / "a.txt", std::string_view{"hello"}).has_value());
         QVERIFY(writeAtomic(root / "b.txt", std::string_view{"world!"}).has_value());
 
-        COperationTracker         tracker;
-        CFileOperationsController ops(&tracker);
-        QSignalSpy                spy(&ops, &CFileOperationsController::dirSizeReady);
+        CFileInspectionController inspect;
+        QSignalSpy                spy(&inspect, &CFileInspectionController::dirSizeReady);
         const QString             pathsJson = QString::fromUtf8(QJsonDocument(QJsonArray{tmpDir.path()}).toJson(QJsonDocument::Compact));
-        ops.startDirSize(QStringLiteral("props:test"), pathsJson);
+        inspect.startDirSize(QStringLiteral("props:test"), pathsJson);
         QVERIFY(spy.wait(5000));
         QCOMPARE(spy.size(), 1);
         QCOMPARE(spy.at(0).at(0).toString(), QStringLiteral("props:test"));
