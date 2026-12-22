@@ -509,6 +509,16 @@ QtObject {
             return qsTr("Another disk format operation is already in progress");
         case "format.error-remount-failed":
             return qsTr("Drive was formatted, but could not be remounted automatically");
+        case "network.error-rclone-missing":
+            return qsTr("rclone is not installed (install rclone and configure remotes with `rclone config`)");
+        case "network.error-fuse-missing":
+            return qsTr("FUSE (fusermount3) is required to mount Rclone remotes");
+        case "network.error-sftp-host-key-rejected":
+            return qsTr("SSH host key was not trusted");
+        case "network.error-rclone-mount-failed":
+            return qsTr("Could not mount Rclone remote");
+        case "network.error-rclone-unmount-failed":
+            return qsTr("Could not unmount Rclone remote");
         default:
             return undefined;
         }

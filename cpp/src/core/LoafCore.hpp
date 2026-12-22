@@ -47,6 +47,9 @@ namespace loaf {
         Q_PROPERTY(QString smb_profiles_json READ smbProfilesJson NOTIFY smb_profiles_jsonChanged)
         Q_PROPERTY(QString smb_discovered_json READ smbDiscoveredJson NOTIFY smb_discovered_jsonChanged)
         Q_PROPERTY(bool smb_discovery_scanning READ smbDiscoveryScanning NOTIFY smb_discovery_scanningChanged)
+        Q_PROPERTY(QString rclone_remotes_json READ rcloneRemotesJson NOTIFY rclone_remotes_jsonChanged)
+        Q_PROPERTY(bool rclone_available READ rcloneAvailable NOTIFY rclone_availableChanged)
+        Q_PROPERTY(bool rclone_scanning READ rcloneScanning NOTIFY rclone_scanningChanged)
         Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
         Q_PROPERTY(bool can_undo READ canUndo NOTIFY can_undoChanged)
         Q_PROPERTY(bool can_redo READ canRedo NOTIFY can_redoChanged)
@@ -81,6 +84,9 @@ namespace loaf {
         [[nodiscard]] QString smbProfilesJson() const;
         [[nodiscard]] QString smbDiscoveredJson() const;
         [[nodiscard]] bool    smbDiscoveryScanning() const;
+        [[nodiscard]] QString rcloneRemotesJson() const;
+        [[nodiscard]] bool    rcloneAvailable() const;
+        [[nodiscard]] bool    rcloneScanning() const;
         [[nodiscard]] bool    busy() const;
         [[nodiscard]] bool    canUndo() const;
         [[nodiscard]] bool    canRedo() const;
@@ -216,18 +222,22 @@ namespace loaf {
         Q_INVOKABLE void    run_script(const QString& scriptPath, const QString& currentDir, const QString& selectedJson);
         Q_INVOKABLE void    preview_mtp(const QString& path);
 
-        // Network, SMB, sharing
+        // Network, SMB, SFTP/FTP, Rclone, sharing
         Q_INVOKABLE QString save_network_profile(const QString& id, const QString& protocol, const QString& name, const QString& server, const QString& share,
                                                  const QString& username, const QString& domain, int port, bool ssl);
+        Q_INVOKABLE QString save_rclone_profile(const QString& id, const QString& name, const QString& remote, const QString& subpath, const QString& vfsCacheMode);
         Q_INVOKABLE void    remove_network_profile(const QString& id);
         Q_INVOKABLE void    connect_network(const QString& id, const QString& password, bool remember);
         Q_INVOKABLE void    connect_network_auth(const QString& id, const QString& password, bool remember, bool asGuest);
+        Q_INVOKABLE void    connect_network_trust_host_key(const QString& id, const QString& password, bool remember);
         Q_INVOKABLE void    disconnect_network(const QString& id);
         Q_INVOKABLE void    refresh_smb_discovery();
         Q_INVOKABLE void    set_smb_discovery_enabled(bool enabled);
         Q_INVOKABLE void    add_smb_discovered(const QString& server, const QString& share);
         Q_INVOKABLE void    ignore_smb_server(const QString& server);
         Q_INVOKABLE void    unignore_smb_server(const QString& server);
+        Q_INVOKABLE void    refresh_rclone_remotes();
+        Q_INVOKABLE QString add_rclone_remote(const QString& remoteName, const QString& remoteType);
         Q_INVOKABLE void    start_share(const QString& pathsJson);
         Q_INVOKABLE void    cancel_share(const QString& shareId);
         Q_INVOKABLE QString list_shares_json() const;
@@ -254,6 +264,9 @@ namespace loaf {
         void smb_profiles_jsonChanged();
         void smb_discovered_jsonChanged();
         void smb_discovery_scanningChanged();
+        void rclone_remotes_jsonChanged();
+        void rclone_availableChanged();
+        void rclone_scanningChanged();
         void busyChanged();
         void can_undoChanged();
         void can_redoChanged();
@@ -263,6 +276,7 @@ namespace loaf {
         void notify(const QString& kind, const QString& text);
         void operation_finished(const QString& kind, bool ok, const QString& resultJson);
         void password_required(const QString& json);
+        void host_key_confirm_required(const QString& json);
         void smb_mounted(const QString& profileId, const QString& path);
         void share_link_ready(const QString& shareId, const QString& url);
         void share_link_error(const QString& message);

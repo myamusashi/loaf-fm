@@ -74,6 +74,12 @@ class CNetworkServiceTest : public QObject {
     void matchesGioPromptsAuthErrorsAndGuestProfile();
     void findsPercentEncodedGvfsMountsAndUnmountTarget();
     void avahiBrowserAndKeyringFailGracefullyWithoutDaemon();
+
+    // SFTP, FTP/FTPS, and Rclone support
+    void buildsSftpFtpAndRcloneUrisAndMetadata();
+    void parsesSftpAndFtpMountEntries();
+    void matchesSftpHostKeyAndPassphrasePrompts();
+    void buildsKeyringAttributesForSftpFtpAndSkipsRclone();
 };
 
 void CNetworkServiceTest::buildsUris() {
@@ -513,6 +519,108 @@ void CNetworkServiceTest::avahiBrowserAndKeyringFailGracefullyWithoutDaemon() {
     if (!lookupDone)
         lookupLoop.exec();
     QVERIFY(lookupDone);
+}
+
+void CNetworkServiceTest::buildsSftpFtpAndRcloneUrisAndMetadata() {
+    QCOMPARE(CNetworkService::parseProtocol("sftp"), ENetworkProtocol::Sftp);
+    QCOMPARE(CNetworkService::parseProtocol("ftp"), ENetworkProtocol::Ftp);
+    QCOMPARE(CNetworkService::parseProtocol("ftps"), ENetworkProtocol::Ftp);
+    QCOMPARE(CNetworkService::parseProtocol("rclone"), ENetworkProtocol::Rclone);
+    QCOMPARE(CNetworkService::parseProtocol("webdav"), ENetworkProtocol::Webdav);
+    QCOMPARE(CNetworkService::parseProtocol("unknown"), ENetworkProtocol::Smb);
+
+    SNetworkProfile sftp;
+    sftp.protocol = ENetworkProtocol::Sftp;
+    sftp.server   = "dev.example.com";
+    sftp.share    = "/srv/my files";
+    sftp.username = "alice";
+    sftp.port     = 2222;
+    QCOMPARE(CNetworkService::buildUri(sftp), std::string("sftp://alice@dev.example.com:2222/srv/my%20files"));
+    QCOMPARE(sftp.protocolStr(), std::string_view("sftp"));
+    QCOMPARE(sftp.protocolIcon(), std::string_view("folder-simple-lock"));
+
+    SNetworkProfile ftp;
+    ftp.protocol = ENetworkProtocol::Ftp;
+    ftp.server   = "ftp.example.com";
+    ftp.share    = "pub";
+    ftp.ssl      = false;
+    QCOMPARE(CNetworkService::buildUri(ftp), std::string("ftp://ftp.example.com/pub"));
+    ftp.ssl      = true;
+    ftp.username = "bob";
+    ftp.port     = 2121;
+    QCOMPARE(CNetworkService::buildUri(ftp), std::string("ftps://bob@ftp.example.com:2121/pub"));
+    QCOMPARE(ftp.protocolIcon(), std::string_view("swap"));
+
+    SNetworkProfile rc;
+    rc.protocol = ENetworkProtocol::Rclone;
+    rc.server   = "gdrive:";
+    rc.share    = "Documents/Work";
+    QCOMPARE(CNetworkService::buildUri(rc), std::string("rclone://gdrive/Documents/Work"));
+    QCOMPARE(rc.protocolIcon(), std::string_view("cloud"));
+}
+
+void CNetworkServiceTest::parsesSftpAndFtpMountEntries() {
+    const auto sftp = CNetworkService::parseSftpMountEntry("sftp:host=dev.example.com,port=2222,user=alice");
+    QVERIFY(sftp.has_value());
+    QCOMPARE(sftp->host, std::string("dev.example.com"));
+    QCOMPARE(sftp->user, std::string("alice"));
+    QCOMPARE(sftp->port, std::optional<std::uint16_t>(2222));
+    QCOMPARE(CNetworkService::friendlyGvfsMountName("sftp:host=dev.example.com,user=alice"), std::optional<std::string>("dev.example.com"));
+
+    const auto ftp = CNetworkService::parseFtpMountEntry("ftp:host=ftp.example.com,port=21,user=anonymous");
+    QVERIFY(ftp.has_value());
+    QCOMPARE(ftp->host, std::string("ftp.example.com"));
+    QCOMPARE(ftp->user, std::string("anonymous"));
+    QVERIFY(!ftp->ssl);
+    QCOMPARE(ftp->port, std::optional<std::uint16_t>(21));
+
+    const auto ftps = CNetworkService::parseFtpMountEntry("ftps:host=secure.example.com,user=bob");
+    QVERIFY(ftps.has_value());
+    QCOMPARE(ftps->host, std::string("secure.example.com"));
+    QVERIFY(ftps->ssl);
+    QCOMPARE(CNetworkService::friendlyGvfsMountName("ftps:host=secure.example.com,user=bob"), std::optional<std::string>("secure.example.com"));
+}
+
+void CNetworkServiceTest::matchesSftpHostKeyAndPassphrasePrompts() {
+    const std::string gioHostKey = "The identity of the remote computer (192.168.1.10) is unknown.\n"
+                                   "The identity sent by the remote computer is \"SHA256:abc123\".\n"
+                                   "[1] Log In Anyway\n"
+                                   "[2] Cancel\n"
+                                   "Choice: ";
+    QCOMPARE(CNetworkService::matchGioPrompt(gioHostKey), EGioPrompt::HostKeyConfirm);
+    QCOMPARE(CNetworkService::matchGioPrompt("The authenticity of host 'example.com' can't be established.\nAre you sure you want to continue connecting (yes/no)?"),
+             EGioPrompt::HostKeyConfirm);
+    QCOMPARE(CNetworkService::matchGioPrompt("Enter passphrase for key '/home/alice/.ssh/id_ed25519': "), EGioPrompt::Passphrase);
+    QVERIFY(CNetworkService::isMountAuthError("gio: sftp://example.com/: Permission denied (publickey,password)."));
+    QVERIFY(CNetworkService::isMountAuthError("gio: ftp://example.com/: 530 Login incorrect."));
+}
+
+void CNetworkServiceTest::buildsKeyringAttributesForSftpFtpAndSkipsRclone() {
+    SNetworkProfile sftp;
+    sftp.protocol = ENetworkProtocol::Sftp;
+    sftp.server   = "ssh.example.com";
+    sftp.username = "alice";
+    sftp.port     = 2222;
+    const std::vector<std::string> expectedSftp{
+        "xdg:schema", std::string(CNetworkKeyring::kGvfsSchema), "server", "ssh.example.com", "protocol", "sftp", "user", "alice", "port", "2222",
+    };
+    QCOMPARE(CNetworkKeyring::keyringAttributes(sftp), expectedSftp);
+
+    SNetworkProfile ftp;
+    ftp.protocol = ENetworkProtocol::Ftp;
+    ftp.server   = "ftp.example.com";
+    ftp.username = "bob";
+    const std::vector<std::string> expectedFtp{
+        "xdg:schema", std::string(CNetworkKeyring::kGvfsSchema), "server", "ftp.example.com", "protocol", "ftp", "user", "bob",
+    };
+    QCOMPARE(CNetworkKeyring::keyringAttributes(ftp), expectedFtp);
+
+    SNetworkProfile rc;
+    rc.protocol = ENetworkProtocol::Rclone;
+    rc.server   = "gdrive";
+    QVERIFY(CNetworkKeyring::keyringAttributes(rc).empty());
+    QVERIFY(!CNetworkKeyring::lookupPassword(rc).has_value());
+    QVERIFY(!CNetworkKeyring::storePassword(rc, "secret"));
 }
 
 QTEST_GUILESS_MAIN(CNetworkServiceTest)

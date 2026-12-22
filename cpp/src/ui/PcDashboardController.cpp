@@ -246,6 +246,8 @@ namespace loaf {
                 display = QCoreApplication::translate("PCView", "Network Drive");
             const bool    connected = p.value(QStringLiteral("connected")).toBool();
             const QString icon      = p.value(QStringLiteral("icon")).toString();
+            const QString pathVal   = p.value(QStringLiteral("path")).toString();
+            const QString mpVal     = p.value(QStringLiteral("mount_point")).toString();
             if (connected)
                 ++mConnectedRemotes;
             mRemoteItems.append(QVariantMap{
@@ -259,8 +261,9 @@ namespace loaf {
                 {QStringLiteral("domain"), p.value(QStringLiteral("domain")).toString()},
                 {QStringLiteral("port"), p.value(QStringLiteral("port")).toInt()},
                 {QStringLiteral("ssl"), p.contains(QStringLiteral("ssl")) ? p.value(QStringLiteral("ssl")).toBool() : true},
+                {QStringLiteral("vfs_cache_mode"), p.value(QStringLiteral("vfs_cache_mode")).toString(QStringLiteral("writes"))},
                 {QStringLiteral("connected"), connected},
-                {QStringLiteral("path"), p.value(QStringLiteral("path")).toString()},
+                {QStringLiteral("path"), !pathVal.isEmpty() ? pathVal : mpVal},
                 {QStringLiteral("icon"), icon.isEmpty() ? (protocol == QLatin1StringView("webdav") ? QStringLiteral("globe") : QStringLiteral("network")) : icon},
                 {QStringLiteral("total_bytes"), p.value(QStringLiteral("total_bytes")).toDouble()},
                 {QStringLiteral("used_bytes"), p.value(QStringLiteral("used_bytes")).toDouble()},

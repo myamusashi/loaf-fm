@@ -266,6 +266,11 @@ namespace loaf {
         FormatErrorPassphraseRequired,
         FormatErrorAlreadyRunning,
         FormatErrorRemountFailed,
+        NetworkErrorRcloneMissing,
+        NetworkErrorFuseMissing,
+        NetworkErrorSftpHostKeyRejected,
+        NetworkErrorRcloneMountFailed,
+        NetworkErrorRcloneUnmountFailed,
     };
 
     [[nodiscard]] std::string_view         messageKeyView(EMessageKey key);

@@ -391,6 +391,8 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/desktop/portal/Service.cpp
     cpp/src/network/NetworkKeyring.hpp
     cpp/src/network/NetworkKeyring.cpp
+    cpp/src/network/RcloneService.hpp
+    cpp/src/network/RcloneService.cpp
     cpp/src/network/NetworkService.hpp
     cpp/src/network/NetworkService.cpp
     cpp/src/network/AvahiSmbBrowser.hpp

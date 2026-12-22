@@ -55,9 +55,13 @@ namespace loaf {
         connect(mNetwork, &CNetworkController::smbProfilesJsonChanged, this, &CLoafCore::smb_profiles_jsonChanged);
         connect(mNetwork, &CNetworkController::smbDiscoveredJsonChanged, this, &CLoafCore::smb_discovered_jsonChanged);
         connect(mNetwork, &CNetworkController::smbDiscoveryScanningChanged, this, &CLoafCore::smb_discovery_scanningChanged);
+        connect(mNetwork, &CNetworkController::rcloneRemotesJsonChanged, this, &CLoafCore::rclone_remotes_jsonChanged);
+        connect(mNetwork, &CNetworkController::rcloneAvailableChanged, this, &CLoafCore::rclone_availableChanged);
+        connect(mNetwork, &CNetworkController::rcloneScanningChanged, this, &CLoafCore::rclone_scanningChanged);
         connect(mNetwork, &CNetworkController::placesRefreshNeeded, this, &CLoafCore::load_places);
         connect(mNetwork, &CNetworkController::notify, this, &CLoafCore::notify);
         connect(mNetwork, &CNetworkController::passwordRequired, this, &CLoafCore::password_required);
+        connect(mNetwork, &CNetworkController::hostKeyConfirmRequired, this, &CLoafCore::host_key_confirm_required);
         connect(mNetwork, &CNetworkController::smbMounted, this, &CLoafCore::smb_mounted);
         connect(mPlaces, &CPlacesController::placesJsonChanged, this, &CLoafCore::places_jsonChanged);
         connect(mPlaces, &CPlacesController::frequentDirsJsonChanged, this, &CLoafCore::frequent_dirs_jsonChanged);
@@ -177,6 +181,18 @@ namespace loaf {
 
     bool CLoafCore::smbDiscoveryScanning() const {
         return mNetwork->smbDiscoveryScanning();
+    }
+
+    QString CLoafCore::rcloneRemotesJson() const {
+        return mNetwork->rcloneRemotesJson();
+    }
+
+    bool CLoafCore::rcloneAvailable() const {
+        return mNetwork->rcloneAvailable();
+    }
+
+    bool CLoafCore::rcloneScanning() const {
+        return mNetwork->rcloneScanning();
     }
 
     bool CLoafCore::busy() const {
@@ -646,6 +662,10 @@ namespace loaf {
         return mNetwork->saveProfile(id, protocol, name, server, share, username, domain, port, ssl);
     }
 
+    QString CLoafCore::save_rclone_profile(const QString& id, const QString& name, const QString& remote, const QString& subpath, const QString& vfsCacheMode) {
+        return mNetwork->saveRcloneProfile(id, name, remote, subpath, vfsCacheMode);
+    }
+
     void CLoafCore::remove_network_profile(const QString& id) {
         mNetwork->removeProfile(id);
     }
@@ -656,6 +676,10 @@ namespace loaf {
 
     void CLoafCore::connect_network_auth(const QString& id, const QString& password, bool remember, bool asGuest) {
         mNetwork->connectProfileWithAuth(id, password, remember, asGuest);
+    }
+
+    void CLoafCore::connect_network_trust_host_key(const QString& id, const QString& password, bool remember) {
+        mNetwork->connectProfileTrustHostKey(id, password, remember);
     }
 
     void CLoafCore::disconnect_network(const QString& id) {
@@ -680,6 +704,14 @@ namespace loaf {
 
     void CLoafCore::unignore_smb_server(const QString& server) {
         mNetwork->unignoreSmbServer(server);
+    }
+
+    void CLoafCore::refresh_rclone_remotes() {
+        mNetwork->refreshRcloneRemotes();
+    }
+
+    QString CLoafCore::add_rclone_remote(const QString& remoteName, const QString& remoteType) {
+        return mNetwork->addRcloneRemote(remoteName, remoteType);
     }
 
     void CLoafCore::start_share(const QString& pathsJson) {

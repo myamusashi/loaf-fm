@@ -95,8 +95,9 @@ Loaf dynamically links against `libqrencode` for generating QR codes for P2P sha
 Loaf integrates with standard Linux command-line utilities wrapped via `flake.nix` or installed on the host system:
 - `7zip` / `p7zip` & `zip`: archive browsing, creation, and extraction (LGPL / Info-ZIP)
 - `util-linux` (`lsblk`) & `udisks2`: disk drive management via D-Bus (GPL-2.0-or-later / LGPL-2.0-or-later)
-- `glib` (`gio`, `gsettings`): network mounts and desktop theme queries (LGPL-2.1-or-later)
+- `glib` (`gio`, `gsettings`): network mounts (SMB, WebDAV, SFTP, FTP/FTPS, MTP) and desktop theme queries (LGPL-2.1-or-later)
 - `libsecret` (`secret-tool`): keyring credential storage (LGPL-2.1-or-later)
+- `rclone` & `fuse3` (`fusermount3`): optional Rclone cloud storage FUSE mounts (MIT / GPL-2.0-or-later)
 - `exiftool`: optional extended file metadata columns
 - `cloudflared`: optional P2P share tunnel
 - `xdg-utils`: default application launching (MIT)

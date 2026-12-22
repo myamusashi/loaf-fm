@@ -340,10 +340,20 @@ namespace loaf {
     }
 
     std::vector<std::string> CNetworkKeyring::keyringAttributes(const SNetworkProfile& profile) {
+        if (profile.protocol == ENetworkProtocol::Rclone)
+            return {};
         const auto [host, hostPort]             = CNetworkService::splitServer(profile.server);
         const std::optional<std::uint16_t> port = profile.port ? profile.port : hostPort;
-        std::vector<std::string>           args{
-            "xdg:schema", std::string(kGvfsSchema), "server", std::string(host), "protocol", profile.protocol == ENetworkProtocol::Smb ? "smb" : "http",
+        std::string                        protoStr;
+        switch (profile.protocol) {
+            case ENetworkProtocol::Smb: protoStr = "smb"; break;
+            case ENetworkProtocol::Webdav: protoStr = "http"; break;
+            case ENetworkProtocol::Sftp: protoStr = "sftp"; break;
+            case ENetworkProtocol::Ftp: protoStr = "ftp"; break;
+            case ENetworkProtocol::Rclone: return {};
+        }
+        std::vector<std::string> args{
+            "xdg:schema", std::string(kGvfsSchema), "server", std::string(host), "protocol", std::move(protoStr),
         };
         const std::string username = trimCopy(profile.username);
         if (!username.empty()) {
@@ -365,6 +375,8 @@ namespace loaf {
     }
 
     std::optional<std::string> CNetworkKeyring::lookupPassword(const SNetworkProfile& profile) {
+        if (profile.protocol == ENetworkProtocol::Rclone)
+            return std::nullopt;
         registerSecretMetaTypes();
         QDBusConnection bus = QDBusConnection::sessionBus();
         if (!bus.isConnected())
@@ -405,7 +417,7 @@ namespace loaf {
     }
 
     bool CNetworkKeyring::storePassword(const SNetworkProfile& profile, std::string_view password) {
-        if (password.empty())
+        if (password.empty() || profile.protocol == ENetworkProtocol::Rclone)
             return false;
         registerSecretMetaTypes();
         QDBusConnection bus = QDBusConnection::sessionBus();
@@ -456,6 +468,11 @@ namespace loaf {
     }
 
     void CNetworkKeyring::startLookupPassword(const SNetworkProfile& profile, std::move_only_function<void(std::optional<std::string>)> onFinished) {
+        if (profile.protocol == ENetworkProtocol::Rclone) {
+            if (onFinished)
+                onFinished(std::nullopt);
+            return;
+        }
         registerSecretMetaTypes();
         const TSecretAttributes attrs = buildAttributeMap(profile);
         runOnMainThread([attrs, onFinished = std::move(onFinished)]() mutable {
@@ -553,7 +570,7 @@ namespace loaf {
     }
 
     void CNetworkKeyring::startStorePassword(const SNetworkProfile& profile, std::string_view password, std::move_only_function<void(bool)> onFinished) {
-        if (password.empty()) {
+        if (password.empty() || profile.protocol == ENetworkProtocol::Rclone) {
             if (onFinished)
                 onFinished(false);
             return;

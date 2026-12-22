@@ -214,6 +214,7 @@ namespace loaf {
                 o.insert(QStringLiteral("domain"), QString::fromStdString(prof.domain));
                 o.insert(QStringLiteral("port"), prof.port ? static_cast<int>(*prof.port) : 0);
                 o.insert(QStringLiteral("ssl"), prof.ssl);
+                o.insert(QStringLiteral("vfs_cache_mode"), QString::fromStdString(prof.vfsCacheMode));
                 o.insert(QStringLiteral("icon"), QString::fromLatin1(prof.protocolIcon()));
                 o.insert(QStringLiteral("system_icon"), QStringLiteral("network-server-symbolic"));
                 o.insert(QStringLiteral("kind"), prof.protocol == ENetworkProtocol::Smb ? QStringLiteral("smb") : QStringLiteral("network"));

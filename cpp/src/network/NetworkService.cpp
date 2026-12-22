@@ -5,6 +5,7 @@
 #include "../core/MountUriUtil.hpp"
 #include "../core/Util.hpp"
 #include "NetworkKeyring.hpp"
+#include "RcloneService.hpp"
 
 #include "qcoreapplication.h"
 #include "qelapsedtimer.h"
@@ -161,15 +162,49 @@ namespace loaf {
     }
 
     std::string_view SNetworkProfile::protocolStr() const {
-        return protocol == ENetworkProtocol::Smb ? "smb" : "webdav";
+        switch (protocol) {
+            case ENetworkProtocol::Smb: return "smb";
+            case ENetworkProtocol::Webdav: return "webdav";
+            case ENetworkProtocol::Sftp: return "sftp";
+            case ENetworkProtocol::Ftp: return "ftp";
+            case ENetworkProtocol::Rclone: return "rclone";
+        }
+        return "smb";
     }
 
     std::string_view SNetworkProfile::protocolDisplayName() const {
-        return protocol == ENetworkProtocol::Smb ? "SMB / CIFS" : "WebDAV";
+        switch (protocol) {
+            case ENetworkProtocol::Smb: return "SMB / CIFS";
+            case ENetworkProtocol::Webdav: return "WebDAV";
+            case ENetworkProtocol::Sftp: return "SFTP (SSH)";
+            case ENetworkProtocol::Ftp: return "FTP / FTPS";
+            case ENetworkProtocol::Rclone: return "Rclone";
+        }
+        return "SMB / CIFS";
     }
 
     std::string_view SNetworkProfile::protocolIcon() const {
-        return protocol == ENetworkProtocol::Smb ? "network" : "globe";
+        switch (protocol) {
+            case ENetworkProtocol::Smb: return "network";
+            case ENetworkProtocol::Webdav: return "globe";
+            case ENetworkProtocol::Sftp: return "folder-simple-lock";
+            case ENetworkProtocol::Ftp: return "swap";
+            case ENetworkProtocol::Rclone: return "cloud";
+        }
+        return "network";
+    }
+
+    ENetworkProtocol CNetworkService::parseProtocol(std::string_view value) {
+        const std::string lower = toLowerCopy(trimView(value));
+        if (lower == "webdav")
+            return ENetworkProtocol::Webdav;
+        if (lower == "sftp")
+            return ENetworkProtocol::Sftp;
+        if (lower == "ftp" || lower == "ftps")
+            return ENetworkProtocol::Ftp;
+        if (lower == "rclone")
+            return ENetworkProtocol::Rclone;
+        return ENetworkProtocol::Smb;
     }
 
     std::pair<std::string_view, std::optional<std::uint16_t>> CNetworkService::splitServer(std::string_view value) {
@@ -230,6 +265,14 @@ namespace loaf {
             hostPortStr = host;
         }
 
+        if (profile.protocol == ENetworkProtocol::Rclone) {
+            const std::string remote = CRcloneService::normalizeRemoteName(profile.server);
+            const std::string path   = percentEncodePath(trimCopy(profile.share));
+            if (path.empty())
+                return std::format("rclone://{}/", percentEncodeComponent(remote));
+            return std::format("rclone://{}/{}", percentEncodeComponent(remote), path);
+        }
+
         if (profile.protocol == ENetworkProtocol::Smb) {
             std::string       userinfo;
             const std::string domain   = trimCopy(profile.domain);
@@ -248,9 +291,16 @@ namespace loaf {
             return std::format("smb://{}{}/{}", userinfo, hostPortStr, share);
         }
 
-        const std::string_view scheme = profile.ssl ? "davs" : "dav";
-        std::string            userinfo;
-        const std::string      username = trimCopy(profile.username);
+        std::string_view scheme = "dav";
+        if (profile.protocol == ENetworkProtocol::Webdav)
+            scheme = profile.ssl ? "davs" : "dav";
+        else if (profile.protocol == ENetworkProtocol::Sftp)
+            scheme = "sftp";
+        else if (profile.protocol == ENetworkProtocol::Ftp)
+            scheme = profile.ssl ? "ftps" : "ftp";
+
+        std::string       userinfo;
+        const std::string username = trimCopy(profile.username);
         if (!username.empty())
             userinfo = percentEncodeComponent(username) + "@";
         std::string path = trimCopy(profile.share);
@@ -290,12 +340,21 @@ namespace loaf {
     }
 
     EGioPrompt CNetworkService::matchGioPrompt(std::string_view tail) {
+        const std::string fullLower = toLowerCopy(tail);
         if (const std::size_t nl = tail.find_last_of("\r\n"); nl != std::string_view::npos)
             tail = tail.substr(nl + 1);
         const std::string_view trimmed = trimView(tail);
-        if (trimmed.empty() || !trimmed.ends_with(':'))
+        if (trimmed.empty())
             return EGioPrompt::None;
-        const std::string lower = toLowerCopy(trimmed);
+        const std::string lower           = toLowerCopy(trimmed);
+        const bool        mentionsHostKey = fullLower.find("identity of the remote computer") != std::string::npos || fullLower.find("authenticity of host") != std::string::npos ||
+            fullLower.find("host key") != std::string::npos || fullLower.find("log in anyway") != std::string::npos;
+        if (mentionsHostKey && (lower.starts_with("choice") || lower.find("(yes/no") != std::string::npos || lower.ends_with("?")))
+            return EGioPrompt::HostKeyConfirm;
+        if (!trimmed.ends_with(':'))
+            return EGioPrompt::None;
+        if (lower.find("passphrase") != std::string::npos)
+            return EGioPrompt::Passphrase;
         if (lower == "user:" || lower.starts_with("user [") || lower.starts_with("user("))
             return EGioPrompt::Username;
         if (lower == "domain:" || lower.starts_with("domain [") || lower.starts_with("domain("))
@@ -308,9 +367,10 @@ namespace loaf {
     bool CNetworkService::isMountAuthError(std::string_view combinedOutput) {
         const std::string errLower = toLowerCopy(combinedOutput);
         return errLower.find("permission denied") != std::string::npos || errLower.find("access denied") != std::string::npos ||
-            errLower.find("authentication") != std::string::npos || errLower.find("logon failure") != std::string::npos || errLower.find("unauthorized") != std::string::npos ||
-            errLower.find("password") != std::string::npos || errLower.find("401") != std::string::npos || errLower.find("mount failed: invalid argument") != std::string::npos ||
-            errLower.find("failed to mount windows share: invalid argument") != std::string::npos;
+            errLower.find("authentication") != std::string::npos || errLower.find("logon failure") != std::string::npos || errLower.find("login failed") != std::string::npos ||
+            errLower.find("login incorrect") != std::string::npos || errLower.find("530") != std::string::npos || errLower.find("unauthorized") != std::string::npos ||
+            errLower.find("password") != std::string::npos || errLower.find("passphrase") != std::string::npos || errLower.find("401") != std::string::npos ||
+            errLower.find("mount failed: invalid argument") != std::string::npos || errLower.find("failed to mount windows share: invalid argument") != std::string::npos;
     }
 
     SNetworkProfile CNetworkService::buildGuestProfile(const SNetworkProfile& profile) {
@@ -321,13 +381,112 @@ namespace loaf {
         return guest;
     }
 
-    std::string CNetworkService::unmountTarget(const SNetworkProfile& profile) {
-        if (const auto mp = findMountPoint(profile)) {
-            const std::string gvfs  = gvfsDir().string();
-            const std::string mpStr = mp->string();
-            if (mpStr.starts_with(gvfs) && mpStr.size() > gvfs.size() && mpStr[gvfs.size()] == '/')
-                return mpStr;
+    namespace {
+
+        std::optional<std::filesystem::path> resolveSafeSubpath(const std::filesystem::path& base, std::string_view subpath) {
+            std::string_view clean = trimView(subpath);
+            while (!clean.empty() && clean.front() == '/')
+                clean.remove_prefix(1);
+            while (!clean.empty() && clean.back() == '/')
+                clean.remove_suffix(1);
+            if (clean.empty())
+                return base;
+            std::filesystem::path out   = base;
+            std::size_t           start = 0;
+            while (start <= clean.size()) {
+                std::size_t slash = clean.find('/', start);
+                if (slash == std::string_view::npos)
+                    slash = clean.size();
+                const std::string_view part = clean.substr(start, slash - start);
+                if (part == "..")
+                    return std::nullopt;
+                if (!part.empty() && part != ".")
+                    out /= part;
+                if (slash == clean.size())
+                    break;
+                start = slash + 1;
+            }
+            return out;
         }
+
+        std::optional<std::filesystem::path> findGvfsMountRoot(const SNetworkProfile& profile) {
+            const auto [rawHost, hostPort]               = CNetworkService::splitServer(profile.server);
+            const std::string                  host      = CNetworkService::normalizedServer(rawHost);
+            const std::optional<std::uint16_t> port      = profile.port ? profile.port : hostPort;
+            const std::string                  user      = trimCopy(profile.username);
+            std::string                        wantShare = trimCopy(profile.share);
+            while (!wantShare.empty() && wantShare.front() == '/')
+                wantShare.erase(wantShare.begin());
+            while (!wantShare.empty() && wantShare.back() == '/')
+                wantShare.pop_back();
+
+            std::error_code ec;
+            const auto      gdir = gvfsDir();
+            if (!std::filesystem::is_directory(gdir, ec))
+                return std::nullopt;
+
+            for (const auto& entry : std::filesystem::directory_iterator(gdir, ec)) {
+                const std::string fname = entry.path().filename().string();
+                if (profile.protocol == ENetworkProtocol::Smb) {
+                    const auto parsed = CNetworkService::parseSmbMountEntry(fname);
+                    if (!parsed)
+                        continue;
+                    if (CNetworkService::normalizedServer(parsed->server) != host)
+                        continue;
+                    if (!wantShare.empty() && !eqIgnoreCase(parsed->share, wantShare) && !eqIgnoreCase(CNetworkService::percentDecode(parsed->share), wantShare))
+                        continue;
+                    if (port && parsed->port && *port != *parsed->port)
+                        continue;
+                    return entry.path();
+                }
+                if (profile.protocol == ENetworkProtocol::Webdav) {
+                    const auto parsed = CNetworkService::parseDavMountEntry(fname);
+                    if (!parsed)
+                        continue;
+                    if (CNetworkService::normalizedServer(parsed->host) != host)
+                        continue;
+                    if (port && parsed->port && *port != *parsed->port)
+                        continue;
+                    return entry.path();
+                }
+                if (profile.protocol == ENetworkProtocol::Sftp) {
+                    const auto parsed = CNetworkService::parseSftpMountEntry(fname);
+                    if (!parsed)
+                        continue;
+                    if (CNetworkService::normalizedServer(parsed->host) != host)
+                        continue;
+                    if (port && parsed->port && *port != *parsed->port)
+                        continue;
+                    if (!user.empty() && !parsed->user.empty() && parsed->user != user)
+                        continue;
+                    return entry.path();
+                }
+                if (profile.protocol == ENetworkProtocol::Ftp) {
+                    const auto parsed = CNetworkService::parseFtpMountEntry(fname);
+                    if (!parsed)
+                        continue;
+                    if (CNetworkService::normalizedServer(parsed->host) != host)
+                        continue;
+                    if (port && parsed->port && *port != *parsed->port)
+                        continue;
+                    if (!user.empty() && !parsed->user.empty() && parsed->user != user)
+                        continue;
+                    return entry.path();
+                }
+            }
+            return std::nullopt;
+        }
+
+    } // namespace
+
+    std::string CNetworkService::unmountTarget(const SNetworkProfile& profile) {
+        if (profile.protocol == ENetworkProtocol::Rclone) {
+            if (const auto mp = CRcloneService::findMountPoint(profile))
+                return mp->string();
+            return CRcloneService::buildRemoteSpec(profile);
+        }
+        if (const auto root = findGvfsMountRoot(profile))
+            return root->string();
         return buildUri(profile);
     }
 
@@ -387,6 +546,74 @@ namespace loaf {
                     entry.prefix = std::string(val);
                 else if (key == "user")
                     entry.user = std::string(val);
+                else if (key == "port")
+                    entry.port = parsePort(val);
+            }
+            if (comma == rest.size())
+                break;
+            start = comma + 1;
+        }
+        if (entry.host.empty())
+            return std::nullopt;
+        return entry;
+    }
+
+    std::optional<SSftpMountEntry> CNetworkService::parseSftpMountEntry(std::string_view name) {
+        if (!name.starts_with("sftp:"))
+            return std::nullopt;
+        const std::string_view rest = name.substr(5);
+        SSftpMountEntry        entry;
+        std::size_t            start = 0;
+        while (start <= rest.size()) {
+            std::size_t comma = rest.find(',', start);
+            if (comma == std::string_view::npos)
+                comma = rest.size();
+            const std::string_view part = rest.substr(start, comma - start);
+            if (const std::size_t eq = part.find('='); eq != std::string_view::npos) {
+                const std::string_view key = part.substr(0, eq);
+                const std::string_view val = part.substr(eq + 1);
+                if (key == "host")
+                    entry.host = std::string(val);
+                else if (key == "user")
+                    entry.user = std::string(val);
+                else if (key == "port")
+                    entry.port = parsePort(val);
+            }
+            if (comma == rest.size())
+                break;
+            start = comma + 1;
+        }
+        if (entry.host.empty())
+            return std::nullopt;
+        return entry;
+    }
+
+    std::optional<SFtpMountEntry> CNetworkService::parseFtpMountEntry(std::string_view name) {
+        std::string_view rest;
+        SFtpMountEntry   entry;
+        if (name.starts_with("ftps:")) {
+            entry.ssl = true;
+            rest      = name.substr(5);
+        } else if (name.starts_with("ftp:")) {
+            rest = name.substr(4);
+        } else {
+            return std::nullopt;
+        }
+        std::size_t start = 0;
+        while (start <= rest.size()) {
+            std::size_t comma = rest.find(',', start);
+            if (comma == std::string_view::npos)
+                comma = rest.size();
+            const std::string_view part = rest.substr(start, comma - start);
+            if (const std::size_t eq = part.find('='); eq != std::string_view::npos) {
+                const std::string_view key = part.substr(0, eq);
+                const std::string_view val = part.substr(eq + 1);
+                if (key == "host")
+                    entry.host = std::string(val);
+                else if (key == "user")
+                    entry.user = std::string(val);
+                else if (key == "ssl")
+                    entry.ssl = eqIgnoreCase(val, "true");
                 else if (key == "port")
                     entry.port = parsePort(val);
             }
@@ -481,56 +708,50 @@ namespace loaf {
             if (!trimCopy(dav->host).empty())
                 return dav->host;
         }
+        if (const auto sftp = parseSftpMountEntry(mountDir)) {
+            if (!trimCopy(sftp->host).empty())
+                return sftp->host;
+        }
+        if (const auto ftp = parseFtpMountEntry(mountDir)) {
+            if (!trimCopy(ftp->host).empty())
+                return ftp->host;
+        }
         return std::nullopt;
     }
 
     std::optional<std::filesystem::path> CNetworkService::findMountPoint(const SNetworkProfile& profile) {
-        const auto [rawHost, hostPort]               = splitServer(profile.server);
-        const std::string                  host      = normalizedServer(rawHost);
-        const std::optional<std::uint16_t> port      = profile.port ? profile.port : hostPort;
-        std::string                        wantShare = trimCopy(profile.share);
-        while (!wantShare.empty() && wantShare.front() == '/')
-            wantShare.erase(wantShare.begin());
-        while (!wantShare.empty() && wantShare.back() == '/')
-            wantShare.pop_back();
+        if (profile.protocol == ENetworkProtocol::Rclone)
+            return CRcloneService::findMountPoint(profile);
 
-        std::error_code ec;
-        const auto      gdir = gvfsDir();
-        if (std::filesystem::is_directory(gdir, ec)) {
-            for (const auto& entry : std::filesystem::directory_iterator(gdir, ec)) {
-                const std::string fname = entry.path().filename().string();
-                if (profile.protocol == ENetworkProtocol::Smb) {
-                    const auto parsed = parseSmbMountEntry(fname);
-                    if (!parsed)
-                        continue;
-                    if (normalizedServer(parsed->server) != host)
-                        continue;
-                    if (!wantShare.empty() && !eqIgnoreCase(parsed->share, wantShare) && !eqIgnoreCase(percentDecode(parsed->share), wantShare))
-                        continue;
-                    if (port && parsed->port && *port != *parsed->port)
-                        continue;
-                    return entry.path();
+        if (const auto root = findGvfsMountRoot(profile)) {
+            if ((profile.protocol == ENetworkProtocol::Sftp || profile.protocol == ENetworkProtocol::Ftp) && !trimCopy(profile.share).empty()) {
+                if (const auto sub = resolveSafeSubpath(*root, profile.share)) {
+                    std::error_code ec;
+                    if (std::filesystem::is_directory(*sub, ec) && !ec)
+                        return sub;
                 }
-                const auto parsed = parseDavMountEntry(fname);
-                if (!parsed)
-                    continue;
-                if (normalizedServer(parsed->host) != host)
-                    continue;
-                if (port && parsed->port && *port != *parsed->port)
-                    continue;
-                return entry.path();
             }
+            return root;
         }
 
-        if (profile.protocol == ENetworkProtocol::Smb && !wantShare.empty()) {
-            const std::string mounts = readProcMounts();
-            std::size_t       pos    = 0;
-            while (pos < mounts.size()) {
-                const std::size_t      nl   = mounts.find('\n', pos);
-                const std::string_view line = (nl == std::string::npos) ? std::string_view(mounts).substr(pos) : std::string_view(mounts).substr(pos, nl - pos);
-                pos                         = (nl == std::string::npos) ? mounts.size() : nl + 1;
-                if (const auto mp = parseCifsMountLine(line, host, wantShare))
-                    return mp;
+        if (profile.protocol == ENetworkProtocol::Smb) {
+            const auto [rawHost, _]     = splitServer(profile.server);
+            const std::string host      = normalizedServer(rawHost);
+            std::string       wantShare = trimCopy(profile.share);
+            while (!wantShare.empty() && wantShare.front() == '/')
+                wantShare.erase(wantShare.begin());
+            while (!wantShare.empty() && wantShare.back() == '/')
+                wantShare.pop_back();
+            if (!wantShare.empty()) {
+                const std::string mounts = readProcMounts();
+                std::size_t       pos    = 0;
+                while (pos < mounts.size()) {
+                    const std::size_t      nl   = mounts.find('\n', pos);
+                    const std::string_view line = (nl == std::string::npos) ? std::string_view(mounts).substr(pos) : std::string_view(mounts).substr(pos, nl - pos);
+                    pos                         = (nl == std::string::npos) ? mounts.size() : nl + 1;
+                    if (const auto mp = parseCifsMountLine(line, host, wantShare))
+                        return mp;
+                }
             }
         }
         return std::nullopt;
@@ -545,14 +766,27 @@ namespace loaf {
             std::string username;
             std::string domain;
             std::string password;
-            int         timeoutMs = 15000;
+            int         timeoutMs    = 15000;
+            bool        trustHostKey = false;
         };
 
         struct SGioAttemptResult {
-            bool        ok       = false;
-            bool        authFail = false;
-            std::string stdoutText;
-            std::string stderrText;
+            bool        ok              = false;
+            bool        authFail        = false;
+            std::string stdoutText      = {};
+            std::string stderrText      = {};
+            bool        hostKeyPrompted = false;
+            std::string hostKeyMessage  = {};
+        };
+
+        struct SGioPromptState {
+            std::string promptBuf;
+            int         passwordSent          = 0;
+            int         hostKeySent           = 0;
+            int         promptCount           = 0;
+            bool        rejectedAfterPassword = false;
+            bool        hostKeyPrompted       = false;
+            std::string hostKeyMessage;
         };
 
         SNetworkProfile buildAnonymousProfile(const SNetworkProfile& profile) {
@@ -562,21 +796,43 @@ namespace loaf {
             return anon;
         }
 
-        void handleInteractivePromptChunk(QProcess* proc, std::string& promptBuf, int& passwordSent, int& promptCount, bool& rejectedAfterPassword, const SGioMountAttempt& attempt,
-                                          std::string_view chunk) {
-            if (proc == nullptr || attempt.anonymous || chunk.empty())
+        void handleInteractivePromptChunk(QProcess* proc, SGioPromptState& st, const SGioMountAttempt& attempt, std::string_view chunk) {
+            if (proc == nullptr || chunk.empty())
                 return;
-            promptBuf.append(chunk.data(), chunk.size());
-            if (promptBuf.size() > 4096)
-                promptBuf.erase(0, promptBuf.size() - 1024);
+            st.promptBuf.append(chunk.data(), chunk.size());
+            if (st.promptBuf.size() > 4096)
+                st.promptBuf.erase(0, st.promptBuf.size() - 1024);
 
-            const EGioPrompt prompt = CNetworkService::matchGioPrompt(promptBuf);
+            const EGioPrompt prompt = CNetworkService::matchGioPrompt(st.promptBuf);
             if (prompt == EGioPrompt::None)
                 return;
 
-            promptBuf.clear();
-            if (++promptCount > 8) {
-                rejectedAfterPassword = true;
+            if (prompt == EGioPrompt::HostKeyConfirm) {
+                const std::string captured = trimCopy(st.promptBuf);
+                st.promptBuf.clear();
+                if (attempt.trustHostKey && st.hostKeySent == 0) {
+                    ++st.hostKeySent;
+                    const std::string lower = toLowerCopy(captured);
+                    const QByteArray  reply = (lower.find("choice") != std::string::npos) ? QByteArray("1\n") : QByteArray("yes\n");
+                    proc->write(reply);
+                    return;
+                }
+                st.hostKeyPrompted = true;
+                st.hostKeyMessage  = captured;
+                proc->closeWriteChannel();
+                const qint64 pid = proc->processId();
+                if (pid > 0)
+                    (void)::kill(-static_cast<pid_t>(pid), SIGKILL);
+                proc->kill();
+                return;
+            }
+
+            if (attempt.anonymous)
+                return;
+
+            st.promptBuf.clear();
+            if (++st.promptCount > 8) {
+                st.rejectedAfterPassword = true;
                 proc->closeWriteChannel();
                 return;
             }
@@ -589,14 +845,14 @@ namespace loaf {
                 QByteArray line = QByteArray::fromStdString(attempt.domain);
                 line.append('\n');
                 proc->write(line);
-            } else if (prompt == EGioPrompt::Password) {
-                if (passwordSent == 0) {
-                    ++passwordSent;
+            } else if (prompt == EGioPrompt::Password || prompt == EGioPrompt::Passphrase) {
+                if (st.passwordSent == 0) {
+                    ++st.passwordSent;
                     QByteArray line = QByteArray::fromStdString(attempt.password);
                     line.append('\n');
                     proc->write(line);
                 } else {
-                    rejectedAfterPassword = true;
+                    st.rejectedAfterPassword = true;
                     proc->closeWriteChannel();
                 }
             }
@@ -624,13 +880,10 @@ namespace loaf {
             if (attempt.anonymous)
                 proc.closeWriteChannel();
 
-            std::string   stdoutAll;
-            std::string   stderrAll;
-            std::string   promptBuf;
-            int           passwordSent          = 0;
-            int           promptCount           = 0;
-            bool          rejectedAfterPassword = false;
-            QElapsedTimer timer;
+            std::string     stdoutAll;
+            std::string     stderrAll;
+            SGioPromptState promptState;
+            QElapsedTimer   timer;
             timer.start();
 
             auto drain = [&]() {
@@ -638,13 +891,13 @@ namespace loaf {
                 if (!outChunk.isEmpty()) {
                     const std::string_view sv(outChunk.constData(), static_cast<std::size_t>(outChunk.size()));
                     stdoutAll.append(sv.data(), sv.size());
-                    handleInteractivePromptChunk(&proc, promptBuf, passwordSent, promptCount, rejectedAfterPassword, attempt, sv);
+                    handleInteractivePromptChunk(&proc, promptState, attempt, sv);
                 }
                 const QByteArray errChunk = proc.readAllStandardError();
                 if (!errChunk.isEmpty()) {
                     const std::string_view sv(errChunk.constData(), static_cast<std::size_t>(errChunk.size()));
                     stderrAll.append(sv.data(), sv.size());
-                    handleInteractivePromptChunk(&proc, promptBuf, passwordSent, promptCount, rejectedAfterPassword, attempt, sv);
+                    handleInteractivePromptChunk(&proc, promptState, attempt, sv);
                 }
             };
 
@@ -657,16 +910,16 @@ namespace loaf {
                     proc.kill();
                     proc.waitForFinished(1000);
                     drain();
-                    return {false, rejectedAfterPassword, stdoutAll, "Command timed out"};
+                    return {false, promptState.rejectedAfterPassword, stdoutAll, "Command timed out", promptState.hostKeyPrompted, promptState.hostKeyMessage};
                 }
                 (void)proc.waitForReadyRead(static_cast<int>(std::min<qint64>(remaining, 150)));
                 drain();
             }
             drain();
 
-            const bool ok       = proc.exitStatus() == QProcess::NormalExit && proc.exitCode() == 0;
-            const bool authFail = !ok && (rejectedAfterPassword || CNetworkService::isMountAuthError(stderrAll + " " + stdoutAll));
-            return {ok, authFail, stdoutAll, stderrAll};
+            const bool ok       = !promptState.hostKeyPrompted && proc.exitStatus() == QProcess::NormalExit && proc.exitCode() == 0;
+            const bool authFail = !ok && !promptState.hostKeyPrompted && (promptState.rejectedAfterPassword || CNetworkService::isMountAuthError(stderrAll + " " + stdoutAll));
+            return {ok, authFail, stdoutAll, stderrAll, promptState.hostKeyPrompted, promptState.hostKeyMessage};
         }
 
         class CGioMountRunner : public QObject {
@@ -764,13 +1017,13 @@ namespace loaf {
                 if (!outChunk.isEmpty()) {
                     const std::string_view sv(outChunk.constData(), static_cast<std::size_t>(outChunk.size()));
                     mStdout.append(sv.data(), sv.size());
-                    handleInteractivePromptChunk(mProcess, mPromptBuf, mPasswordSent, mPromptCount, mRejectedAfterPassword, mAttempt, sv);
+                    handleInteractivePromptChunk(mProcess, mPromptState, mAttempt, sv);
                 }
                 const QByteArray errChunk = mProcess->readAllStandardError();
                 if (!errChunk.isEmpty()) {
                     const std::string_view sv(errChunk.constData(), static_cast<std::size_t>(errChunk.size()));
                     mStderr.append(sv.data(), sv.size());
-                    handleInteractivePromptChunk(mProcess, mPromptBuf, mPasswordSent, mPromptCount, mRejectedAfterPassword, mAttempt, sv);
+                    handleInteractivePromptChunk(mProcess, mPromptState, mAttempt, sv);
                 }
             }
 
@@ -785,10 +1038,12 @@ namespace loaf {
                     errText = fallbackErr;
                 else if (mTimedOut && errText.empty())
                     errText = "Command timed out";
-                const bool authFail = !ok && (mRejectedAfterPassword || CNetworkService::isMountAuthError(errText + " " + mStdout));
-                auto       cb       = std::move(mCallback);
+                const bool hostKeyPrompted = mPromptState.hostKeyPrompted;
+                const bool finalOk         = ok && !hostKeyPrompted;
+                const bool authFail        = !finalOk && !hostKeyPrompted && (mPromptState.rejectedAfterPassword || CNetworkService::isMountAuthError(errText + " " + mStdout));
+                auto       cb              = std::move(mCallback);
                 if (cb)
-                    cb(SGioAttemptResult{ok, authFail, std::move(mStdout), std::move(errText)});
+                    cb(SGioAttemptResult{finalOk, authFail, std::move(mStdout), std::move(errText), hostKeyPrompted, std::move(mPromptState.hostKeyMessage)});
                 deleteLater();
             }
 
@@ -798,46 +1053,46 @@ namespace loaf {
             QTimer*                                          mTimer   = nullptr;
             std::string                                      mStdout;
             std::string                                      mStderr;
-            std::string                                      mPromptBuf;
-            int                                              mPasswordSent          = 0;
-            int                                              mPromptCount           = 0;
-            bool                                             mRejectedAfterPassword = false;
-            bool                                             mTimedOut              = false;
-            bool                                             mFinished              = false;
+            SGioPromptState                                  mPromptState;
+            bool                                             mTimedOut = false;
+            bool                                             mFinished = false;
         };
 
         std::vector<SGioMountAttempt> buildMountAttempts(const SNetworkProfile& profile, const std::string& resolvedPw, bool hasExplicitPw, EMountAuthMode mode,
-                                                         const QString& gioProgram) {
+                                                         const QString& gioProgram, bool trustHostKey) {
             std::vector<SGioMountAttempt> attempts;
             const std::string             user   = trimCopy(profile.username);
             const std::string             domain = trimCopy(profile.domain);
+            const bool                    isSftp = (profile.protocol == ENetworkProtocol::Sftp);
 
-            if (mode == EMountAuthMode::Guest) {
+            if (mode == EMountAuthMode::Guest && !isSftp) {
                 const SNetworkProfile anon = buildAnonymousProfile(profile);
-                attempts.push_back(SGioMountAttempt{gioProgram, QString::fromStdString(CNetworkService::buildUri(anon)), true, {}, {}, {}});
+                attempts.push_back(SGioMountAttempt{gioProgram, QString::fromStdString(CNetworkService::buildUri(anon)), true, {}, {}, {}, 15000, trustHostKey});
                 if (profile.protocol == ENetworkProtocol::Smb) {
                     const SNetworkProfile guest = CNetworkService::buildGuestProfile(profile);
-                    attempts.push_back(SGioMountAttempt{gioProgram, QString::fromStdString(CNetworkService::buildUri(guest)), false, guest.username, guest.domain, {}});
+                    attempts.push_back(
+                        SGioMountAttempt{gioProgram, QString::fromStdString(CNetworkService::buildUri(guest)), false, guest.username, guest.domain, {}, 15000, trustHostKey});
                 }
                 return attempts;
             }
 
             if (mode == EMountAuthMode::ExplicitPassword || hasExplicitPw || !resolvedPw.empty()) {
-                attempts.push_back(SGioMountAttempt{gioProgram, QString::fromStdString(CNetworkService::buildUri(profile)), false, user, domain, resolvedPw});
+                attempts.push_back(SGioMountAttempt{gioProgram, QString::fromStdString(CNetworkService::buildUri(profile)), false, user, domain, resolvedPw, 15000, trustHostKey});
                 return attempts;
             }
 
-            if (user.empty()) {
-                attempts.push_back(SGioMountAttempt{gioProgram, QString::fromStdString(CNetworkService::buildUri(profile)), true, {}, {}, {}});
+            if (user.empty() && !isSftp) {
+                attempts.push_back(SGioMountAttempt{gioProgram, QString::fromStdString(CNetworkService::buildUri(profile)), true, {}, {}, {}, 15000, trustHostKey});
                 if (profile.protocol == ENetworkProtocol::Smb) {
                     const SNetworkProfile guest = CNetworkService::buildGuestProfile(profile);
-                    attempts.push_back(SGioMountAttempt{gioProgram, QString::fromStdString(CNetworkService::buildUri(guest)), false, guest.username, guest.domain, {}});
+                    attempts.push_back(
+                        SGioMountAttempt{gioProgram, QString::fromStdString(CNetworkService::buildUri(guest)), false, guest.username, guest.domain, {}, 15000, trustHostKey});
                 }
                 return attempts;
             }
 
-            // Username configured with no stored password: try empty password first before prompting.
-            attempts.push_back(SGioMountAttempt{gioProgram, QString::fromStdString(CNetworkService::buildUri(profile)), false, user, domain, {}});
+            // SFTP (with or without explicit username) tries SSH keys/agent first; other protocols with a username try empty password first before prompting.
+            attempts.push_back(SGioMountAttempt{gioProgram, QString::fromStdString(CNetworkService::buildUri(profile)), false, user, domain, {}, 15000, trustHostKey});
             return attempts;
         }
 
@@ -860,6 +1115,14 @@ namespace loaf {
                 current,
                 [profile = std::move(profile), attempts = std::move(attempts), idx, resolvedPw = std::move(resolvedPw), hasExplicitPw, remember,
                  onFinished = std::move(onFinished)](SGioAttemptResult res) mutable {
+                    if (res.hostKeyPrompted) {
+                        if (onFinished) {
+                            onFinished(SMountResult{
+                                false, false, {}, SMessage::key(EMessageKey::NetworkErrorSftpHostKeyRejected).toJsonString(), false, true, std::move(res.hostKeyMessage)});
+                        }
+                        return;
+                    }
+
                     if (res.ok) {
                         auto completeMount = [profile, onFinished = std::move(onFinished)](bool passwordSaveFailed) mutable {
                             const auto mp = CNetworkService::findMountPoint(profile);
@@ -898,7 +1161,10 @@ namespace loaf {
 
     } // namespace
 
-    SMountResult CNetworkService::mountProfile(const SNetworkProfile& profile, std::optional<std::string_view> password, bool remember, EMountAuthMode mode) {
+    SMountResult CNetworkService::mountProfile(const SNetworkProfile& profile, std::optional<std::string_view> password, bool remember, EMountAuthMode mode, bool trustHostKey) {
+        if (profile.protocol == ENetworkProtocol::Rclone)
+            return CRcloneService::mount(profile);
+
         if (const auto existing = findMountPoint(profile))
             return {true, false, existing->string(), {}};
 
@@ -916,11 +1182,13 @@ namespace loaf {
         }
 
         const QString     gioProgram = QString::fromStdString(gio->string());
-        const auto        attempts   = buildMountAttempts(profile, resolvedPw, hasExplicitPw, mode, gioProgram);
+        const auto        attempts   = buildMountAttempts(profile, resolvedPw, hasExplicitPw, mode, gioProgram, trustHostKey);
         SGioAttemptResult lastRes;
 
         for (std::size_t i = 0; i < attempts.size(); ++i) {
             lastRes = runGioMountSync(attempts[i]);
+            if (lastRes.hostKeyPrompted)
+                return {false, false, {}, SMessage::key(EMessageKey::NetworkErrorSftpHostKeyRejected).toJsonString(), false, true, std::move(lastRes.hostKeyMessage)};
             if (lastRes.ok) {
                 const bool passwordSaveFailed = remember && hasExplicitPw && !resolvedPw.empty() && !CNetworkKeyring::storePassword(profile, resolvedPw);
                 const auto mp                 = findMountPoint(profile);
@@ -939,6 +1207,9 @@ namespace loaf {
     }
 
     TResult<void> CNetworkService::unmountProfile(const SNetworkProfile& profile) {
+        if (profile.protocol == ENetworkProtocol::Rclone)
+            return CRcloneService::unmount(profile);
+
         const auto gio = which("gio");
         if (!gio)
             return std::unexpected(SError::notFound(SMessage::key(EMessageKey::NetworkErrorGioMissing).toJsonString()));
@@ -952,7 +1223,11 @@ namespace loaf {
     }
 
     void CNetworkService::startMountProfile(SNetworkProfile profile, std::optional<std::string> password, bool remember, std::move_only_function<void(SMountResult)> onFinished,
-                                            EMountAuthMode mode) {
+                                            EMountAuthMode mode, bool trustHostKey) {
+        if (profile.protocol == ENetworkProtocol::Rclone) {
+            CRcloneService::startMount(std::move(profile), std::move(onFinished));
+            return;
+        }
         if (const auto existing = findMountPoint(profile)) {
             if (onFinished)
                 onFinished(SMountResult{true, false, existing->string(), {}});
@@ -968,18 +1243,23 @@ namespace loaf {
         const bool    hasExplicitPw = mode != EMountAuthMode::Guest && password.has_value() && (mode == EMountAuthMode::ExplicitPassword || !password->empty());
         if (hasExplicitPw || mode != EMountAuthMode::Auto) {
             const std::string pw       = password.value_or(std::string{});
-            auto              attempts = buildMountAttempts(profile, pw, hasExplicitPw, mode, gioProgram);
+            auto              attempts = buildMountAttempts(profile, pw, hasExplicitPw, mode, gioProgram, trustHostKey);
             runMountAttemptsAsync(std::move(profile), std::move(attempts), 0, pw, hasExplicitPw, remember, std::move(onFinished));
             return;
         }
-        CNetworkKeyring::startLookupPassword(profile, [profile, remember, gioProgram, mode, onFinished = std::move(onFinished)](std::optional<std::string> cachedPw) mutable {
-            const std::string pw       = cachedPw.value_or(std::string{});
-            auto              attempts = buildMountAttempts(profile, pw, false, mode, gioProgram);
-            runMountAttemptsAsync(std::move(profile), std::move(attempts), 0, pw, false, remember, std::move(onFinished));
-        });
+        CNetworkKeyring::startLookupPassword(profile,
+                                             [profile, remember, gioProgram, mode, trustHostKey, onFinished = std::move(onFinished)](std::optional<std::string> cachedPw) mutable {
+                                                 const std::string pw       = cachedPw.value_or(std::string{});
+                                                 auto              attempts = buildMountAttempts(profile, pw, false, mode, gioProgram, trustHostKey);
+                                                 runMountAttemptsAsync(std::move(profile), std::move(attempts), 0, pw, false, remember, std::move(onFinished));
+                                             });
     }
 
     void CNetworkService::startUnmountProfile(SNetworkProfile profile, std::move_only_function<void(TResult<void>)> onFinished) {
+        if (profile.protocol == ENetworkProtocol::Rclone) {
+            CRcloneService::startUnmount(std::move(profile), std::move(onFinished));
+            return;
+        }
         const auto gio = which("gio");
         if (!gio) {
             if (onFinished)
