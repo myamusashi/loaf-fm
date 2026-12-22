@@ -23,8 +23,9 @@ ColumnLayout {
     readonly property bool matchScrollStrength: matches("scroll scrolling speed strength wheel touchpad mouse sensitivity")
     readonly property bool matchRename: matches("click rename inline single click")
     readonly property bool matchSession: matches("session restore tabs remember last folder window startup launch")
+    readonly property bool matchTerminal: matches("terminal shell integrated ghostty sync directory cd dock bottom right cursor scrollback osc52 font")
 
-    readonly property int matchCount: (searchQuery && searchQuery.trim().length > 0) ? ((matchOpenDirs ? 1 : 0) + (matchClickToOpen ? 1 : 0) + (matchArchives ? 1 : 0) + (matchQuickLook ? 1 : 0) + (matchNewWindow ? 1 : 0) + (matchDrag ? 1 : 0) + (matchScrollStrength ? 1 : 0) + (matchRename ? 1 : 0) + (matchSession ? 1 : 0)) : 0
+    readonly property int matchCount: (searchQuery && searchQuery.trim().length > 0) ? ((matchOpenDirs ? 1 : 0) + (matchClickToOpen ? 1 : 0) + (matchArchives ? 1 : 0) + (matchQuickLook ? 1 : 0) + (matchNewWindow ? 1 : 0) + (matchDrag ? 1 : 0) + (matchScrollStrength ? 1 : 0) + (matchRename ? 1 : 0) + (matchSession ? 1 : 0) + (matchTerminal ? 1 : 0)) : 0
 
     Layout.fillWidth: true
     spacing: 16
@@ -287,6 +288,189 @@ ColumnLayout {
                 checked: typeof core !== "undefined" && core ? core.get_setting("restoreSession") !== "false" : true
                 onToggled: if (typeof core !== "undefined" && core)
                     core.set_setting("restoreSession", checked ? "true" : "false")
+            }
+        }
+    }
+
+    // Integrated Terminal
+    SettingCard {
+        visible: root.matchTerminal
+        title: qsTr("Integrated Terminal")
+        subtitle: qsTr("Directory sync, dock position, cursor and scrollback")
+        icon: "terminal-window"
+
+        SettingRow {
+            icon: "arrows-left-right"
+            title: qsTr("Directory sync")
+            subtitle: qsTr("Keep the shell and active folder in sync automatically")
+
+            Loaf.Segmented {
+                segmentWidth: (typeof settingsView !== "undefined" ? settingsView.segmentWidth : 92)
+                options: [
+                    {
+                        value: "two_way",
+                        label: qsTr("Two-way"),
+                        icon: "arrows-left-right"
+                    },
+                    {
+                        value: "loaf_to_terminal",
+                        label: qsTr("Loaf → Term"),
+                        shortLabel: qsTr("One-way"),
+                        icon: "arrow-clockwise"
+                    },
+                    {
+                        value: "manual",
+                        label: qsTr("Manual"),
+                        icon: "pause"
+                    }
+                ]
+                value: theme.terminalSyncMode
+                onSelected: function (v) {
+                    theme.terminalSyncMode = v;
+                }
+            }
+        }
+
+        SettingDivider {}
+
+        SettingRow {
+            icon: "rows"
+            title: qsTr("Dock position")
+
+            Loaf.Segmented {
+                segmentWidth: (typeof settingsView !== "undefined" ? settingsView.segmentWidth : 92)
+                options: [
+                    {
+                        value: "bottom",
+                        label: qsTr("Bottom"),
+                        icon: "rows"
+                    },
+                    {
+                        value: "right",
+                        label: qsTr("Right"),
+                        icon: "columns"
+                    }
+                ]
+                value: theme.terminalDockPosition
+                onSelected: function (v) {
+                    theme.terminalDockPosition = v;
+                }
+            }
+        }
+
+        SettingDivider {}
+
+        SettingRow {
+            icon: "cursor-text"
+            title: qsTr("Cursor style")
+
+            Loaf.Segmented {
+                segmentWidth: (typeof settingsView !== "undefined" ? settingsView.segmentWidth : 92)
+                options: [
+                    {
+                        value: "bar",
+                        label: qsTr("Bar")
+                    },
+                    {
+                        value: "block",
+                        label: qsTr("Block")
+                    },
+                    {
+                        value: "underline",
+                        label: qsTr("Underline")
+                    }
+                ]
+                value: theme.terminalCursorStyle
+                onSelected: function (v) {
+                    theme.terminalCursorStyle = v;
+                }
+            }
+        }
+
+        SettingDivider {}
+
+        SettingRow {
+            icon: "sliders-horizontal"
+            title: qsTr("Terminal font size")
+            subtitle: qsTr("Uses the monospace font from Text settings")
+
+            Loaf.Slider {
+                Layout.preferredWidth: (typeof settingsView !== "undefined" && settingsView.isCompact) ? 170 : 240
+                from: 8
+                to: 28
+                stepSize: 1
+                value: theme.terminalFontSize
+                formatPercent: false
+                unit: " pt"
+                accessibleName: qsTr("Terminal font size")
+                onMoved: function (v) {
+                    theme.terminalFontSize = Math.round(v);
+                }
+            }
+        }
+
+        SettingDivider {}
+
+        SettingRow {
+            icon: "sliders-horizontal"
+            title: qsTr("Scrollback memory limit")
+
+            Loaf.Slider {
+                Layout.preferredWidth: (typeof settingsView !== "undefined" && settingsView.isCompact) ? 170 : 240
+                from: 1
+                to: 64
+                stepSize: 1
+                value: theme.terminalScrollbackMb
+                formatPercent: false
+                unit: " MB"
+                accessibleName: qsTr("Scrollback memory limit")
+                onMoved: function (v) {
+                    theme.terminalScrollbackMb = Math.round(v);
+                }
+            }
+        }
+
+        SettingDivider {}
+
+        SettingRow {
+            icon: "cursor-text"
+            title: qsTr("Blinking cursor")
+
+            Loaf.Switch {
+                checked: theme.terminalCursorBlink
+                onToggled: function (c) {
+                    theme.terminalCursorBlink = c;
+                }
+            }
+        }
+
+        SettingDivider {}
+
+        SettingRow {
+            icon: "clipboard-text"
+            title: qsTr("Allow OSC 52 clipboard writes")
+            subtitle: qsTr("Let terminal apps copy to the system clipboard")
+
+            Loaf.Switch {
+                checked: theme.terminalAllowOsc52Write
+                onToggled: function (c) {
+                    theme.terminalAllowOsc52Write = c;
+                }
+            }
+        }
+
+        SettingDivider {}
+
+        SettingRow {
+            icon: "terminal"
+            title: qsTr("Custom shell")
+            subtitle: qsTr("Leave empty to use your login shell (nu, bash, zsh, fish)")
+
+            Loaf.TextField {
+                Layout.preferredWidth: (typeof settingsView !== "undefined" && settingsView.isCompact) ? 140 : 220
+                placeholderText: qsTr("System default")
+                text: theme.terminalShell
+                onEditingFinished: theme.terminalShell = text
             }
         }
     }

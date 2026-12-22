@@ -157,7 +157,7 @@ Each format is its own viewer component so 0.6 can reuse it.
 ## Integrations & Context Actions
 - [x] **Default Applications Settings**: One row per file type in Behavior → Default Applications, each with its own app picker and a System default option. Common types (folders, text, PDF, images, video, audio, HTML, archives) are always listed; less common types appear once opened in Loaf. Archive rows show only when "Opening archives" is set to Default App.
 - [x] **Custom Terminal Emulator Selection**: User setting in Behavior → Default Applications to configure the preferred installed terminal emulator for "Open in Terminal".
-- [ ] **Integrated Terminal**: Embedded terminal panel that opens directly inside Loaf, styled to match the active theme.
+- [x] **Integrated Terminal**: Embedded terminal panel that opens directly inside Loaf, styled to match the active theme.
 - [ ] **Direct File Viewer & Editor**: In-app viewing and lightweight editing support for documents and markup (e.g. `.md`).
 - [ ] **Syncthing Integration**: Native integration with Syncthing to show folder sync status, manage shared folders, and control sync settings directly inside Loaf.
 - [~] **Device Sharing (LocalSend, KDE Connect & Bluetooth)**: Send selected files directly to local devices via LocalSend, KDE Connect, or Bluetooth file transfer. (KDE Connect done: paired devices show as drives and files can be shared to them; LocalSend and Bluetooth not yet.)
@@ -168,7 +168,7 @@ Each format is its own viewer component so 0.6 can reuse it.
 - [ ] **Git Integration**: In git repositories, display repository info/commits, and provide a Git submenu in folder context menus (Sync, Pull, Push, Open on GitHub/GitLab).
 - [x] **Nautilus Scripts Support**: Full compatibility with standard Nautilus scripts system.
 - [x] **Open as Administrator**: Root / pkexec operations support.
-- [ ] **Side Terminal Panel**: Embedded terminal panel next to previews.
+- [x] **Side Terminal Panel**: Embedded terminal panel next to previews.
 - [x] **Browse Inside Archives**: Direct archive tree navigation without extraction.
 - [x] **MTP / Android Device Support**: Native phone-over-USB storage access via KIO/KMTPd.
 - [x] **Video Thumbnails**: Extract and display video frame thumbnails in grid and list views.

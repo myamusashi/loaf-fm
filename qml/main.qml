@@ -13,6 +13,7 @@ import Loaf.Settings
 import Loaf.App
 import Loaf.App.Picker as Picker
 import Loaf.App.Sidebar as Sidebar
+import Loaf.App.Terminal as Terminal
 import Loaf.Components.Loaf as Loaf
 
 ApplicationWindow {
@@ -42,6 +43,10 @@ ApplicationWindow {
     // Settings and This PC are created the first time they're shown.
     property bool settingsOpened: false
     property bool pcOpened: false
+    property bool terminalOpened: false
+    property bool terminalVisible: false
+    property string terminalInitialDir: ""
+    readonly property bool terminalHasFocus: !!(terminalLoader.item && terminalLoader.item.terminalHasFocus)
     readonly property var pcView: pcLoader.item
     property int settingsTab: 0
     property alias isEditingPath: topToolbar.isEditingPath
@@ -426,7 +431,43 @@ ApplicationWindow {
 
     readonly property bool isAuxView: activeView === "settings" || activeView === "pc"
     readonly property bool anyModalOpen: overlayHost.anyDialogOpen || window.isEditingPath
-    readonly property bool gridKeyboardReady: activeView === "files" && !searchInput.activeFocus && !sidebar.keyboardHasFocus && !topToolbar.toolbarButtonHasFocus && !topToolbar.pathBar.inputActiveFocus && !anyModalOpen && !!activePane && activePane.renamingPath === ""
+    readonly property bool gridKeyboardReady: activeView === "files" && !searchInput.activeFocus && !sidebar.keyboardHasFocus && !topToolbar.toolbarButtonHasFocus && !topToolbar.pathBar.inputActiveFocus && !anyModalOpen && !terminalHasFocus && !!activePane && activePane.renamingPath === ""
+
+    function toggleTerminal() {
+        if (!terminalOpened) {
+            terminalInitialDir = "";
+            terminalOpened = true;
+            terminalVisible = true;
+            return;
+        }
+        terminalVisible = !terminalVisible;
+        if (terminalVisible) {
+            if (terminalLoader.item)
+                Qt.callLater(terminalLoader.item.focusTerminal);
+        } else {
+            globalKeyHandler.forceActiveFocus();
+        }
+    }
+
+    function openBuiltinTerminalIn(dir) {
+        var target = (typeof dir === "string" && dir.length > 0) ? dir : (window.engine ? window.engine.current_path : "");
+        if (!terminalOpened) {
+            terminalInitialDir = target;
+            terminalOpened = true;
+            terminalVisible = true;
+            return;
+        }
+        terminalVisible = true;
+        if (terminalLoader.item)
+            terminalLoader.item.openDirectory(target);
+    }
+
+    function closeTerminal() {
+        terminalVisible = false;
+        terminalOpened = false;
+        terminalInitialDir = "";
+        globalKeyHandler.forceActiveFocus();
+    }
     // helpers used by the panes and dialogs
 
     // Reloads the visible panes from scratch, for changes a listing diff
@@ -1387,6 +1428,7 @@ ApplicationWindow {
         hasQuickLook: window.quickLooks.length > 0
         quickLookVisible: !!(window.quickLook && window.quickLook.visible)
         propsDialogVisible: !!(window.propsDialog && window.propsDialog.visible)
+        terminalHasFocus: window.terminalHasFocus
         onCopyRequested: function (cut) {
             window.copySelection(cut);
         }
@@ -1433,6 +1475,7 @@ ApplicationWindow {
         onNewWindowRequested: core.open_new_window((window.engine.location_kind === "dir" || window.isVirtualPhoneKind(window.engine.location_kind)) ? window.engine.current_path : "")
         onNewFolderRequested: window.startNewFolder()
         onToggleSplitRequested: window.toggleSplit()
+        onToggleTerminalRequested: window.toggleTerminal()
         onToggleSidebarRequested: sidebar.expanded = !sidebar.expanded
         onZoomRequested: function (delta) {
             viewPrefs.zoom(delta);
@@ -1700,6 +1743,7 @@ ApplicationWindow {
             settingsTabLabel: window.settingsTabName()
             viewMenuOpen: overlayHost.viewMenuOpen
             emptyTrashArmed: window.emptyTrashArmed
+            terminalVisible: window.terminalVisible && window.activeView === "files"
             onBackRequested: {
                 if (engine.is_searching_everywhere) {
                     engine.clear_search();
@@ -1765,6 +1809,7 @@ ApplicationWindow {
             }
             onToggleViewModeRequested: viewPrefs.toggleView()
             onToggleViewMenuRequested: overlayHost.toggleViewMenu(topToolbar.viewAnchorItem)
+            onToggleTerminalRequested: window.toggleTerminal()
             onEmptyTrashRequested: window.confirmEmptyTrash(true)
             onTooltipShowRequested: function (anchor, text) {
                 tooltip.show(anchor, text);
@@ -1922,33 +1967,118 @@ ApplicationWindow {
                     onNewTabRequested: window.newTab((window.engine.location_kind === "dir" || window.isVirtualPhoneKind(window.engine.location_kind)) ? window.engine.current_path : "")
                 }
 
-                WorkspaceStage {
-                    id: workspaceStage
+                Item {
+                    id: stageHost
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    appTheme: theme
-                    activeView: window.activeView
-                    splitView: window.splitView
-                    activePane: window.activePane
-                    keyboardNavActive: window.keyboardNavActive
-                    keyForwardTarget: window.globalKeyHandler
-                    settingsOpened: window.settingsOpened
-                    settingsTab: window.settingsTab
-                    settingsSearchQuery: window.activeView === "settings" ? window.searchInput.text : ""
-                    pcOpened: window.pcOpened
-                    onActivePaneRequested: function (p) {
-                        window.setActivePane(p);
+
+                    readonly property bool showTerminalDock: window.terminalVisible && window.activeView === "files"
+                    readonly property bool dockRight: theme.terminalDockPosition === "right"
+                    readonly property real dockGap: 12
+                    readonly property real maxDockSize: dockRight ? Math.max(220, Math.round(width * 0.62)) : Math.max(160, Math.round(height * 0.65))
+                    readonly property real dockSize: showTerminalDock ? Math.max(160, Math.min(maxDockSize, theme.terminalPanelSize)) : 0
+
+                    WorkspaceStage {
+                        id: workspaceStage
+                        x: 0
+                        y: 0
+                        width: stageHost.dockRight && stageHost.dockSize > 0 ? Math.max(0, stageHost.width - stageHost.dockSize - stageHost.dockGap) : stageHost.width
+                        height: !stageHost.dockRight && stageHost.dockSize > 0 ? Math.max(0, stageHost.height - stageHost.dockSize - stageHost.dockGap) : stageHost.height
+                        appTheme: theme
+                        activeView: window.activeView
+                        splitView: window.splitView
+                        activePane: window.activePane
+                        keyboardNavActive: window.keyboardNavActive
+                        keyForwardTarget: window.globalKeyHandler
+                        settingsOpened: window.settingsOpened
+                        settingsTab: window.settingsTab
+                        settingsSearchQuery: window.activeView === "settings" ? window.searchInput.text : ""
+                        pcOpened: window.pcOpened
+                        onActivePaneRequested: function (p) {
+                            window.setActivePane(p);
+                        }
+                        onSplitLoaded: window.seedSplit()
+                        onSettingsTabSelected: function (tabIndex) {
+                            window.settingsTab = tabIndex;
+                        }
+                        onSettingsSearchCleared: window.searchInput.text = ""
+                        onOpenNetworkEditorRequested: function (p) {
+                            window.openNetworkEditor(p);
+                        }
+                        onRemoveNetworkDriveRequested: function (id, l) {
+                            window.removeNetworkDrive(id, l);
+                        }
                     }
-                    onSplitLoaded: window.seedSplit()
-                    onSettingsTabSelected: function (tabIndex) {
-                        window.settingsTab = tabIndex;
+
+                    // Draggable resize handle between file panes and docked terminal
+                    Item {
+                        id: terminalResizeHandle
+                        visible: stageHost.showTerminalDock
+                        x: stageHost.dockRight ? (stageHost.width - stageHost.dockSize - stageHost.dockGap) : 0
+                        y: stageHost.dockRight ? 0 : (stageHost.height - stageHost.dockSize - stageHost.dockGap)
+                        width: stageHost.dockRight ? stageHost.dockGap : stageHost.width
+                        height: stageHost.dockRight ? stageHost.height : stageHost.dockGap
+
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: stageHost.dockRight ? 4 : 44
+                            height: stageHost.dockRight ? 44 : 4
+                            radius: 2
+                            color: resizeDrag.containsMouse || resizeDrag.pressed ? theme.primary : theme.outlineVariant
+                            opacity: resizeDrag.containsMouse || resizeDrag.pressed ? 0.95 : 0.45
+                        }
+
+                        MouseArea {
+                            id: resizeDrag
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: stageHost.dockRight ? Qt.SplitHCursor : Qt.SplitVCursor
+                            property real startPos: 0
+                            property real startSize: 0
+                            onPressed: function (ev) {
+                                var p = mapToItem(stageHost, ev.x, ev.y);
+                                startPos = stageHost.dockRight ? p.x : p.y;
+                                startSize = theme.terminalPanelSize;
+                            }
+                            onPositionChanged: function (ev) {
+                                if (!pressed)
+                                    return;
+                                var p = mapToItem(stageHost, ev.x, ev.y);
+                                var delta = startPos - (stageHost.dockRight ? p.x : p.y);
+                                theme.terminalPanelSize = Math.round(Math.max(160, Math.min(stageHost.maxDockSize, startSize + delta)));
+                            }
+                        }
                     }
-                    onSettingsSearchCleared: window.searchInput.text = ""
-                    onOpenNetworkEditorRequested: function (p) {
-                        window.openNetworkEditor(p);
-                    }
-                    onRemoveNetworkDriveRequested: function (id, l) {
-                        window.removeNetworkDrive(id, l);
+
+                    Item {
+                        id: terminalDockContainer
+                        visible: stageHost.showTerminalDock
+                        x: stageHost.dockRight ? (stageHost.width - stageHost.dockSize) : 0
+                        y: stageHost.dockRight ? 0 : (stageHost.height - stageHost.dockSize)
+                        width: stageHost.dockRight ? stageHost.dockSize : stageHost.width
+                        height: stageHost.dockRight ? stageHost.height : stageHost.dockSize
+
+                        Loader {
+                            id: terminalLoader
+                            anchors.fill: parent
+                            active: window.terminalOpened
+                            sourceComponent: Terminal.TerminalPanel {
+                                appTheme: theme
+                                loafPath: window.engine ? window.engine.current_path : ""
+                                loafLocationKind: window.engine ? window.engine.location_kind : ""
+                                initialDirOverride: window.terminalInitialDir
+                                panelShown: stageHost.showTerminalDock
+                                onHideRequested: window.toggleTerminal()
+                                onCloseRequested: window.closeTerminal()
+                                onNavigateLoafRequested: function (localDir) {
+                                    if (window.activeView === "files" && window.engine)
+                                        window.engine.set_path(localDir);
+                                }
+                                onToastRequested: function (kind, text) {
+                                    window.toast(kind, text);
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -2466,7 +2596,7 @@ ApplicationWindow {
                 icon: "terminal",
                 itemKey: "terminal",
                 action: function () {
-                    core.open_terminal(termDir);
+                    window.openBuiltinTerminalIn(termDir);
                 }
             });
             if (single && !item.is_dir && core.is_runnable(item.path))
@@ -2793,7 +2923,7 @@ ApplicationWindow {
                 itemKey: "terminal",
                 separatorBefore: true,
                 action: function () {
-                    core.open_terminal(e.current_path);
+                    window.openBuiltinTerminalIn(e.current_path);
                 }
             });
             var marked = core.is_bookmarked(e.current_path);

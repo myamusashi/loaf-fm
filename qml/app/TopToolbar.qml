@@ -24,6 +24,7 @@ RowLayout {
     required property string settingsTabLabel
     required property bool viewMenuOpen
     required property bool emptyTrashArmed
+    property bool terminalVisible: false
     property alias isEditingPath: pathBar.editing
 
     readonly property alias pathBar: pathBar
@@ -53,6 +54,7 @@ RowLayout {
     signal searchSettingsRequested(real sceneX, real sceneY)
     signal toggleViewModeRequested
     signal toggleViewMenuRequested
+    signal toggleTerminalRequested
     signal emptyTrashRequested
     signal tooltipShowRequested(Item anchor, string text)
     signal tooltipHideRequested(Item anchor)
@@ -397,6 +399,48 @@ RowLayout {
                     onClicked: toolbar.toggleViewMenuRequested()
                 }
             }
+        }
+    }
+
+    Rectangle {
+        id: terminalToggleChip
+        visible: toolbar.activeView === "files"
+        Layout.preferredHeight: 42
+        Layout.preferredWidth: 42
+        Layout.minimumWidth: 42
+        radius: toolbar.appTheme.pillRadius(width, height)
+        color: toolbar.terminalVisible ? toolbar.appTheme.secondaryContainer : (termChipMouse.containsMouse ? toolbar.appTheme.hoverOverlay : toolbar.appTheme.backdropSurface(toolbar.appTheme.surfaceContainer))
+        border.width: 1
+        border.color: toolbar.terminalVisible ? toolbar.appTheme.primary : toolbar.appTheme.outlineAlpha(toolbar.appTheme.outlineVariant)
+
+        Behavior on color {
+            enabled: toolbar.appTheme.animate
+            ColorAnimation {
+                duration: toolbar.appTheme.durationFast
+            }
+        }
+        Behavior on border.color {
+            enabled: toolbar.appTheme.animate
+            ColorAnimation {
+                duration: toolbar.appTheme.durationFast
+            }
+        }
+
+        Loaf.Icon {
+            anchors.centerIn: parent
+            name: "terminal-window"
+            size: 18
+            color: toolbar.terminalVisible ? toolbar.appTheme.secondaryContainerFg : toolbar.appTheme.textMain
+        }
+
+        MouseArea {
+            id: termChipMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onEntered: toolbar.tooltipShowRequested(terminalToggleChip, qsTr("Integrated terminal (%1)").arg(toolbar.appTheme.shortcutFor("toggleTerminal")))
+            onExited: toolbar.tooltipHideRequested(terminalToggleChip)
+            onClicked: toolbar.toggleTerminalRequested()
         }
     }
 

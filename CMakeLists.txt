@@ -988,6 +988,32 @@ qt_add_qml_module(loaf_qml_app
         qml/app/WorkspaceStage.qml
 )
 
+# App.Terminal QML module ("Loaf.App.Terminal")
+qt_add_library(loaf_qml_app_terminal STATIC)
+target_link_libraries(loaf_qml_app_terminal
+    PUBLIC
+        loaf_qml_core
+        loaf_qml_theme
+        loaf_qml_components_loaf
+    PRIVATE
+        loaf_compile_options
+)
+loaf_pch(loaf_qml_app_terminal SET qml)
+qt_add_qml_module(loaf_qml_app_terminal
+    URI Loaf.App.Terminal
+    VERSION 1.0
+    RESOURCE_PREFIX /qt/qml
+    OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/Loaf/App/Terminal"
+    DEPENDENCIES
+        Loaf.Core
+        Loaf.Theme
+        Loaf.Components.Loaf
+    QML_FILES
+        qml/app/terminal/TerminalHeader.qml
+        qml/app/terminal/TerminalPanel.qml
+        qml/app/terminal/TerminalSearchBar.qml
+)
+
 # Entry QML module ("Loaf") — main.qml + translations
 qt_add_library(loaf_backend STATIC)
 target_link_libraries(loaf_backend
@@ -995,6 +1021,7 @@ target_link_libraries(loaf_backend
         loaf_qml_app
         loaf_qml_app_sidebar
         loaf_qml_app_picker
+        loaf_qml_app_terminal
     PRIVATE
         loaf_compile_options
 )
@@ -1026,6 +1053,7 @@ qt_add_qml_module(loaf_backend
         Loaf.App.Search
         Loaf.App.Sidebar
         Loaf.App.Picker
+        Loaf.App.Terminal
         Loaf.App
         M3Shapes
     QML_FILES
@@ -1063,6 +1091,7 @@ foreach(LOAF_QML_MOD IN ITEMS
     loaf_qml_app_search
     loaf_qml_app_sidebar
     loaf_qml_app_picker
+    loaf_qml_app_terminal
     loaf_qml_app
     loaf_backend
 )

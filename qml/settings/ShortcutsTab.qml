@@ -197,6 +197,11 @@ ColumnLayout {
                     desc: qsTr("Show or hide the second pane")
                 },
                 {
+                    id: "toggleTerminal",
+                    label: qsTr("Toggle integrated terminal"),
+                    desc: qsTr("Show or hide the embedded terminal panel")
+                },
+                {
                     id: "toggleSidebar",
                     label: qsTr("Toggle sidebar"),
                     desc: qsTr("Expand or collapse the navigation rail")

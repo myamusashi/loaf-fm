@@ -97,6 +97,15 @@ QtObject {
     property alias fontWeight: appPrefs.fontWeight
     property alias highContrast: appPrefs.highContrast
     property alias cornerRadius: appPrefs.cornerRadius
+    property alias terminalSyncMode: appPrefs.terminalSyncMode
+    property alias terminalDockPosition: appPrefs.terminalDockPosition
+    property alias terminalPanelSize: appPrefs.terminalPanelSize
+    property alias terminalFontSize: appPrefs.terminalFontSize
+    property alias terminalShell: appPrefs.terminalShell
+    property alias terminalScrollbackMb: appPrefs.terminalScrollbackMb
+    property alias terminalCursorStyle: appPrefs.terminalCursorStyle
+    property alias terminalCursorBlink: appPrefs.terminalCursorBlink
+    property alias terminalAllowOsc52Write: appPrefs.terminalAllowOsc52Write
     readonly property alias loaded: appPrefs.loaded
 
     // Persisted sidebar preferences (aliased from CSidebarPreferences).

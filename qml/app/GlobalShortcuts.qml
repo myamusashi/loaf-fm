@@ -20,6 +20,7 @@ Item {
     required property bool hasQuickLook
     required property bool quickLookVisible
     required property bool propsDialogVisible
+    property bool terminalHasFocus: false
 
     readonly property alias keyHandler: globalKeyHandler
 
@@ -46,6 +47,7 @@ Item {
     signal newWindowRequested
     signal newFolderRequested
     signal toggleSplitRequested
+    signal toggleTerminalRequested
     signal toggleSidebarRequested
     signal zoomRequested(int delta)
     signal zoomResetRequested
@@ -63,12 +65,12 @@ Item {
 
     Shortcut {
         sequence: shortcuts.appTheme.shortcutFor("undo")
-        enabled: shortcuts.coreBackend.can_undo && !shortcuts.anyModalOpen && !shortcuts.searchActiveFocus
+        enabled: shortcuts.coreBackend.can_undo && !shortcuts.anyModalOpen && !shortcuts.searchActiveFocus && !shortcuts.terminalHasFocus
         onActivated: shortcuts.coreBackend.undo()
     }
     Shortcut {
         sequences: [shortcuts.appTheme.shortcutFor("redo"), "Ctrl+Y"]
-        enabled: shortcuts.coreBackend.can_redo && !shortcuts.anyModalOpen && !shortcuts.searchActiveFocus
+        enabled: shortcuts.coreBackend.can_redo && !shortcuts.anyModalOpen && !shortcuts.searchActiveFocus && !shortcuts.terminalHasFocus
         onActivated: shortcuts.coreBackend.redo()
     }
     Shortcut {
@@ -103,14 +105,17 @@ Item {
     }
     Shortcut {
         sequence: shortcuts.appTheme.shortcutFor("toggleHidden")
+        enabled: !shortcuts.terminalHasFocus
         onActivated: shortcuts.toggleHiddenRequested()
     }
     Shortcut {
         sequences: [shortcuts.appTheme.shortcutFor("editPath"), "Alt+D"]
+        enabled: !shortcuts.terminalHasFocus
         onActivated: shortcuts.editPathRequested()
     }
     Shortcut {
         sequence: shortcuts.appTheme.shortcutFor("search")
+        enabled: !shortcuts.terminalHasFocus
         onActivated: shortcuts.focusSearchRequested()
     }
     Shortcut {
@@ -145,20 +150,22 @@ Item {
     }
     Shortcut {
         sequences: [shortcuts.appTheme.shortcutFor("back"), StandardKey.Back]
-        enabled: !shortcuts.anyModalOpen && (shortcuts.engine.can_go_back || shortcuts.isAuxView || shortcuts.engine.is_searching_everywhere)
+        enabled: !shortcuts.anyModalOpen && !shortcuts.terminalHasFocus && (shortcuts.engine.can_go_back || shortcuts.isAuxView || shortcuts.engine.is_searching_everywhere)
         onActivated: shortcuts.backRequested()
     }
     Shortcut {
         sequences: [shortcuts.appTheme.shortcutFor("forward"), StandardKey.Forward]
-        enabled: !shortcuts.anyModalOpen && shortcuts.engine.can_go_forward && !shortcuts.isAuxView && !shortcuts.engine.is_searching_everywhere
+        enabled: !shortcuts.anyModalOpen && !shortcuts.terminalHasFocus && shortcuts.engine.can_go_forward && !shortcuts.isAuxView && !shortcuts.engine.is_searching_everywhere
         onActivated: shortcuts.forwardRequested()
     }
     Shortcut {
         sequence: shortcuts.appTheme.shortcutFor("up")
+        enabled: !shortcuts.terminalHasFocus
         onActivated: shortcuts.engine.navigate_up()
     }
     Shortcut {
         sequence: shortcuts.appTheme.shortcutFor("home")
+        enabled: !shortcuts.terminalHasFocus
         onActivated: shortcuts.homeRequested()
     }
     Shortcut {
@@ -168,64 +175,82 @@ Item {
     }
     Shortcut {
         sequences: [shortcuts.appTheme.shortcutFor("refresh"), "Ctrl+R"]
+        enabled: !shortcuts.terminalHasFocus
         onActivated: shortcuts.refreshRequested()
     }
     Shortcut {
         sequence: shortcuts.appTheme.shortcutFor("newTab")
+        enabled: !shortcuts.terminalHasFocus
         onActivated: shortcuts.newTabRequested()
     }
     Shortcut {
         sequence: shortcuts.appTheme.shortcutFor("closeTab")
+        enabled: !shortcuts.terminalHasFocus
         onActivated: shortcuts.closeTabRequested()
     }
     Shortcut {
         sequences: [shortcuts.appTheme.shortcutFor("nextTab"), "Ctrl+PgDown"]
+        enabled: !shortcuts.terminalHasFocus
         onActivated: shortcuts.nextTabRequested()
     }
     Shortcut {
         sequences: [shortcuts.appTheme.shortcutFor("prevTab"), "Ctrl+PgUp"]
+        enabled: !shortcuts.terminalHasFocus
         onActivated: shortcuts.prevTabRequested()
     }
     Shortcut {
         sequence: shortcuts.appTheme.shortcutFor("newWindow")
+        enabled: !shortcuts.terminalHasFocus
         onActivated: shortcuts.newWindowRequested()
     }
     Shortcut {
         sequence: shortcuts.appTheme.shortcutFor("newFolder")
-        enabled: !shortcuts.anyModalOpen
+        enabled: !shortcuts.anyModalOpen && !shortcuts.terminalHasFocus
         onActivated: shortcuts.newFolderRequested()
     }
     Shortcut {
         sequence: shortcuts.appTheme.shortcutFor("toggleSplit")
+        enabled: !shortcuts.terminalHasFocus
         onActivated: shortcuts.toggleSplitRequested()
     }
     Shortcut {
+        sequences: [shortcuts.appTheme.shortcutFor("toggleTerminal"), "Ctrl+`"]
+        enabled: !shortcuts.anyModalOpen
+        onActivated: shortcuts.toggleTerminalRequested()
+    }
+    Shortcut {
         sequence: shortcuts.appTheme.shortcutFor("toggleSidebar")
+        enabled: !shortcuts.terminalHasFocus
         onActivated: shortcuts.toggleSidebarRequested()
     }
     Shortcut {
         sequences: [shortcuts.appTheme.shortcutFor("zoomIn"), "Ctrl++", StandardKey.ZoomIn]
+        enabled: !shortcuts.terminalHasFocus
         onActivated: shortcuts.zoomRequested(1)
     }
     Shortcut {
         sequences: [shortcuts.appTheme.shortcutFor("zoomOut"), StandardKey.ZoomOut]
+        enabled: !shortcuts.terminalHasFocus
         onActivated: shortcuts.zoomRequested(-1)
     }
     Shortcut {
         sequence: shortcuts.appTheme.shortcutFor("zoomReset")
+        enabled: !shortcuts.terminalHasFocus
         onActivated: shortcuts.zoomResetRequested()
     }
     Shortcut {
         sequence: shortcuts.appTheme.shortcutFor("viewGrid")
+        enabled: !shortcuts.terminalHasFocus
         onActivated: shortcuts.setViewModeRequested("grid")
     }
     Shortcut {
         sequence: shortcuts.appTheme.shortcutFor("viewList")
+        enabled: !shortcuts.terminalHasFocus
         onActivated: shortcuts.setViewModeRequested("list")
     }
     Shortcut {
         sequence: shortcuts.appTheme.shortcutFor("bookmark")
-        enabled: shortcuts.engine.location_kind === "dir"
+        enabled: !shortcuts.terminalHasFocus && shortcuts.engine.location_kind === "dir"
         onActivated: shortcuts.coreBackend.add_bookmark(shortcuts.engine.current_path)
     }
     Shortcut {
@@ -240,6 +265,7 @@ Item {
     }
     Shortcut {
         sequence: shortcuts.appTheme.shortcutFor("quit")
+        enabled: !shortcuts.terminalHasFocus
         onActivated: shortcuts.quitRequested()
     }
 
@@ -314,7 +340,7 @@ Item {
         z: -100
 
         Keys.onPressed: function (event) {
-            if (shortcuts.anyModalOpen)
+            if (shortcuts.anyModalOpen || shortcuts.terminalHasFocus)
                 return;
             if (event.key === Qt.Key_Escape) {
                 if (shortcuts.activePane.selectedCount > 0) {
