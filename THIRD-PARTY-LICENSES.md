@@ -98,6 +98,7 @@ Loaf integrates with standard Linux command-line utilities wrapped via `flake.ni
 - `glib` (`gio`, `gsettings`): network mounts (SMB, WebDAV, SFTP, FTP/FTPS, MTP) and desktop theme queries (LGPL-2.1-or-later)
 - `libsecret` (`secret-tool`): keyring credential storage (LGPL-2.1-or-later)
 - `rclone` & `fuse3` (`fusermount3`): optional Rclone cloud storage FUSE mounts (MIT / GPL-2.0-or-later)
+- `android-tools` (`adb`): optional Android USB ADB browsing and file transfers (Apache-2.0)
 - `exiftool`: optional extended file metadata columns
 - `cloudflared`: optional P2P share tunnel
 - `xdg-utils`: default application launching (MIT)

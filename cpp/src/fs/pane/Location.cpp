@@ -1,6 +1,7 @@
 #include "Location.hpp"
 
 #include "../../core/Util.hpp"
+#include "../../network/AdbService.hpp"
 #include "../../network/MtpService.hpp"
 #include "../../network/NetworkService.hpp"
 
@@ -62,6 +63,11 @@ namespace loaf {
         }
         if (raw.starts_with("mtp://"))
             return SPaneLocation{ELocationKind::Mtp, std::filesystem::path(raw), {}, {}, false};
+        if (raw.starts_with("adb://")) {
+            if (const auto parsed = SAdbLocation::parse(raw))
+                return SPaneLocation{ELocationKind::Adb, std::filesystem::path(parsed->url()), {}, {}, false};
+            return std::nullopt;
+        }
         if (raw.starts_with('/'))
             return SPaneLocation{ELocationKind::Dir, std::filesystem::path(raw), {}, {}, false};
         return std::nullopt;
@@ -77,6 +83,7 @@ namespace loaf {
                     return std::format("{}{}", kArchiveScheme, path.string());
                 return std::format("{}{}#{}", kArchiveScheme, path.string(), inner);
             case ELocationKind::Mtp:
+            case ELocationKind::Adb:
             case ELocationKind::Dir:
             case ELocationKind::Search: return path.string();
         }
@@ -111,6 +118,10 @@ namespace loaf {
             const auto parsed = SMtpLocation::parse(path.string());
             return parsed ? QString::fromStdString(parsed->title()) : QStringLiteral("Phone");
         }
+        if (kind == ELocationKind::Adb) {
+            const auto parsed = SAdbLocation::parse(path.string());
+            return parsed ? QString::fromStdString(parsed->title()) : QStringLiteral("Android");
+        }
         return QString::fromStdString(toString());
     }
 
@@ -119,11 +130,13 @@ namespace loaf {
             const auto parsed = SMtpLocation::parse(path.string());
             return !parsed || parsed->isRoot();
         }
+        if (kind == ELocationKind::Adb)
+            return false;
         return kind == ELocationKind::Trash || kind == ELocationKind::Recent || kind == ELocationKind::Starred || kind == ELocationKind::Archive;
     }
 
     bool SPaneLocation::isRemote() const {
-        if (kind == ELocationKind::Mtp)
+        if (kind == ELocationKind::Mtp || kind == ELocationKind::Adb)
             return true;
         if (kind == ELocationKind::Dir)
             return CNetworkService::isRemotePath(path);
@@ -144,6 +157,11 @@ namespace loaf {
         if (kind == ELocationKind::Mtp) {
             if (const auto parsed = SMtpLocation::parse(path.string()); parsed && parsed->parent())
                 return SPaneLocation{ELocationKind::Mtp, std::filesystem::path(parsed->parent()->url()), {}, {}, false};
+            return std::nullopt;
+        }
+        if (kind == ELocationKind::Adb) {
+            if (const auto parsed = SAdbLocation::parse(path.string()); parsed && parsed->parent())
+                return SPaneLocation{ELocationKind::Adb, std::filesystem::path(parsed->parent()->url()), {}, {}, false};
             return std::nullopt;
         }
         if (kind != ELocationKind::Dir)
@@ -217,6 +235,20 @@ namespace loaf {
                     c.insert(QStringLiteral("is_forward"), false);
                     c.insert(QStringLiteral("is_root_place"), idx == 0);
                     c.insert(QStringLiteral("icon"), idx == 0 ? QStringLiteral("device-mobile") : QStringLiteral("folder"));
+                    c.insert(QStringLiteral("system_icon"), idx == 0 ? QStringLiteral("phone-symbolic") : QStringLiteral("folder"));
+                    crumbs.append(c);
+                }
+            }
+        } else if (kind == ELocationKind::Adb) {
+            if (const auto parsed = SAdbLocation::parse(path.string())) {
+                const auto adbCrumbs = parsed->breadcrumbs();
+                for (std::size_t idx = 0; idx < adbCrumbs.size(); ++idx) {
+                    QJsonObject c;
+                    c.insert(QStringLiteral("name"), QString::fromStdString(adbCrumbs[idx].first));
+                    c.insert(QStringLiteral("path"), QString::fromStdString(adbCrumbs[idx].second));
+                    c.insert(QStringLiteral("is_forward"), false);
+                    c.insert(QStringLiteral("is_root_place"), idx == 0);
+                    c.insert(QStringLiteral("icon"), idx == 0 ? QStringLiteral("android-logo") : QStringLiteral("folder"));
                     c.insert(QStringLiteral("system_icon"), idx == 0 ? QStringLiteral("phone-symbolic") : QStringLiteral("folder"));
                     crumbs.append(c);
                 }

@@ -19,6 +19,7 @@ namespace loaf {
         Search,
         Archive,
         Mtp,
+        Adb,
     };
 
     struct SPaneLocation {

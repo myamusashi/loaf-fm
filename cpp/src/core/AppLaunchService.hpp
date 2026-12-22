@@ -40,6 +40,7 @@ namespace loaf {
         [[nodiscard]] QString scriptsJson() const;
         void                  runScript(const QString& scriptPath, const QString& currentDir, const QString& selectedJson);
         void                  previewMtp(const QString& path);
+        void                  previewAdb(const QString& path);
 
       signals:
         void notify(const QString& kind, const QString& text);

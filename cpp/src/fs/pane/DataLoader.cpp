@@ -3,6 +3,7 @@
 #include "../../core/Util.hpp"
 #include "../../desktop/CustomIconStore.hpp"
 #include "../../desktop/xdg/CollectionsStore.hpp"
+#include "../../network/AdbService.hpp"
 #include "../../network/MtpService.hpp"
 #include "../archive/Entries.hpp"
 #include "../archive/Service.hpp"
@@ -121,6 +122,30 @@ namespace loaf {
                 return;
             }
             CMtpService::startListLocation(*parsed, [cancelled, onDone = std::move(onDone)](TResult<std::vector<SFileEntry>> listed) mutable {
+                if (cancelled && cancelled())
+                    return;
+                runInteractive([listed = std::move(listed), onDone = std::move(onDone)]() mutable {
+                    SPaneLoadResult result;
+                    if (listed.has_value()) {
+                        result.entries.reserve(listed->size());
+                        for (auto& e : *listed)
+                            result.entries.push_back(std::make_shared<const SFileEntry>(std::move(e)));
+                    } else {
+                        result.errorText = listed.error().toQString();
+                    }
+                    onDone(std::move(result));
+                });
+            });
+            return;
+        }
+
+        if (loc.kind == ELocationKind::Adb) {
+            const auto parsed = SAdbLocation::parse(loc.path.string());
+            if (!parsed) {
+                runInteractive([onDone = std::move(onDone)]() mutable { onDone(SPaneLoadResult{{}, QStringLiteral("Invalid ADB path")}); });
+                return;
+            }
+            CAdbService::startListLocation(*parsed, [cancelled, onDone = std::move(onDone)](TResult<std::vector<SFileEntry>> listed) mutable {
                 if (cancelled && cancelled())
                     return;
                 runInteractive([listed = std::move(listed), onDone = std::move(onDone)]() mutable {

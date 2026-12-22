@@ -14,6 +14,8 @@ class QTimer;
 
 namespace loaf {
 
+    class CAdbDeviceWatcher;
+
     // Ownership: Qt parent-child (typically owned by CFilePaneModel).
     class CFolderWatcher : public QObject {
         Q_OBJECT
@@ -70,11 +72,12 @@ namespace loaf {
         void onUdisksChanged();
 
       private:
-        CScopedFd        mInotifyFd;
-        CScopedFd        mMountInfoFd;
-        QSocketNotifier* mInotifyNotifier = nullptr;
-        QSocketNotifier* mMountNotifier   = nullptr;
-        QTimer*          mDebounceTimer   = nullptr;
+        CScopedFd          mInotifyFd;
+        CScopedFd          mMountInfoFd;
+        QSocketNotifier*   mInotifyNotifier = nullptr;
+        QSocketNotifier*   mMountNotifier   = nullptr;
+        QTimer*            mDebounceTimer   = nullptr;
+        CAdbDeviceWatcher* mAdbWatcher      = nullptr;
     };
 
 } // namespace loaf

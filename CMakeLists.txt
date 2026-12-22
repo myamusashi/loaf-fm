@@ -399,6 +399,12 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/network/AvahiSmbBrowser.cpp
     cpp/src/network/SmbDiscovery.hpp
     cpp/src/network/SmbDiscovery.cpp
+    cpp/src/network/AdbService.hpp
+    cpp/src/network/AdbService.cpp
+    cpp/src/network/AdbDeviceWatcher.hpp
+    cpp/src/network/AdbDeviceWatcher.cpp
+    cpp/src/network/AdbFileOps.hpp
+    cpp/src/network/AdbFileOps.cpp
     cpp/src/network/GvfsMtpService.hpp
     cpp/src/network/GvfsMtpService.cpp
     cpp/src/network/MtpService.hpp

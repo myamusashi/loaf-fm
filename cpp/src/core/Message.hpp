@@ -271,6 +271,23 @@ namespace loaf {
         NetworkErrorSftpHostKeyRejected,
         NetworkErrorRcloneMountFailed,
         NetworkErrorRcloneUnmountFailed,
+        DriveAdbDevice,
+        DriveAdbUnauthorized,
+        AdbErrorMissingTool,
+        AdbErrorInvalidUrl,
+        AdbErrorDeviceOffline,
+        AdbErrorUnauthorized,
+        AdbErrorListFailed,
+        AdbErrorTransferFailed,
+        AdbErrorDeleteFailed,
+        AdbErrorRenameFailed,
+        AdbErrorMkdirFailed,
+        AdbErrorRootOperation,
+        AdbErrorDownloadFailed,
+        OpAdbTransferring,
+        OpAdbDeleting,
+        OpAdbDownloading,
+        OutcomeAdbOpened,
     };
 
     [[nodiscard]] std::string_view         messageKeyView(EMessageKey key);

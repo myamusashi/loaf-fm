@@ -221,6 +221,7 @@ namespace loaf {
         Q_INVOKABLE QString scripts_json() const;
         Q_INVOKABLE void    run_script(const QString& scriptPath, const QString& currentDir, const QString& selectedJson);
         Q_INVOKABLE void    preview_mtp(const QString& path);
+        Q_INVOKABLE void    preview_adb(const QString& path);
 
         // Network, SMB, SFTP/FTP, Rclone, sharing
         Q_INVOKABLE QString save_network_profile(const QString& id, const QString& protocol, const QString& name, const QString& server, const QString& share,

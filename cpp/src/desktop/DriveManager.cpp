@@ -3,6 +3,7 @@
 #include "../core/Message.hpp"
 #include "../core/Util.hpp"
 #include "../fs/file/OperationRunner.hpp"
+#include "../network/AdbService.hpp"
 #include "../network/GvfsMtpService.hpp"
 #include "../network/MtpService.hpp"
 #include "DiskImageService.hpp"
@@ -266,13 +267,46 @@ namespace loaf {
             }
         }
 
+        void appendAdbDrives(std::vector<SDrive>& drives, const std::vector<SAdbDevice>& adbDevices) {
+            for (const SAdbDevice& dev : adbDevices) {
+                const std::uint64_t total = dev.totalBytes;
+                const std::uint64_t free  = std::min(dev.freeBytes, total);
+                const std::uint64_t used  = total > free ? total - free : 0;
+                const double        pct   = total > 0 ? std::round((static_cast<double>(used) / static_cast<double>(total)) * 1000.0) / 10.0 : 0.0;
+                drives.push_back(SDrive{
+                    .name        = SMessage::raw(dev.displayName()).toJsonString(),
+                    .device      = dev.defaultEntryUrl(),
+                    .disk        = {},
+                    .mountPoint  = {},
+                    .isMounted   = false,
+                    .isExternal  = true,
+                    .isLocked    = !dev.isReady(),
+                    .isEncrypted = false,
+                    .cryptDevice = {},
+                    .fsType      = "adb",
+                    .totalBytes  = total,
+                    .usedBytes   = used,
+                    .freeBytes   = free,
+                    .totalStr    = formatSize(total),
+                    .usedStr     = formatSize(used),
+                    .freeStr     = formatSize(free),
+                    .percent     = pct,
+                    .model       = dev.state,
+                    .provider    = "adb",
+                    .icon        = "android-logo",
+                });
+            }
+        }
+
         struct SAsyncListDrivesState {
             std::mutex                                         mutex;
             bool                                               blockDone = false;
             bool                                               mtpDone   = false;
+            bool                                               adbDone   = false;
             std::optional<SUdisksSnapshot>                     snapshot;
             std::vector<SGvfsMtpDevice>                        gvfsMtpDevices;
             std::vector<SMtpDevice>                            kmtpDevices;
+            std::vector<SAdbDevice>                            adbDevices;
             std::move_only_function<void(std::vector<SDrive>)> onFinished;
         };
 
@@ -280,22 +314,25 @@ namespace loaf {
             std::optional<SUdisksSnapshot>                     snapshot;
             std::vector<SGvfsMtpDevice>                        gvfsMtp;
             std::vector<SMtpDevice>                            kmtp;
+            std::vector<SAdbDevice>                            adb;
             std::move_only_function<void(std::vector<SDrive>)> cb;
             {
                 std::scoped_lock lock(state->mutex);
-                if (!state->blockDone || !state->mtpDone || !state->onFinished)
+                if (!state->blockDone || !state->mtpDone || !state->adbDone || !state->onFinished)
                     return;
                 snapshot = std::move(state->snapshot);
                 gvfsMtp  = std::move(state->gvfsMtpDevices);
                 kmtp     = std::move(state->kmtpDevices);
+                adb      = std::move(state->adbDevices);
                 cb       = std::move(state->onFinished);
             }
-            runBulk([snapshot = std::move(snapshot), gvfsMtp = std::move(gvfsMtp), kmtp = std::move(kmtp), cb = std::move(cb)]() mutable {
+            runBulk([snapshot = std::move(snapshot), gvfsMtp = std::move(gvfsMtp), kmtp = std::move(kmtp), adb = std::move(adb), cb = std::move(cb)]() mutable {
                 std::vector<SDrive> drives;
                 if (snapshot.has_value())
                     drives = CDriveManager::parseUdisksSnapshot(
                         *snapshot, [](std::string_view m) { return CDriveManager::statvfsMount(m); }, [](std::string_view n) { return sysfsRemovable(n); });
                 appendMtpDrives(drives, gvfsMtp, kmtp);
+                appendAdbDrives(drives, adb);
                 cb(std::move(drives));
             });
         }
@@ -525,6 +562,7 @@ namespace loaf {
         if (gvfsMtpDevices.empty())
             kmtpDevices = CMtpService::listDevices();
         appendMtpDrives(drives, gvfsMtpDevices, kmtpDevices);
+        appendAdbDrives(drives, CAdbService::listDevices());
         return drives;
     }
 
@@ -560,6 +598,15 @@ namespace loaf {
                 }
                 finishAsyncDriveListIfReady(state);
             });
+        });
+
+        CAdbService::startListDevices([state](std::vector<SAdbDevice> adb) mutable {
+            {
+                std::scoped_lock lock(state->mutex);
+                state->adbDevices = std::move(adb);
+                state->adbDone    = true;
+            }
+            finishAsyncDriveListIfReady(state);
         });
     }
 

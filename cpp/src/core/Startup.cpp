@@ -249,7 +249,7 @@ namespace loaf {
             cwd = homeDir();
         for (std::string& p : out.paths) {
             const std::string_view sv(p);
-            if (!sv.starts_with("file://") && !sv.starts_with("mtp://") && !sv.starts_with('/'))
+            if (!sv.starts_with("file://") && !sv.starts_with("mtp://") && !sv.starts_with("adb://") && !sv.starts_with('/'))
                 p = (cwd / p).string();
         }
         return out;

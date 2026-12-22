@@ -32,7 +32,7 @@ namespace loaf {
 
         for (const QString& p : paths) {
             plainLines.append(p);
-            if (!p.startsWith(QLatin1StringView("mtp://"))) {
+            if (!p.startsWith(QLatin1StringView("mtp://")) && !p.startsWith(QLatin1StringView("adb://"))) {
                 const QUrl       u   = QUrl::fromLocalFile(p);
                 const QByteArray enc = u.toEncoded();
                 urls.append(u);

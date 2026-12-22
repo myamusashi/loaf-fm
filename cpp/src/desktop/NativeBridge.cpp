@@ -471,7 +471,7 @@ namespace loaf {
     }
 
     QString CNativeBridge::fileUri(const QString& path) const {
-        if (path.startsWith(QLatin1StringView("mtp://")) || path.startsWith(QLatin1StringView("file://")))
+        if (path.startsWith(QLatin1StringView("mtp://")) || path.startsWith(QLatin1StringView("adb://")) || path.startsWith(QLatin1StringView("file://")))
             return path;
         return QUrl::fromLocalFile(path).toString(QUrl::FullyEncoded);
     }
@@ -481,7 +481,7 @@ namespace loaf {
         out.reserve(urls.size());
         for (const QVariant& item : urls) {
             const QString u = (item.metaType().id() == QMetaType::QUrl) ? item.toUrl().toString() : item.toString();
-            if (u.startsWith(QLatin1StringView("mtp://"))) {
+            if (u.startsWith(QLatin1StringView("mtp://")) || u.startsWith(QLatin1StringView("adb://"))) {
                 out.append(u);
                 continue;
             }

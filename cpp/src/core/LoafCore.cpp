@@ -657,6 +657,10 @@ namespace loaf {
         mAppLaunch->previewMtp(path);
     }
 
+    void CLoafCore::preview_adb(const QString& path) {
+        mAppLaunch->previewAdb(path);
+    }
+
     QString CLoafCore::save_network_profile(const QString& id, const QString& protocol, const QString& name, const QString& server, const QString& share, const QString& username,
                                             const QString& domain, int port, bool ssl) {
         return mNetwork->saveProfile(id, protocol, name, server, share, username, domain, port, ssl);

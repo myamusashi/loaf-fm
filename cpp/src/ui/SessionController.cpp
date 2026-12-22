@@ -16,7 +16,7 @@ namespace loaf {
 
         bool isVirtualLocation(const QString& loc) {
             return loc.startsWith(QLatin1StringView("trash:")) || loc.startsWith(QLatin1StringView("recent:")) || loc.startsWith(QLatin1StringView("starred:")) ||
-                loc.startsWith(QLatin1StringView("archive://")) || loc.startsWith(QLatin1StringView("mtp:"));
+                loc.startsWith(QLatin1StringView("archive://")) || loc.startsWith(QLatin1StringView("mtp:")) || loc.startsWith(QLatin1StringView("adb:"));
         }
 
     } // namespace

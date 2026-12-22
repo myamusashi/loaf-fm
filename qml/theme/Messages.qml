@@ -519,6 +519,40 @@ QtObject {
             return qsTr("Could not mount Rclone remote");
         case "network.error-rclone-unmount-failed":
             return qsTr("Could not unmount Rclone remote");
+        case "drive.adb-device":
+            return qsTr("Android Device (ADB)");
+        case "drive.adb-unauthorized":
+            return qsTr("Unlock your Android device and tap “Allow USB debugging”, then try again.");
+        case "adb.error-missing-tool":
+            return qsTr("adb (android-tools) is not installed");
+        case "adb.error-invalid-url":
+            return qsTr("Invalid ADB device path");
+        case "adb.error-device-offline":
+            return qsTr("Android ADB device is offline or disconnected");
+        case "adb.error-unauthorized":
+            return qsTr("USB debugging is not authorized on this Android device");
+        case "adb.error-list-failed":
+            return qsTr("Could not list folder on Android device");
+        case "adb.error-transfer-failed":
+            return qsTr("ADB file transfer failed");
+        case "adb.error-delete-failed":
+            return qsTr("Failed to delete %1 on Android device");
+        case "adb.error-rename-failed":
+            return qsTr("Failed to rename item on Android device");
+        case "adb.error-mkdir-failed":
+            return qsTr("Failed to create item on Android device");
+        case "adb.error-root-operation":
+            return qsTr("Cannot modify the Android device root directly");
+        case "adb.error-download-failed":
+            return qsTr("Failed to download file from Android device");
+        case "op.adb-transferring":
+            return qsTr("Transferring via ADB…");
+        case "op.adb-deleting":
+            return qsTr("Deleting on Android device…");
+        case "op.adb-downloading":
+            return qsTr("Downloading from Android device…");
+        case "outcome.adb-opened":
+            return qsTr("Opened %1 from Android device");
         default:
             return undefined;
         }

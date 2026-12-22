@@ -9,6 +9,8 @@
 #include "../fs/file/OperationRunner.hpp"
 #include "../fs/SizeTotals.hpp"
 #include "../fs/TrashService.hpp"
+#include "../network/AdbFileOps.hpp"
+#include "../network/AdbService.hpp"
 #include "../network/NetworkService.hpp"
 #include "CoreHelpers.hpp"
 #include "Message.hpp"
@@ -58,6 +60,40 @@ namespace loaf {
             return err.toQString();
         }
 
+        std::vector<std::string> parseStringList(std::string_view jsonArray) {
+            std::vector<std::string> out;
+            const QJsonDocument      doc = QJsonDocument::fromJson(QByteArray(jsonArray.data(), static_cast<qsizetype>(jsonArray.size())));
+            if (!doc.isArray())
+                return out;
+            for (const QJsonValue& v : doc.array()) {
+                if (v.isString()) {
+                    const std::string s = v.toString().toStdString();
+                    if (!s.empty())
+                        out.push_back(s);
+                }
+            }
+            return out;
+        }
+
+        bool hasAnyAdbPath(const std::vector<std::string>& items, std::string_view destDir) {
+            if (CAdbService::isAdbUri(destDir))
+                return true;
+            for (const std::string& p : items) {
+                if (CAdbService::isAdbUri(p))
+                    return true;
+            }
+            return false;
+        }
+
+        QString makeAdbCreatedJson(const std::string& createdUrl) {
+            QJsonArray created;
+            created.append(QString::fromStdString(createdUrl));
+            QJsonObject out;
+            out.insert(QStringLiteral("adb"), true);
+            out.insert(QStringLiteral("created"), created);
+            return QString::fromUtf8(QJsonDocument(out).toJson(QJsonDocument::Compact));
+        }
+
     } // namespace
 
     CFileOperationsController::CFileOperationsController(COperationTracker* operationTracker, QObject* parent) :
@@ -98,6 +134,43 @@ namespace loaf {
     }
 
     void CFileOperationsController::transfer(const QString& pathsJson, const QString& destDir, const QString& mode, const QString& resolution) {
+        const auto        rawSources = parseStringList(pathsJson.toStdString());
+        const std::string destStr    = destDir.toStdString();
+        if (hasAnyAdbPath(rawSources, destStr)) {
+            if (rawSources.empty())
+                return;
+            std::shared_ptr<std::atomic<bool>> cancelFlag;
+            const std::int64_t                 opId  = mOperationTracker->begin(SMessage::key(EMessageKey::OpAdbTransferring).toQString(), cancelFlag);
+            const auto                         token = mDispatcher.token();
+            QJsonArray                         srcArr;
+            for (const std::string& s : rawSources)
+                srcArr.append(QString::fromStdString(s));
+            CAdbFileOps::startTransfer(
+                rawSources, destStr, mode.toStdString(), resolution.toStdString(), cancelFlag,
+                [this, token, opId](double prog, const QString& speed) {
+                    CGuiDispatcher::post(token, [this, opId, prog, speed]() { mOperationTracker->update(opId, prog, speed); });
+                },
+                [this, token, opId, mode, srcArr](SAdbTransferOutcome outcome) mutable {
+                    CGuiDispatcher::post(token, [this, opId, mode, srcArr, outcome = std::move(outcome)]() {
+                        mOperationTracker->end(opId);
+                        if (!outcome.error.empty())
+                            emit notify(QStringLiteral("error"), QString::fromStdString(outcome.error));
+                        QJsonArray created;
+                        for (const std::string& c : outcome.created)
+                            created.append(QString::fromStdString(c));
+                        QJsonObject out;
+                        out.insert(QStringLiteral("adb"), true);
+                        out.insert(QStringLiteral("mode"), mode);
+                        out.insert(QStringLiteral("sources"), srcArr);
+                        out.insert(QStringLiteral("created"), created);
+                        out.insert(QStringLiteral("skipped"), static_cast<int>(outcome.skipped));
+                        out.insert(QStringLiteral("cancelled"), outcome.cancelled);
+                        emit operationFinished(QStringLiteral("transfer"), outcome.ok, QString::fromUtf8(QJsonDocument(out).toJson(QJsonDocument::Compact)));
+                    });
+                });
+            return;
+        }
+
         const auto paths = parseLocalPaths(pathsJson.toStdString());
         if (paths.empty())
             return;
@@ -249,6 +322,31 @@ namespace loaf {
     }
 
     void CFileOperationsController::deleteItems(const QString& pathsJson) {
+        const auto rawPaths = parseStringList(pathsJson.toStdString());
+        if (hasAnyAdbPath(rawPaths, {})) {
+            std::vector<std::string> adbPaths;
+            for (const std::string& p : rawPaths) {
+                if (CAdbService::isAdbUri(p))
+                    adbPaths.push_back(p);
+            }
+            if (adbPaths.empty())
+                return;
+            std::shared_ptr<std::atomic<bool>> cancelFlag;
+            const std::int64_t                 opId  = mOperationTracker->begin(SMessage::key(EMessageKey::OpAdbDeleting).toQString(), cancelFlag);
+            const auto                         token = mDispatcher.token();
+            CAdbFileOps::startDelete(std::move(adbPaths), cancelFlag, [this, token, opId](TResult<void> res) mutable {
+                CGuiDispatcher::post(token, [this, opId, res = std::move(res)]() {
+                    mOperationTracker->end(opId);
+                    if (!res.has_value())
+                        emit notify(QStringLiteral("error"), res.error().toQString());
+                    QJsonObject out;
+                    out.insert(QStringLiteral("adb"), true);
+                    emit operationFinished(QStringLiteral("delete"), res.has_value(), QString::fromUtf8(QJsonDocument(out).toJson(QJsonDocument::Compact)));
+                });
+            });
+            return;
+        }
+
         const auto paths = parseLocalPaths(pathsJson.toStdString());
         if (paths.empty())
             return;
@@ -336,6 +434,22 @@ namespace loaf {
         const auto valid = validateName(name.toStdString());
         if (!valid.has_value())
             return valid.error().toQString();
+        if (CAdbService::isAdbUri(parentDir.toStdString())) {
+            const auto parentLoc = SAdbLocation::parse(parentDir.toStdString());
+            if (!parentLoc)
+                return SMessage::key(EMessageKey::AdbErrorInvalidUrl).toQString();
+            const auto token = mDispatcher.token();
+            CAdbFileOps::startCreateFolder(*parentLoc, *valid, [this, token](TResult<std::string> res) mutable {
+                CGuiDispatcher::post(token, [this, res = std::move(res)]() {
+                    if (!res.has_value()) {
+                        emit notify(QStringLiteral("error"), res.error().toQString());
+                        return;
+                    }
+                    emit operationFinished(QStringLiteral("create_folder"), true, makeAdbCreatedJson(*res));
+                });
+            });
+            return {};
+        }
         const auto      parent = std::filesystem::path(parentDir.toStdString());
         const auto      target = parent / *valid;
         std::error_code ec;
@@ -352,6 +466,22 @@ namespace loaf {
         const auto valid = validateName(name.toStdString());
         if (!valid.has_value())
             return valid.error().toQString();
+        if (CAdbService::isAdbUri(parentDir.toStdString())) {
+            const auto parentLoc = SAdbLocation::parse(parentDir.toStdString());
+            if (!parentLoc)
+                return SMessage::key(EMessageKey::AdbErrorInvalidUrl).toQString();
+            const auto token = mDispatcher.token();
+            CAdbFileOps::startCreateFile(*parentLoc, *valid, [this, token](TResult<std::string> res) mutable {
+                CGuiDispatcher::post(token, [this, res = std::move(res)]() {
+                    if (!res.has_value()) {
+                        emit notify(QStringLiteral("error"), res.error().toQString());
+                        return;
+                    }
+                    emit operationFinished(QStringLiteral("create_file"), true, makeAdbCreatedJson(*res));
+                });
+            });
+            return {};
+        }
         const auto parent = std::filesystem::path(parentDir.toStdString());
         const auto target = parent / *valid;
         CScopedFd  fd(::open(target.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644));
@@ -410,6 +540,22 @@ namespace loaf {
         const auto valid = validateName(newName.toStdString());
         if (!valid.has_value())
             return valid.error().toQString();
+        if (CAdbService::isAdbUri(path.toStdString())) {
+            const auto fromLoc = SAdbLocation::parse(path.toStdString());
+            if (!fromLoc)
+                return SMessage::key(EMessageKey::AdbErrorInvalidUrl).toQString();
+            const auto token = mDispatcher.token();
+            CAdbFileOps::startRename(*fromLoc, *valid, [this, token](TResult<std::string> res) mutable {
+                CGuiDispatcher::post(token, [this, res = std::move(res)]() {
+                    if (!res.has_value()) {
+                        emit notify(QStringLiteral("error"), res.error().toQString());
+                        return;
+                    }
+                    emit operationFinished(QStringLiteral("rename"), true, makeAdbCreatedJson(*res));
+                });
+            });
+            return {};
+        }
         const std::filesystem::path from(path.toStdString());
         const std::filesystem::path to = from.parent_path() / *valid;
         if (from == to)

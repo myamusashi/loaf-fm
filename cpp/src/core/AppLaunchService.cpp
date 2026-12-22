@@ -7,9 +7,11 @@
 #include "../desktop/TerminalResolver.hpp"
 #include "../desktop/xdg/CollectionsStore.hpp"
 #include "../desktop/xdg/UserDirs.hpp"
+#include "../network/AdbService.hpp"
 #include "../network/MtpService.hpp"
 #include "AdminSnapshot.hpp"
 #include "CoreHelpers.hpp"
+#include "Message.hpp"
 
 #include "qcoreapplication.h"
 #include "qdesktopservices.h"
@@ -63,6 +65,26 @@ namespace loaf {
     }
 
     void CAppLaunchService::openItem(const QString& path) {
+        if (CAdbService::isAdbUri(path.toStdString())) {
+            const auto parsed = SAdbLocation::parse(path.toStdString());
+            if (!parsed) {
+                emit notify(QStringLiteral("error"), SMessage::key(EMessageKey::AdbErrorInvalidUrl).toQString());
+                return;
+            }
+            const auto token = mDispatcher.token();
+            emit       notify(QStringLiteral("info"), SMessage::key(EMessageKey::OpAdbDownloading).toQString());
+            CAdbService::startPullToTemp(*parsed, [this, token, name = parsed->title()](TResult<std::filesystem::path> res) mutable {
+                CGuiDispatcher::post(token, [this, name = std::move(name), res = std::move(res)]() {
+                    if (!res.has_value()) {
+                        emit notify(QStringLiteral("error"), res.error().toQString());
+                        return;
+                    }
+                    openItem(QString::fromStdString(res->string()));
+                    emit notify(QStringLiteral("info"), SMessage::key(EMessageKey::OutcomeAdbOpened).text(name).toQString());
+                });
+            });
+            return;
+        }
         const std::filesystem::path p(path.toStdString());
         const QString               mime = QMimeDatabase().mimeTypeForFile(path).name();
         CXdgCollectionsStore::addRecent(p, mime.toStdString());
@@ -278,6 +300,10 @@ namespace loaf {
     }
 
     void CAppLaunchService::previewMtp(const QString& path) {
+        if (CAdbService::isAdbUri(path.toStdString())) {
+            previewAdb(path);
+            return;
+        }
         const auto parsed = SMtpLocation::parse(path.toStdString());
         if (!parsed) {
             emit notify(QStringLiteral("error"), QStringLiteral("Invalid MTP file path"));
@@ -285,6 +311,23 @@ namespace loaf {
         }
         const auto token = mDispatcher.token();
         CMtpService::startDownloadToTemp(*parsed, [this, token](TResult<std::filesystem::path> res) mutable {
+            CGuiDispatcher::post(token, [this, res = std::move(res)]() {
+                if (res.has_value())
+                    emit mtpPreviewReady(QString::fromStdString(res->string()));
+                else
+                    emit notify(QStringLiteral("error"), res.error().toQString());
+            });
+        });
+    }
+
+    void CAppLaunchService::previewAdb(const QString& path) {
+        const auto parsed = SAdbLocation::parse(path.toStdString());
+        if (!parsed) {
+            emit notify(QStringLiteral("error"), SMessage::key(EMessageKey::AdbErrorInvalidUrl).toQString());
+            return;
+        }
+        const auto token = mDispatcher.token();
+        CAdbService::startPullToTemp(*parsed, [this, token](TResult<std::filesystem::path> res) mutable {
             CGuiDispatcher::post(token, [this, res = std::move(res)]() {
                 if (res.has_value())
                     emit mtpPreviewReady(QString::fromStdString(res->string()));

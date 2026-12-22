@@ -1,5 +1,7 @@
 #include "FolderWatcher.hpp"
 
+#include "../network/AdbDeviceWatcher.hpp"
+
 #include "qdbusconnection.h"
 #include "qloggingcategory.h"
 #include "qsocketnotifier.h"
@@ -179,11 +181,19 @@ namespace loaf {
                     break;
                 }
             }
+            if (::inotify_add_watch(mInotifyFd.get(), "/dev/bus/usb", IN_CREATE | IN_DELETE | IN_ONLYDIR) >= 0)
+                watched = true;
             if (watched) {
                 mInotifyNotifier = new QSocketNotifier(mInotifyFd.get(), QSocketNotifier::Read, this);
                 connect(mInotifyNotifier, &QSocketNotifier::activated, this, &CDeviceWatcher::onInotifyReadable);
             }
         }
+
+        mAdbWatcher = new CAdbDeviceWatcher(this);
+        connect(mAdbWatcher, &CAdbDeviceWatcher::devicesChanged, this, [this]() {
+            if (mDebounceTimer != nullptr)
+                mDebounceTimer->start();
+        });
 
         if (mMountInfoFd.isValid()) {
             mMountNotifier = new QSocketNotifier(mMountInfoFd.get(), QSocketNotifier::Exception, this);
@@ -210,6 +220,8 @@ namespace loaf {
         if (!mInotifyFd.isValid())
             return;
         drainFd(mInotifyFd.get());
+        if (mAdbWatcher != nullptr)
+            mAdbWatcher->ensureConnected();
         mDebounceTimer->start();
     }
 
