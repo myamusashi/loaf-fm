@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
+import Loaf.App.Menus as Menus
 import Loaf.Components.Loaf as Loaf
 
 // PC Dashboard: hostname header with device type icon, plus reorderable /
@@ -201,124 +202,11 @@ Item {
     }
 
     function driveMenuModel(d) {
-        var mounted = pcView.isMounted(d);
-        var external = d && d.is_external === true;
-        var isMtp = d && d.provider === "mtp";
-        var isGvfsMtp = d && d.provider === "gvfs-mtp";
-        var isLoop = d && d.provider === "loop";
-        var isVirtual = isMtp;
-        var items = [];
-
-        items.push({
-            "text": qsTr("Open"),
-            "icon": "folder-open",
-            "enabled": mounted || isVirtual,
-            "action": function () {
-                pcView.openDrive(d);
-            }
-        });
-        if (!mounted) {
-            items.push({
-                "text": isMtp ? qsTr("Browse") : qsTr("Mount"),
-                "icon": isMtp ? "plugs-connected" : "download",
-                "separatorBefore": true,
-                "action": function () {
-                    pcView.mountDrive(d);
-                }
-            });
-        }
-        if (mounted && !isVirtual && !isGvfsMtp && d.mount_point && d.mount_point.indexOf("/") === 0 && core.is_disk_usage_supported(d.mount_point)) {
-            items.push({
-                "text": qsTr("Analyze Disk Usage"),
-                "icon": "chart-donut",
-                "action": function () {
-                    window.showProperties([d.mount_point], true);
-                }
-            });
-        }
-        if (mounted && !isMtp) {
-            items.push({
-                "text": qsTr("Unmount"),
-                "icon": "eject",
-                "separatorBefore": true,
-                "action": function () {
-                    pcView.unmountDrive(d);
-                }
-            });
-        }
-        if (isLoop && d.disk) {
-            items.push({
-                "text": qsTr("Detach Image"),
-                "icon": "eject",
-                "separatorBefore": !mounted,
-                "action": function () {
-                    core.eject_drive(d.disk);
-                }
-            });
-        } else if (external && d.disk && !isVirtual && !isGvfsMtp) {
-            if (d.disk.indexOf("/dev/") === 0) {
-                items.push({
-                    "text": qsTr("Flash Image to Drive…"),
-                    "icon": "usb",
-                    "separatorBefore": !mounted,
-                    "action": function () {
-                        window.openUsbFlash("", d.disk);
-                    }
-                });
-                items.push({
-                    "text": qsTr("Format…"),
-                    "icon": "eraser",
-                    "action": function () {
-                        window.openDiskFormat(d.crypt_device || d.device || "", d.disk);
-                    }
-                });
-            }
-            items.push({
-                "text": qsTr("Eject (Safely Remove)"),
-                "icon": "eject",
-                "separatorBefore": !mounted && d.disk.indexOf("/dev/") !== 0,
-                "action": function () {
-                    core.eject_drive(d.disk);
-                }
-            });
-        }
-        if (d.is_encrypted && d.crypt_device && !isVirtual && !isGvfsMtp && !isLoop) {
-            items.push({
-                "text": qsTr("Lock Encrypted Drive"),
-                "icon": "lock",
-                "enabled": !mounted,
-                "action": function () {
-                    core.lock_drive(d.crypt_device);
-                }
-            });
-        }
-        if (!isVirtual && !isGvfsMtp && !isLoop) {
-            items.push({
-                "text": qsTr("Rename"),
-                "icon": "pencil-simple",
-                "separatorBefore": true,
-                "action": function () {
-                    pcView.requestRename(d);
-                }
-            });
-        }
-        var driveId = (d && (d.device || d.name)) || "";
-        if (driveId.length > 0) {
-            var isHiddenInSidebar = theme.isDriveHiddenInSidebar(driveId);
-            items.push({
-                "text": isHiddenInSidebar ? qsTr("Show in Sidebar") : qsTr("Hide from Sidebar"),
-                "icon": isHiddenInSidebar ? "eye" : "eye-slash",
-                "separatorBefore": true,
-                "action": function () {
-                    theme.setDriveHiddenInSidebar(driveId, !isHiddenInSidebar);
-                }
-            });
-        }
-        return items;
+        return driveMenuBuilder.buildModel(d);
     }
 
     function openDriveMenu(d, sceneX, sceneY) {
-        openPopupMenu(pcView.driveMenuModel(d), sceneX, sceneY);
+        openPopupMenu(driveMenuBuilder.buildModel(d), sceneX, sceneY);
     }
 
     function openRemote(r) {
@@ -337,67 +225,11 @@ Item {
     }
 
     function remoteMenuModel(r) {
-        var items = [];
-        if (!r)
-            return items;
-        if (r.kind === "bookmark") {
-            items.push({
-                "text": qsTr("Open"),
-                "icon": "folder-open",
-                "action": function () {
-                    pcView.openRemote(r);
-                }
-            });
-            return items;
-        }
-        items.push({
-            "text": qsTr("Open"),
-            "icon": "folder-open",
-            "enabled": r.connected === true,
-            "action": function () {
-                pcView.openRemote(r);
-            }
-        });
-        if (!r.connected) {
-            items.push({
-                "text": qsTr("Connect"),
-                "icon": "plug",
-                "separatorBefore": true,
-                "action": function () {
-                    core.connect_network(r.id, "", false);
-                }
-            });
-        } else {
-            items.push({
-                "text": qsTr("Disconnect"),
-                "icon": "plug-slash",
-                "separatorBefore": true,
-                "action": function () {
-                    core.disconnect_network(r.id);
-                }
-            });
-        }
-        items.push({
-            "text": qsTr("Edit Remote…"),
-            "icon": "pencil-simple",
-            "separatorBefore": true,
-            "action": function () {
-                window.openSmbEditor(r);
-            }
-        });
-        items.push({
-            "text": qsTr("Remove Remote"),
-            "icon": "x",
-            "danger": true,
-            "action": function () {
-                window.removeNetworkDrive(r.id, r.name);
-            }
-        });
-        return items;
+        return remoteMenuBuilder.buildModel(r);
     }
 
     function openRemoteMenu(r, sceneX, sceneY) {
-        openPopupMenu(pcView.remoteMenuModel(r), sceneX, sceneY);
+        openPopupMenu(remoteMenuBuilder.buildModel(r), sceneX, sceneY);
     }
 
     function sectionBodyComponent(key) {
@@ -427,6 +259,41 @@ Item {
 
     PcDashboardController {
         id: controller
+    }
+
+    Menus.DriveMenu {
+        id: driveMenuBuilder
+        appTheme: theme
+        coreBackend: core
+        onOpenDriveRequested: function (drive, newTab) {
+            window.openDrive(drive, newTab);
+        }
+        onPropertiesRequested: function (paths, initialAnalysis) {
+            window.showProperties(paths, initialAnalysis);
+        }
+        onOpenUsbFlashRequested: function (imagePath, targetDisk) {
+            window.openUsbFlash(imagePath, targetDisk);
+        }
+        onOpenDiskFormatRequested: function (preferredDevice, preferredDisk) {
+            window.openDiskFormat(preferredDevice, preferredDisk);
+        }
+        onOpenDriveRenameRequested: function (drive) {
+            pcView.requestRename(drive);
+        }
+    }
+
+    RemoteMenu {
+        id: remoteMenuBuilder
+        coreBackend: core
+        onOpenRemoteRequested: function (remote) {
+            pcView.openRemote(remote);
+        }
+        onEditRemoteRequested: function (remote) {
+            window.openSmbEditor(remote);
+        }
+        onRemoveRemoteRequested: function (profileId, name) {
+            window.removeNetworkDrive(profileId, name);
+        }
     }
 
     Connections {

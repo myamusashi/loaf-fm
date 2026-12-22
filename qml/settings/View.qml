@@ -123,9 +123,6 @@ Item {
     // Tabs are built the first time they are opened (or when a search needs
     // their match counts), not all at once when Settings opens.
     property var loadedTabs: ({})
-    // Only one rail item shows hover at a time; a late exit event from the
-    // previous item can't leave a second pill behind.
-    property string hoveredTab: ""
     function ensureLoaded(index) {
         if (loadedTabs[index])
             return;
@@ -172,23 +169,7 @@ Item {
     }
 
     function updateHighlight() {
-        if (settingsView.activeTab === settingsView.aboutIndex) {
-            var ptAbout = aboutNavBtn.mapToItem(navRail, 0, 0);
-            selectionHighlight.targetY = ptAbout.y;
-            return;
-        }
-        var m = mainTabsModel || [];
-        for (var i = 0; i < m.length; ++i) {
-            if (m[i].index === settingsView.activeTab) {
-                var it = tabNavList.itemAtIndex(i);
-                if (it) {
-                    var p = it.mapToItem(navRail, 0, 0);
-                    selectionHighlight.targetY = p.y;
-                    return;
-                }
-            }
-        }
-        selectionHighlight.targetY = -100;
+        navRail.updateHighlight();
     }
 
     onActiveTabChanged: {
@@ -202,208 +183,29 @@ Item {
         anchors.fill: parent
         spacing: settingsView.isCompact ? 10 : 16
 
-        // Navigation rail, laid out like the main sidebar.
-        Rectangle {
+        NavRail {
             id: navRail
-            Layout.fillHeight: true
-            Layout.preferredWidth: settingsView.isCompact ? 68 : Math.max(160, Math.min(220, parent.width * 0.28))
-            radius: theme.radiusXl
-            color: theme.backdropSurface(theme.surfaceContainer)
-            clip: true
-
-            Behavior on Layout.preferredWidth {
-                enabled: theme.animate
-                NumberAnimation {
-                    duration: 230
-                    easing.type: Easing.OutCubic
-                }
+            appTheme: theme
+            isCompact: settingsView.isCompact
+            mainTabsModel: settingsView.mainTabsModel
+            activeTab: settingsView.activeTab
+            aboutIndex: settingsView.aboutIndex
+            searchQuery: settingsView.searchQuery
+            tabMatchCountFn: function (tabId) {
+                return settingsView.getTabMatchCount(tabId);
             }
-            Behavior on color {
-                enabled: theme.animate
-                ColorAnimation {
-                    duration: theme.durationNormal
+            onTabSelected: function (tabIndex) {
+                if (settingsView.searchQuery.length > 0) {
+                    settingsView.searchCleared();
+                    settingsView.searchQuery = "";
                 }
+                settingsView.activeTab = tabIndex;
             }
-
-            // Selection highlight that springs to the current tab.
-            Rectangle {
-                id: selectionHighlight
-                z: 1
-                x: 12
-                width: settingsView.isCompact ? 44 : (navRail.width - 24)
-                height: 44
-                radius: theme.scaledRadius(22)
-                color: theme.primaryContainer
-                visible: opacity > 0.01
-                opacity: targetY >= 0 ? 1.0 : 0.0
-                property real targetY: -100
-                y: targetY
-
-                Behavior on y {
-                    enabled: theme.animate
-                    SpringAnimation {
-                        spring: theme.springFast
-                        damping: theme.springFastDamping
-                    }
-                }
-                Behavior on width {
-                    enabled: theme.animate
-                    SpringAnimation {
-                        spring: theme.springFast
-                        damping: theme.springFastDamping
-                    }
-                }
-                Behavior on opacity {
-                    enabled: theme.animate
-                    NumberAnimation {
-                        duration: 150
-                        easing.type: Easing.OutCubic
-                    }
-                }
+            onTooltipShowRequested: function (anchor, text) {
+                tooltip.show(anchor, text);
             }
-
-            ColumnLayout {
-                anchors.fill: parent
-                anchors.topMargin: 14
-                anchors.bottomMargin: 14
-                spacing: 8
-                z: 2
-
-                // Icon and title.
-                Item {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 44
-                    height: 44
-
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.leftMargin: 12
-                        anchors.rightMargin: settingsView.isCompact ? 12 : 16
-                        spacing: 8
-
-                        Item {
-                            width: 44
-                            height: 44
-
-                            Loaf.Icon {
-                                anchors.centerIn: parent
-                                name: "gear"
-                                size: 20
-                                color: theme.primary
-                            }
-                        }
-
-                        Text {
-                            visible: !settingsView.isCompact
-                            text: qsTr("Settings")
-                            color: theme.textMain
-                            font.pixelSize: theme.fs(14)
-                            font.bold: true
-                            elide: Text.ElideRight
-                            Layout.fillWidth: true
-                        }
-                    }
-                }
-
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 1
-                    Layout.leftMargin: 12
-                    Layout.rightMargin: 12
-                    color: theme.outlineAlpha(theme.separator)
-                }
-
-                // Tab list (same structure as the sidebar's ListView).
-                ListView {
-                    id: tabNavList
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    clip: true
-                    spacing: 4
-                    boundsBehavior: Flickable.StopAtBounds
-                    model: settingsView.mainTabsModel
-                    ScrollBar.vertical: Loaf.ScrollBar {
-                        policy: ScrollBar.AsNeeded
-                    }
-
-                    onContentYChanged: settingsView.updateHighlight()
-                    onCountChanged: Qt.callLater(settingsView.updateHighlight)
-                    Component.onCompleted: Qt.callLater(settingsView.updateHighlight)
-
-                    delegate: NavButton {
-                        id: tabItem
-                        required property var modelData
-                        width: tabNavList.width
-                        tabId: modelData.id
-                        iconName: modelData.iconName
-                        label: modelData.name
-                        isCurrent: modelData.index === settingsView.activeTab
-                        compact: settingsView.isCompact
-                        hovered: settingsView.hoveredTab === modelData.id
-                        matchCount: settingsView.getTabMatchCount(modelData.id)
-                        showSearchMatches: settingsView.searchQuery.length > 0
-                        onHoverChanged: function (isHov, anchorItem) {
-                            if (isHov) {
-                                settingsView.hoveredTab = modelData.id;
-                                if (settingsView.isCompact)
-                                    tooltip.show(anchorItem, modelData.name);
-                            } else {
-                                if (settingsView.hoveredTab === modelData.id)
-                                    settingsView.hoveredTab = "";
-                                tooltip.hide(anchorItem);
-                            }
-                        }
-                        onClicked: {
-                            if (settingsView.searchQuery.length > 0) {
-                                settingsView.searchCleared();
-                                settingsView.searchQuery = "";
-                            }
-                            settingsView.activeTab = modelData.index;
-                        }
-                    }
-                }
-
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 1
-                    Layout.leftMargin: 12
-                    Layout.rightMargin: 12
-                    color: theme.outlineAlpha(theme.separator)
-                }
-
-                // About Loaf, pinned to the bottom like Settings in the sidebar.
-                NavButton {
-                    id: aboutNavBtn
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 44
-                    tabId: "about"
-                    iconName: "bread"
-                    label: qsTr("About Loaf")
-                    isCurrent: settingsView.activeTab === settingsView.aboutIndex
-                    compact: settingsView.isCompact
-                    hovered: settingsView.hoveredTab === "about"
-                    matchCount: settingsView.getTabMatchCount("about")
-                    showSearchMatches: settingsView.searchQuery.length > 0
-                    showPressedTint: false
-                    onHoverChanged: function (isHov, anchorItem) {
-                        if (isHov) {
-                            settingsView.hoveredTab = "about";
-                            if (settingsView.isCompact)
-                                tooltip.show(anchorItem, qsTr("About Loaf"));
-                        } else {
-                            if (settingsView.hoveredTab === "about")
-                                settingsView.hoveredTab = "";
-                            tooltip.hide(anchorItem);
-                        }
-                    }
-                    onClicked: {
-                        if (settingsView.searchQuery.length > 0) {
-                            settingsView.searchCleared();
-                            settingsView.searchQuery = "";
-                        }
-                        settingsView.activeTab = settingsView.aboutIndex;
-                    }
-                }
+            onTooltipHideRequested: function (anchor) {
+                tooltip.hide(anchor);
             }
         }
 

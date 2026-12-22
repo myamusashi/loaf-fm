@@ -7,6 +7,7 @@ import Loaf.Theme
 import Loaf.Components
 import Loaf.Components.Loaf as Loaf
 import Loaf.App.Search as Search
+import Loaf.App.Toolbar as Toolbar
 
 // Main window top toolbar: Admin badge, navigation pill, tab/window pill, shared PathBar,
 // SearchBar, View segmented button pair, and Trash empty chip.
@@ -30,7 +31,7 @@ RowLayout {
     readonly property alias pathBar: pathBar
     readonly property alias searchBar: searchBar
     readonly property alias searchInput: searchBar.searchInput
-    readonly property alias viewAnchorItem: viewTextView
+    readonly property alias viewAnchorItem: viewBtnGroup.viewAnchorItem
     readonly property bool toolbarButtonHasFocus: newTabToolbarButton.activeFocus || newWindowToolbarButton.activeFocus || refreshToolbarButton.activeFocus
 
     signal backRequested
@@ -253,152 +254,20 @@ RowLayout {
         }
     }
 
-    // M3E segmented pair: one pill silhouette, two independent buttons.
-    Rectangle {
+    Toolbar.ViewModeGroup {
         id: viewBtnGroup
         visible: toolbar.activeView === "files"
-        Layout.preferredHeight: 42
-        Layout.preferredWidth: 42 + 1 + viewTextRow.implicitWidth + 20
-        Layout.minimumWidth: 42 + 1 + viewTextRow.implicitWidth + 20
-        radius: toolbar.appTheme.pillRadius(width, height)
-        color: toolbar.appTheme.backdropSurface(toolbar.appTheme.surfaceContainer)
-        border.width: viewIconBtn.activeFocus || viewTextView.activeFocus ? 2 : 1
-        border.color: viewIconBtn.activeFocus || viewTextView.activeFocus ? toolbar.appTheme.primary : toolbar.appTheme.outlineAlpha(toolbar.appTheme.outlineVariant)
-        clip: true
-
-        RowLayout {
-            anchors.fill: parent
-            anchors.margins: 1
-            spacing: 0
-
-            Rectangle {
-                id: viewIconBtn
-                Layout.fillHeight: true
-                Layout.preferredWidth: 42
-                Layout.minimumWidth: 42
-                color: "transparent"
-                activeFocusOnTab: true
-                Accessible.role: Accessible.Button
-                Accessible.name: qsTr("Toggle view mode")
-                Accessible.onPressAction: toolbar.toggleViewModeRequested()
-                Keys.onReturnPressed: toolbar.toggleViewModeRequested()
-                Keys.onEnterPressed: toolbar.toggleViewModeRequested()
-                Keys.onSpacePressed: function (event) {
-                    toolbar.toggleViewModeRequested();
-                    event.accepted = true;
-                }
-
-                Rectangle {
-                    x: 0
-                    y: 0
-                    width: viewIconBtn.height
-                    height: viewIconBtn.height
-                    radius: toolbar.appTheme.pillRadius(width, height)
-                    color: viewIconArea.containsMouse || viewIconArea.pressed ? toolbar.appTheme.secondaryContainer : "transparent"
-                }
-                Rectangle {
-                    x: viewIconBtn.height / 2
-                    y: 0
-                    width: viewIconBtn.width - viewIconBtn.height / 2
-                    height: viewIconBtn.height
-                    radius: toolbar.appTheme.radiusS
-                    color: viewIconArea.containsMouse || viewIconArea.pressed ? toolbar.appTheme.secondaryContainer : "transparent"
-                }
-
-                Loaf.Icon {
-                    anchors.centerIn: parent
-                    name: toolbar.engine.view_mode === "list" ? "list" : "squares-four"
-                    size: 16
-                    color: viewIconArea.containsMouse || viewIconArea.pressed ? toolbar.appTheme.secondaryContainerFg : toolbar.appTheme.primary
-                }
-
-                MouseArea {
-                    id: viewIconArea
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onEntered: toolbar.tooltipShowRequested(viewIconBtn, viewIconBtn.Accessible.name)
-                    onExited: toolbar.tooltipHideRequested(viewIconBtn)
-                    onClicked: toolbar.toggleViewModeRequested()
-                }
-            }
-
-            Rectangle {
-                id: viewSeam
-                Layout.fillHeight: true
-                Layout.preferredWidth: 1
-                color: toolbar.appTheme.outlineAlpha(toolbar.appTheme.outlineVariant)
-            }
-
-            Rectangle {
-                id: viewTextView
-                Layout.fillHeight: true
-                Layout.preferredWidth: viewTextRow.implicitWidth + 20
-                Layout.minimumWidth: viewTextRow.implicitWidth + 20
-                color: "transparent"
-                activeFocusOnTab: true
-                Accessible.role: Accessible.Button
-                Accessible.name: qsTr("View options")
-                Accessible.onPressAction: toolbar.toggleViewMenuRequested()
-                Keys.onReturnPressed: toolbar.toggleViewMenuRequested()
-                Keys.onEnterPressed: toolbar.toggleViewMenuRequested()
-                Keys.onSpacePressed: function (event) {
-                    toolbar.toggleViewMenuRequested();
-                    event.accepted = true;
-                }
-
-                Rectangle {
-                    x: viewTextView.width - viewTextView.height
-                    y: 0
-                    width: viewTextView.height
-                    height: viewTextView.height
-                    radius: toolbar.appTheme.pillRadius(width, height)
-                    color: viewTextArea.containsMouse || viewTextArea.pressed || toolbar.viewMenuOpen ? toolbar.appTheme.secondaryContainer : "transparent"
-                }
-                Rectangle {
-                    x: 0
-                    y: 0
-                    width: viewTextView.width - viewTextView.height / 2
-                    height: viewTextView.height
-                    radius: toolbar.appTheme.radiusS
-                    color: viewTextArea.containsMouse || viewTextArea.pressed || toolbar.viewMenuOpen ? toolbar.appTheme.secondaryContainer : "transparent"
-                }
-
-                RowLayout {
-                    id: viewTextRow
-                    anchors.centerIn: parent
-                    spacing: 6
-                    Text {
-                        visible: toolbar.hostWidth >= 900
-                        text: qsTr("View")
-                        font.pixelSize: toolbar.appTheme.fs(12)
-                        font.bold: true
-                        color: viewTextArea.containsMouse || viewTextArea.pressed || toolbar.viewMenuOpen ? toolbar.appTheme.secondaryContainerFg : toolbar.appTheme.textMain
-                    }
-                    Loaf.Icon {
-                        name: "caret-down"
-                        size: 11
-                        color: viewTextArea.containsMouse || viewTextArea.pressed || toolbar.viewMenuOpen ? toolbar.appTheme.secondaryContainerFg : toolbar.appTheme.outline
-                        rotation: toolbar.viewMenuOpen ? 180 : 0
-                        Behavior on rotation {
-                            enabled: toolbar.appTheme.animate
-                            NumberAnimation {
-                                duration: 160
-                            }
-                        }
-                    }
-                }
-
-                MouseArea {
-                    id: viewTextArea
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onEntered: toolbar.tooltipShowRequested(viewTextView, viewTextView.Accessible.name)
-                    onExited: toolbar.tooltipHideRequested(viewTextView)
-                    onClicked: toolbar.toggleViewMenuRequested()
-                }
-            }
+        appTheme: toolbar.appTheme
+        viewMode: toolbar.engine.view_mode
+        viewMenuOpen: toolbar.viewMenuOpen
+        hostWidth: toolbar.hostWidth
+        onToggleViewModeRequested: toolbar.toggleViewModeRequested()
+        onToggleViewMenuRequested: toolbar.toggleViewMenuRequested()
+        onTooltipShowRequested: function (anchor, text) {
+            toolbar.tooltipShowRequested(anchor, text);
+        }
+        onTooltipHideRequested: function (anchor) {
+            toolbar.tooltipHideRequested(anchor);
         }
     }
 
@@ -444,69 +313,11 @@ RowLayout {
         }
     }
 
-    Rectangle {
-        id: mainEmptyTrashChip
+    Toolbar.TrashActionChip {
         visible: toolbar.activeView === "files" && toolbar.engine.location_kind === "trash" && toolbar.engine.item_count > 0
-        Layout.preferredHeight: 42
-        Layout.preferredWidth: emptyTrashRow.implicitWidth + 24
-        Layout.minimumWidth: Layout.preferredWidth
-        radius: toolbar.appTheme.pillRadius(width, height)
-        color: emptyTrashMouse.containsMouse ? toolbar.appTheme.hoverOverlay : toolbar.appTheme.backdropSurface(toolbar.appTheme.surfaceContainer)
-        border.width: 1
-        border.color: emptyTrashMouse.containsMouse || toolbar.emptyTrashArmed ? toolbar.appTheme.danger : toolbar.appTheme.outlineAlpha(toolbar.appTheme.outlineVariant)
-        clip: true
-
-        Behavior on color {
-            enabled: toolbar.appTheme.animate
-            ColorAnimation {
-                duration: toolbar.appTheme.durationFast
-            }
-        }
-        Behavior on border.color {
-            enabled: toolbar.appTheme.animate
-            ColorAnimation {
-                duration: toolbar.appTheme.durationFast
-            }
-        }
-
-        RowLayout {
-            id: emptyTrashRow
-            anchors.centerIn: parent
-            spacing: 8
-
-            Loaf.Icon {
-                name: "broom"
-                size: 16
-                color: emptyTrashMouse.containsMouse || toolbar.emptyTrashArmed ? toolbar.appTheme.danger : toolbar.appTheme.textMuted
-                Behavior on color {
-                    enabled: toolbar.appTheme.animate
-                    ColorAnimation {
-                        duration: toolbar.appTheme.durationFast
-                    }
-                }
-            }
-
-            Text {
-                visible: toolbar.hostWidth >= 900
-                text: toolbar.emptyTrashArmed ? qsTr("Click again to confirm") : qsTr("Empty Trash")
-                color: emptyTrashMouse.containsMouse || toolbar.emptyTrashArmed ? toolbar.appTheme.danger : toolbar.appTheme.textMain
-                font.pixelSize: toolbar.appTheme.fs(13)
-                font.bold: true
-                Behavior on color {
-                    enabled: toolbar.appTheme.animate
-                    ColorAnimation {
-                        duration: toolbar.appTheme.durationFast
-                    }
-                }
-            }
-        }
-
-        MouseArea {
-            id: emptyTrashMouse
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: toolbar.emptyTrashRequested()
-        }
+        appTheme: toolbar.appTheme
+        hostWidth: toolbar.hostWidth
+        emptyTrashArmed: toolbar.emptyTrashArmed
+        onEmptyTrashRequested: toolbar.emptyTrashRequested()
     }
 }

@@ -936,17 +936,34 @@ qt_add_qml_module(loaf_qml_settings_controls
         qml/settings/controls/Row.qml
 )
 
+qt_add_library(loaf_qml_settings_appearance STATIC)
+target_link_libraries(loaf_qml_settings_appearance PUBLIC loaf_qml_components loaf_qml_settings_controls PRIVATE loaf_compile_options)
+loaf_pch(loaf_qml_settings_appearance SET qml)
+qt_add_qml_module(loaf_qml_settings_appearance
+    URI Loaf.Settings.Appearance
+    VERSION 1.0
+    RESOURCE_PREFIX /qt/qml
+    OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/Loaf/Settings/Appearance"
+    DEPENDENCIES Loaf.Core Loaf.Theme Loaf.Components.Loaf Loaf.Components Loaf.Settings.Controls
+    QML_FILES
+        qml/settings/appearance/IconsCard.qml
+        qml/settings/appearance/SidebarMenusCard.qml
+        qml/settings/appearance/SurfacesCard.qml
+        qml/settings/appearance/ThemeCard.qml
+        qml/settings/appearance/TopBarCard.qml
+)
+
 set_source_files_properties(qml/settings/Search.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 qt_add_library(loaf_qml_settings STATIC)
-target_link_libraries(loaf_qml_settings PUBLIC loaf_qml_components loaf_qml_settings_controls PRIVATE loaf_compile_options)
+target_link_libraries(loaf_qml_settings PUBLIC loaf_qml_components loaf_qml_settings_controls loaf_qml_settings_appearance PRIVATE loaf_compile_options)
 loaf_pch(loaf_qml_settings SET qml)
 qt_add_qml_module(loaf_qml_settings
     URI Loaf.Settings
     VERSION 1.0
     RESOURCE_PREFIX /qt/qml
     OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/Loaf/Settings"
-    DEPENDENCIES Loaf.Core Loaf.Theme Loaf.Shaders Loaf.Components.Loaf Loaf.Components Loaf.Settings.Controls M3Shapes
+    DEPENDENCIES Loaf.Core Loaf.Theme Loaf.Shaders Loaf.Components.Loaf Loaf.Components Loaf.Settings.Controls Loaf.Settings.Appearance M3Shapes
     QML_FILES
         qml/settings/AboutTab.qml
         qml/settings/AccessibilityTab.qml
@@ -956,6 +973,7 @@ qt_add_qml_module(loaf_qml_settings
         qml/settings/ExperimentalTab.qml
         qml/settings/FilesTab.qml
         qml/settings/NavButton.qml
+        qml/settings/NavRail.qml
         qml/settings/NetworkTab.qml
         qml/settings/Search.qml
         qml/settings/ShareTab.qml
@@ -964,15 +982,33 @@ qt_add_qml_module(loaf_qml_settings
         qml/settings/View.qml
 )
 
+qt_add_library(loaf_qml_app_menus STATIC)
+target_link_libraries(loaf_qml_app_menus PUBLIC loaf_qml_components PRIVATE loaf_compile_options)
+loaf_pch(loaf_qml_app_menus SET qml)
+qt_add_qml_module(loaf_qml_app_menus
+    URI Loaf.App.Menus
+    VERSION 1.0
+    RESOURCE_PREFIX /qt/qml
+    OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/Loaf/App/Menus"
+    DEPENDENCIES Loaf.Core Loaf.Theme Loaf.Components.Loaf Loaf.Components
+    QML_FILES
+        qml/app/menus/CrumbMenu.qml
+        qml/app/menus/DriveMenu.qml
+        qml/app/menus/FileContextMenuBuilder.qml
+        qml/app/menus/PlaceMenu.qml
+        qml/app/menus/RmbDropMenu.qml
+        qml/app/menus/SidebarMenu.qml
+)
+
 qt_add_library(loaf_qml_app_pc STATIC)
-target_link_libraries(loaf_qml_app_pc PUBLIC loaf_qml_components PRIVATE loaf_compile_options)
+target_link_libraries(loaf_qml_app_pc PUBLIC loaf_qml_components loaf_qml_app_menus PRIVATE loaf_compile_options)
 loaf_pch(loaf_qml_app_pc SET qml)
 qt_add_qml_module(loaf_qml_app_pc
     URI Loaf.App.Pc
     VERSION 1.0
     RESOURCE_PREFIX /qt/qml
     OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/Loaf/App/Pc"
-    DEPENDENCIES Loaf.Core Loaf.Theme Loaf.Components.Loaf Loaf.Components M3Shapes
+    DEPENDENCIES Loaf.Core Loaf.Theme Loaf.Components.Loaf Loaf.Components Loaf.App.Menus M3Shapes
     QML_FILES
         qml/app/pc/CustomizePanel.qml
         qml/app/pc/DriveCard.qml
@@ -981,6 +1017,7 @@ qt_add_qml_module(loaf_qml_app_pc
         qml/app/pc/NetworkSection.qml
         qml/app/pc/PlacesSection.qml
         qml/app/pc/RemoteCard.qml
+        qml/app/pc/RemoteMenu.qml
         qml/app/pc/View.qml
 )
 
@@ -1012,7 +1049,9 @@ qt_add_qml_module(loaf_qml_app_sidebar
         qml/app/sidebar/Rail.qml
         qml/app/sidebar/RailButton.qml
         qml/app/sidebar/ResizeHandle.qml
+        qml/app/sidebar/RowDelegate.qml
         qml/app/sidebar/SectionDivider.qml
+        qml/app/sidebar/TrashItem.qml
 )
 
 qt_add_library(loaf_qml_app_picker STATIC)
@@ -1032,22 +1071,18 @@ qt_add_qml_module(loaf_qml_app_picker
         qml/app/picker/Window.qml
 )
 
-qt_add_library(loaf_qml_app_menus STATIC)
-target_link_libraries(loaf_qml_app_menus PUBLIC loaf_qml_components PRIVATE loaf_compile_options)
-loaf_pch(loaf_qml_app_menus SET qml)
-qt_add_qml_module(loaf_qml_app_menus
-    URI Loaf.App.Menus
+qt_add_library(loaf_qml_app_toolbar STATIC)
+target_link_libraries(loaf_qml_app_toolbar PUBLIC loaf_qml_components PRIVATE loaf_compile_options)
+loaf_pch(loaf_qml_app_toolbar SET qml)
+qt_add_qml_module(loaf_qml_app_toolbar
+    URI Loaf.App.Toolbar
     VERSION 1.0
     RESOURCE_PREFIX /qt/qml
-    OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/Loaf/App/Menus"
-    DEPENDENCIES Loaf.Core Loaf.Theme Loaf.Components.Loaf Loaf.Components
+    OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/Loaf/App/Toolbar"
+    DEPENDENCIES Loaf.Theme Loaf.Components.Loaf Loaf.Components
     QML_FILES
-        qml/app/menus/CrumbMenu.qml
-        qml/app/menus/DriveMenu.qml
-        qml/app/menus/FileContextMenuBuilder.qml
-        qml/app/menus/PlaceMenu.qml
-        qml/app/menus/RmbDropMenu.qml
-        qml/app/menus/SidebarMenu.qml
+        qml/app/toolbar/TrashActionChip.qml
+        qml/app/toolbar/ViewModeGroup.qml
 )
 
 qt_add_library(loaf_qml_app STATIC)
@@ -1064,6 +1099,7 @@ target_link_libraries(loaf_qml_app
         loaf_qml_app_pc
         loaf_qml_app_search
         loaf_qml_app_menus
+        loaf_qml_app_toolbar
     PRIVATE
         loaf_compile_options
 )
@@ -1087,10 +1123,12 @@ qt_add_qml_module(loaf_qml_app
         Loaf.Dialogs.Properties
         Loaf.Dialogs.QuickLook
         Loaf.Settings.Controls
+        Loaf.Settings.Appearance
         Loaf.Settings
         Loaf.App.Pc
         Loaf.App.Search
         Loaf.App.Menus
+        Loaf.App.Toolbar
         M3Shapes
     QML_FILES
         qml/app/ContextMenuHost.qml
@@ -1172,6 +1210,7 @@ qt_add_qml_module(loaf_backend
         Loaf.Dialogs.Properties
         Loaf.Dialogs.QuickLook
         Loaf.Settings.Controls
+        Loaf.Settings.Appearance
         Loaf.Settings
         Loaf.App.Pc
         Loaf.App.Search
@@ -1179,6 +1218,7 @@ qt_add_qml_module(loaf_backend
         Loaf.App.Picker
         Loaf.App.Terminal
         Loaf.App.Menus
+        Loaf.App.Toolbar
         Loaf.App
         M3Shapes
     QML_FILES
@@ -1213,6 +1253,7 @@ foreach(LOAF_QML_MOD IN ITEMS
     loaf_qml_dialogs_properties
     loaf_qml_dialogs_quicklook
     loaf_qml_settings_controls
+    loaf_qml_settings_appearance
     loaf_qml_settings
     loaf_qml_app_pc
     loaf_qml_app_search
@@ -1220,6 +1261,7 @@ foreach(LOAF_QML_MOD IN ITEMS
     loaf_qml_app_picker
     loaf_qml_app_terminal
     loaf_qml_app_menus
+    loaf_qml_app_toolbar
     loaf_qml_app
     loaf_backend
 )
@@ -1279,6 +1321,8 @@ target_link_libraries(loaf
         loaf_qml_dialogs_quicklookplugin
         loaf_qml_settings_controls
         loaf_qml_settings_controlsplugin
+        loaf_qml_settings_appearance
+        loaf_qml_settings_appearanceplugin
         loaf_qml_settings
         loaf_qml_settingsplugin
         loaf_qml_app_pc
@@ -1293,6 +1337,8 @@ target_link_libraries(loaf
         loaf_qml_app_terminalplugin
         loaf_qml_app_menus
         loaf_qml_app_menusplugin
+        loaf_qml_app_toolbar
+        loaf_qml_app_toolbarplugin
         loaf_qml_app
         loaf_qml_appplugin
         m3shapes_lib

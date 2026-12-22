@@ -363,122 +363,63 @@ Rectangle {
                     Qt.callLater(rail.updateHighlight);
             }
 
-            delegate: Item {
-                id: entry
-                required property var entryData
+            delegate: RowDelegate {
                 required property int index
-                readonly property var modelData: entry.entryData
-                readonly property bool isSection: entry.entryData.kind === "section"
-                readonly property bool isDevice: entry.entryData.kind === "device"
-                readonly property bool isCustomPlace: entry.entryData.kind === "custom_place"
-                readonly property Item button: entry.isSection ? null : rowLoader.item
-
                 width: placeList.width
-                height: entry.isSection ? 18 : 44
-
-                Component.onCompleted: {
-                    if (entry.entryData && entry.entryData.id === rail.activeId)
-                        Qt.callLater(rail.updateHighlight);
+                appTheme: theme
+                rowIndex: index
+                expanded: rail.expanded
+                activeId: rail.activeId
+                dropEvaluator: function (dropEvent) {
+                    return rail.evaluateDrop(dropEvent);
                 }
-
-                Loader {
-                    id: rowLoader
-                    anchors.fill: parent
-                    sourceComponent: entry.isSection ? sectionDividerComponent : railButtonComponent
-
-                    Component {
-                        id: sectionDividerComponent
-                        SectionDivider {
-                            appTheme: theme
-                            title: entry.entryData.title || ""
-                            collapsed: theme.isSectionCollapsed(entry.entryData.sectionKey)
-                            customSection: entry.entryData.isCustom === true
-                            onToggleCollapsedRequested: theme.toggleSectionCollapsed(entry.entryData.sectionKey)
-                            onUrlsDropped: function (urls) {
-                                var paths = window.urlsToPaths(urls);
-                                for (var i = 0; i < paths.length; ++i) {
-                                    theme.addCustomTabItem(entry.entryData.sectionKey, {
-                                        path: paths[i]
-                                    });
-                                }
-                            }
-                            onTooltipShowRequested: function (anchor, text) {
-                                rail.showTooltip(anchor, text);
-                            }
-                            onTooltipHideRequested: function (anchor) {
-                                rail.hideTooltip(anchor);
-                            }
-                        }
+                onActiveRowReady: Qt.callLater(rail.updateHighlight)
+                onUrlsDroppedOnSection: function (sectionKey, urls) {
+                    var paths = window.urlsToPaths(urls);
+                    for (var i = 0; i < paths.length; ++i) {
+                        theme.addCustomTabItem(sectionKey, {
+                            path: paths[i]
+                        });
                     }
-
-                    Component {
-                        id: railButtonComponent
-                        RailButton {
-                            readonly property bool isNetworkEntry: entry.entryData.kind === "smb" || entry.entryData.kind === "network"
-                            readonly property bool isConnectedNetwork: isNetworkEntry && entry.entryData.connected === true
-
-                            appTheme: theme
-                            entryData: entry.entryData
-                            iconName: entry.entryData.icon || "folder"
-                            systemIcon: entry.entryData.system_icon || ""
-                            label: theme.resolveRustMessage(entry.entryData.name)
-                            showLabel: rail.expanded
-                            selected: rail.activeId === entry.entryData.id
-                            connected: isConnectedNetwork
-                            dimmed: entry.isDevice ? (entry.entryData.drive.provider !== "mtp" && !entry.entryData.drive.is_mounted) : entry.entryData.missing === true || (isNetworkEntry && !isConnectedNetwork)
-                            dropPath: entry.isDevice ? (entry.entryData.drive.is_mounted ? entry.entryData.path : "") : ((entry.entryData.kind === "place" || entry.entryData.kind === "bookmark" || entry.isCustomPlace || isConnectedNetwork) ? entry.entryData.path : "")
-                            accessibleName: label + (entry.isDevice && entry.entryData.drive.provider !== "mtp" && !entry.entryData.drive.is_mounted ? " (" + qsTr("unmounted") + ")" : (isNetworkEntry ? " (" + (isConnectedNetwork ? qsTr("connected") : qsTr("disconnected")) + ")" : ""))
-                            dropEvaluator: function (dropEvent) {
-                                return rail.evaluateDrop(dropEvent);
-                            }
-                            onFocusEntered: function (button) {
-                                rail.focusedButton = button;
-                                placeList.positionViewAtIndex(entry.index, ListView.Contain);
-                            }
-                            onFocusExited: function (button) {
-                                if (rail.focusedButton === button)
-                                    rail.focusedButton = null;
-                            }
-                            onClicked: {
-                                if (entry.isDevice)
-                                    rail.driveClicked(entry.entryData.drive, false);
-                                else
-                                    rail.placeClicked(entry.entryData, false);
-                            }
-                            onMiddleClicked: {
-                                if (entry.isDevice)
-                                    rail.driveClicked(entry.entryData.drive, true);
-                                else
-                                    rail.placeClicked(entry.entryData, true);
-                            }
-                            onContextMenuRequested: function (sourceItem, localX, localY) {
-                                var p = sourceItem.mapToItem(Window.contentItem, localX, localY);
-                                if (entry.isDevice)
-                                    rail.driveMenuRequested(entry.entryData.drive, p.x, p.y);
-                                else
-                                    rail.placeMenuRequested(entry.entryData, p.x, p.y);
-                            }
-                            onFilesDropped: function (paths, asCopy, d) {
-                                if (dropPath.length > 0) {
-                                    if (dragManager.isRmb) {
-                                        var pt = mapToItem(Window.contentItem, d.x, d.y);
-                                        window.showRmbDropMenu(pt.x, pt.y, paths, dropPath);
-                                    } else {
-                                        window.handleDrop(paths, dropPath, asCopy);
-                                    }
-                                }
-                            }
-                            onTooltipShowRequested: function (anchor, text) {
-                                rail.showTooltip(anchor, text);
-                            }
-                            onTooltipHideRequested: function (anchor) {
-                                rail.hideTooltip(anchor);
-                            }
-                            onTooltipUpdateRequested: function (anchor, text) {
-                                rail.updateTooltip(anchor, text);
-                            }
-                        }
+                }
+                onFocusEntered: function (button, idx) {
+                    rail.focusedButton = button;
+                    placeList.positionViewAtIndex(idx, ListView.Contain);
+                }
+                onFocusExited: function (button) {
+                    if (rail.focusedButton === button)
+                        rail.focusedButton = null;
+                }
+                onPlaceClicked: function (place, newTab) {
+                    rail.placeClicked(place, newTab);
+                }
+                onDriveClicked: function (drive, newTab) {
+                    rail.driveClicked(drive, newTab);
+                }
+                onPlaceMenuRequested: function (place, sourceItem, localX, localY) {
+                    var p = sourceItem.mapToItem(Window.contentItem, localX, localY);
+                    rail.placeMenuRequested(place, p.x, p.y);
+                }
+                onDriveMenuRequested: function (drive, sourceItem, localX, localY) {
+                    var p = sourceItem.mapToItem(Window.contentItem, localX, localY);
+                    rail.driveMenuRequested(drive, p.x, p.y);
+                }
+                onFilesDropped: function (paths, asCopy, dropPath, sourceItem, d) {
+                    if (dragManager.isRmb) {
+                        var pt = sourceItem.mapToItem(Window.contentItem, d.x, d.y);
+                        window.showRmbDropMenu(pt.x, pt.y, paths, dropPath);
+                    } else {
+                        window.handleDrop(paths, dropPath, asCopy);
                     }
+                }
+                onTooltipShowRequested: function (anchor, text) {
+                    rail.showTooltip(anchor, text);
+                }
+                onTooltipHideRequested: function (anchor) {
+                    rail.hideTooltip(anchor);
+                }
+                onTooltipUpdateRequested: function (anchor, text) {
+                    rail.updateTooltip(anchor, text);
                 }
             }
 
@@ -514,77 +455,46 @@ Rectangle {
             }
         }
 
-        // Trash, pinned above Settings.
-        Item {
+        TrashItem {
             id: trashContainer
-            Layout.fillWidth: true
-            Layout.preferredHeight: rail.showTrash ? 44 : 0
-            visible: Layout.preferredHeight > 0.01
-            clip: true
-            opacity: rail.showTrash ? 1.0 : 0.0
-
-            Behavior on Layout.preferredHeight {
-                enabled: theme.animate
-                SpringAnimation {
-                    spring: theme.springFast
-                    damping: theme.springFastDamping
+            appTheme: theme
+            showTrash: rail.showTrash
+            expanded: rail.expanded
+            selected: rail.activeId === "trash"
+            trashEmpty: typeof core !== "undefined" && core ? core.trash_empty : true
+            dropEvaluator: function (dropEvent) {
+                return rail.evaluateDrop(dropEvent);
+            }
+            onFocusEntered: function (button) {
+                rail.focusedButton = button;
+            }
+            onFocusExited: function (button) {
+                if (rail.focusedButton === button)
+                    rail.focusedButton = null;
+            }
+            onClicked: rail.placeClicked(rail.trashPlace, false)
+            onMiddleClicked: rail.placeClicked(rail.trashPlace, true)
+            onEmptyTrashRequested: window.confirmEmptyTrash()
+            onContextMenuRequested: function (sourceItem, localX, localY) {
+                var p = sourceItem.mapToItem(Window.contentItem, localX, localY);
+                rail.placeMenuRequested(rail.trashPlace, p.x, p.y);
+            }
+            onFilesDropped: function (paths, asCopy, sourceItem, d) {
+                if (dragManager.isRmb) {
+                    var pt = sourceItem.mapToItem(Window.contentItem, d.x, d.y);
+                    window.showRmbDropMenu(pt.x, pt.y, paths, "trash");
+                } else {
+                    core.trash_items(JSON.stringify(paths));
                 }
             }
-            Behavior on opacity {
-                enabled: theme.animate
-                NumberAnimation {
-                    duration: 180
-                    easing.type: Easing.OutCubic
-                }
+            onTooltipShowRequested: function (anchor, text) {
+                rail.showTooltip(anchor, text);
             }
-
-            RailButton {
-                id: trashButton
-                anchors.fill: parent
-                appTheme: theme
-                iconName: "trash"
-                systemIcon: "user-trash-symbolic"
-                label: qsTr("Trash")
-                showLabel: rail.expanded
-                selected: rail.activeId === "trash"
-                accessibleName: qsTr("Trash")
-                acceptsTrashDrop: true
-                emptyTrashAction: true
-                trashEmpty: typeof core !== "undefined" && core ? core.trash_empty : true
-                dropEvaluator: function (dropEvent) {
-                    return rail.evaluateDrop(dropEvent);
-                }
-                onFocusEntered: function (button) {
-                    rail.focusedButton = button;
-                }
-                onFocusExited: function (button) {
-                    if (rail.focusedButton === button)
-                        rail.focusedButton = null;
-                }
-                onClicked: rail.placeClicked(rail.trashPlace, false)
-                onMiddleClicked: rail.placeClicked(rail.trashPlace, true)
-                onEmptyTrashRequested: window.confirmEmptyTrash()
-                onContextMenuRequested: function (sourceItem, localX, localY) {
-                    var p = sourceItem.mapToItem(Window.contentItem, localX, localY);
-                    rail.placeMenuRequested(rail.trashPlace, p.x, p.y);
-                }
-                onFilesDropped: function (paths, asCopy, d) {
-                    if (dragManager.isRmb) {
-                        var pt = mapToItem(Window.contentItem, d.x, d.y);
-                        window.showRmbDropMenu(pt.x, pt.y, paths, "trash");
-                    } else {
-                        core.trash_items(JSON.stringify(paths));
-                    }
-                }
-                onTooltipShowRequested: function (anchor, text) {
-                    rail.showTooltip(anchor, text);
-                }
-                onTooltipHideRequested: function (anchor) {
-                    rail.hideTooltip(anchor);
-                }
-                onTooltipUpdateRequested: function (anchor, text) {
-                    rail.updateTooltip(anchor, text);
-                }
+            onTooltipHideRequested: function (anchor) {
+                rail.hideTooltip(anchor);
+            }
+            onTooltipUpdateRequested: function (anchor, text) {
+                rail.updateTooltip(anchor, text);
             }
         }
 
