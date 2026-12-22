@@ -1,6 +1,8 @@
 #include "FileInfoProvider.hpp"
 
-#include "../core/MountUriUtil.hpp"
+#include "../utils/MountUtil.hpp"
+#include "../utils/PosixInfoUtil.hpp"
+#include "../utils/UriUtil.hpp"
 #include "../core/Util.hpp"
 #include "../fs/diskusage/Scanner.hpp"
 #include "../fs/file/Classifier.hpp"
@@ -27,45 +29,7 @@
 namespace loaf {
     namespace {
 
-        std::string hexEncodePath(std::string_view path) {
-            static constexpr char kHex[] = "0123456789abcdef";
-            std::string           out;
-            out.reserve(path.size() * 2);
-            for (const char raw : path) {
-                const auto c = static_cast<unsigned char>(raw);
-                out.push_back(kHex[(c >> 4U) & 0x0FU]);
-                out.push_back(kHex[c & 0x0FU]);
-            }
-            return out;
-        }
-
-        std::string userName(std::uint32_t uid) {
-            std::vector<char> buf(4096);
-            struct passwd     pw{};
-            struct passwd*    out = nullptr;
-            if (::getpwuid_r(uid, &pw, buf.data(), buf.size(), &out) == 0 && out != nullptr && pw.pw_name != nullptr)
-                return pw.pw_name;
-            return std::to_string(uid);
-        }
-
-        std::string groupName(std::uint32_t gid) {
-            std::vector<char> buf(4096);
-            struct group      gr{};
-            struct group*     out = nullptr;
-            if (::getgrgid_r(gid, &gr, buf.data(), buf.size(), &out) == 0 && out != nullptr && gr.gr_name != nullptr)
-                return gr.gr_name;
-            return std::to_string(gid);
-        }
-
-        std::string formatTimestamp(std::int64_t secs) {
-            if (secs <= 0)
-                return {};
-            const auto t = static_cast<std::time_t>(secs);
-            std::tm    tm{};
-            if (::localtime_r(&t, &tm) == nullptr)
-                return {};
-            return std::format("{:04d}-{:02d}-{:02d} {:02d}:{:02d}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min);
-        }
+        // Local helpers live in utils/.
 
         bool isPathUnderMount(std::string_view target, std::string_view mountPoint) {
             if (mountPoint.empty())
@@ -84,25 +48,14 @@ namespace loaf {
         const auto        canon  = std::filesystem::canonical(path, ec);
         const std::string target = ec ? path.string() : canon.string();
 
-        std::ifstream     in("/proc/self/mounts");
-        if (!in.is_open())
+        const std::string content = readProcMounts();
+        if (content.empty())
             return std::nullopt;
-        std::ostringstream content;
-        content << in.rdbuf();
-        return matchMountFromTable(target, content.str());
+        return matchMountFromTable(target, content);
     }
 
     std::string CFileInfoProvider::modeString(std::uint32_t mode, bool isDir, bool isLink) {
-        std::string out;
-        out.reserve(10);
-        out.push_back(isLink ? 'l' : (isDir ? 'd' : '-'));
-        for (const int shift : {6, 3, 0}) {
-            const std::uint32_t bits = (mode >> shift) & 7U;
-            out.push_back((bits & 4U) != 0 ? 'r' : '-');
-            out.push_back((bits & 2U) != 0 ? 'w' : '-');
-            out.push_back((bits & 1U) != 0 ? 'x' : '-');
-        }
-        return out;
+        return std::string(1, isLink ? 'l' : (isDir ? 'd' : '-')) + formatPermissionBits(mode);
     }
 
     std::optional<std::tuple<std::string, std::string, std::string>> CFileInfoProvider::matchMountFromTable(std::string_view target, std::string_view mountsContent) {
@@ -196,9 +149,9 @@ namespace loaf {
         const std::string customIcon = CCustomIconStore::get(pathStr).value_or("");
         std::string       thumbId;
         if (!customIcon.empty())
-            thumbId = hexEncodePath(customIcon) + "-0";
+            thumbId = hexEncode(customIcon) + "-0";
         else if (classified.thumbable)
-            thumbId = std::format("{}-{}", hexEncodePath(pathStr), static_cast<std::int64_t>(st.st_mtim.tv_sec));
+            thumbId = std::format("{}-{}", hexEncode(pathStr), static_cast<std::int64_t>(st.st_mtim.tv_sec));
 
         const auto  sizeBytes = isDir ? std::uint64_t{0} : static_cast<std::uint64_t>(st.st_size);
         const auto  diskBytes = isDir ? std::uint64_t{0} : static_cast<std::uint64_t>(st.st_blocks) * 512ULL;
@@ -214,12 +167,7 @@ namespace loaf {
         obj.insert(QStringLiteral("size"), static_cast<qint64>(sizeBytes));
         obj.insert(QStringLiteral("size_str"), isDir ? QStringLiteral("-") : QString::fromStdString(std::format("{} ({} bytes)", formatSize(sizeBytes), sizeBytes)));
         obj.insert(QStringLiteral("items"), static_cast<qint64>(itemsCount));
-        const std::int64_t birthTs = [&]() -> std::int64_t {
-            struct statx sx{};
-            if (::statx(AT_FDCWD, path.c_str(), AT_SYMLINK_NOFOLLOW, STATX_BTIME, &sx) == 0 && (sx.stx_mask & STATX_BTIME) != 0)
-                return static_cast<std::int64_t>(sx.stx_btime.tv_sec);
-            return 0;
-        }();
+        const std::int64_t birthTs = birthTimeSeconds(path);
         obj.insert(QStringLiteral("modified_ts"), static_cast<qint64>(st.st_mtim.tv_sec));
         obj.insert(QStringLiteral("accessed_ts"), static_cast<qint64>(st.st_atim.tv_sec));
         obj.insert(QStringLiteral("created_ts"), static_cast<qint64>(birthTs));
@@ -227,7 +175,7 @@ namespace loaf {
         obj.insert(QStringLiteral("type"), isDir ? QStringLiteral("Folder") : mimeInfo.comment());
         obj.insert(QStringLiteral("modified"), QString());
         obj.insert(QStringLiteral("accessed"), QString());
-        obj.insert(QStringLiteral("created"), birthTs > 0 ? QString::fromStdString(formatTimestamp(birthTs)) : QStringLiteral("-"));
+        obj.insert(QStringLiteral("created"), birthTs > 0 ? QString::fromStdString(formatLocalTimestamp(birthTs)) : QStringLiteral("-"));
         if (!isDir && (CFileClassifier::isImageExt(CFileClassifier::extension(nameStr)) || mime.starts_with("image/"))) {
             QImageReader reader(QString::fromStdString(pathStr));
             if (const QSize sz = reader.size(); sz.isValid() && sz.width() > 0 && sz.height() > 0)
@@ -236,8 +184,8 @@ namespace loaf {
         obj.insert(QStringLiteral("mode"), QString::fromStdString(std::format("{:o}", mode)));
         obj.insert(QStringLiteral("mode_bits"), static_cast<int>(mode));
         obj.insert(QStringLiteral("mode_str"), QString::fromStdString(modeString(mode, isDir, isLink)));
-        obj.insert(QStringLiteral("owner"), QString::fromStdString(userName(st.st_uid)));
-        obj.insert(QStringLiteral("group"), QString::fromStdString(groupName(st.st_gid)));
+        obj.insert(QStringLiteral("owner"), QString::fromStdString(posixUserName(st.st_uid)));
+        obj.insert(QStringLiteral("group"), QString::fromStdString(posixGroupName(st.st_gid)));
         obj.insert(QStringLiteral("is_owner"), st.st_uid == ::getuid());
         obj.insert(QStringLiteral("free_space"), QString::fromStdString(freeStr));
         obj.insert(QStringLiteral("size_on_disk"), static_cast<qint64>(diskBytes));

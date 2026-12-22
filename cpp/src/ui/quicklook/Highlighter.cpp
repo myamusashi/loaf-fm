@@ -3,7 +3,7 @@
 #include "qregularexpression.h"
 #include "qstringlist.h"
 
-#include <algorithm>
+#include "../../utils/ConstexprUtil.hpp"
 #include <array>
 #include <span>
 #include <string_view>
@@ -26,79 +26,73 @@ namespace loaf {
             out += QLatin1StringView("</font>");
         }
 
-        template <typename... Words>
-        consteval std::array<std::string_view, sizeof...(Words)> makeSortedKeywords(Words... words) {
-            std::array<std::string_view, sizeof...(Words)> arr{std::string_view(words)...};
-            std::ranges::sort(arr);
-            return arr;
-        }
+        constexpr auto kCommonKeywords = makeSortedStringViews(
+            "if", "else", "for", "while", "return", "function", "class", "const", "let", "var", "new", "this", "null", "true", "false", "import", "from", "export", "default",
+            "switch", "case", "break", "continue", "do", "try", "catch", "finally", "throw", "async", "await", "typeof", "instanceof", "extends", "super", "static", "public",
+            "private", "protected", "interface", "enum", "implements", "package", "void", "int", "float", "double", "char", "bool", "string", "boolean");
 
-        constexpr auto kCommonKeywords = makeSortedKeywords("if", "else", "for", "while", "return", "function", "class", "const", "let", "var", "new", "this", "null", "true",
-                                                            "false", "import", "from", "export", "default", "switch", "case", "break", "continue", "do", "try", "catch", "finally",
-                                                            "throw", "async", "await", "typeof", "instanceof", "extends", "super", "static", "public", "private", "protected",
-                                                            "interface", "enum", "implements", "package", "void", "int", "float", "double", "char", "bool", "string", "boolean");
+        constexpr auto kRustKeywords = makeSortedStringViews("fn", "let", "mut", "const", "static", "struct", "enum", "impl", "trait", "pub", "use", "mod", "match", "if", "else",
+                                                             "for", "while", "loop", "return", "where", "ref", "self", "Self", "crate", "as", "in", "break", "continue", "unsafe",
+                                                             "move", "dyn", "box", "async", "await", "Some", "None", "Ok", "Err", "true", "false", "type");
 
-        constexpr auto kRustKeywords = makeSortedKeywords("fn", "let", "mut", "const", "static", "struct", "enum", "impl", "trait", "pub", "use", "mod", "match", "if", "else",
-                                                          "for", "while", "loop", "return", "where", "ref", "self", "Self", "crate", "as", "in", "break", "continue", "unsafe",
-                                                          "move", "dyn", "box", "async", "await", "Some", "None", "Ok", "Err", "true", "false", "type");
-
-        constexpr auto kPythonKeywords =
-            makeSortedKeywords("def", "class", "return", "if", "elif", "else", "for", "while", "import", "from", "as", "with", "try", "except", "finally", "raise", "lambda",
-                               "None", "True", "False", "and", "or", "not", "in", "is", "pass", "yield", "async", "await", "global", "nonlocal", "assert", "del", "match", "case");
+        constexpr auto kPythonKeywords = makeSortedStringViews("def", "class", "return", "if", "elif", "else", "for", "while", "import", "from", "as", "with", "try", "except",
+                                                               "finally", "raise", "lambda", "None", "True", "False", "and", "or", "not", "in", "is", "pass", "yield", "async",
+                                                               "await", "global", "nonlocal", "assert", "del", "match", "case");
 
         constexpr auto kJavascriptKeywords =
-            makeSortedKeywords("if", "else", "for", "while", "return", "function", "class", "const", "let", "var", "new", "this", "null", "true", "false", "import", "from",
-                               "export", "default", "switch", "case", "break", "continue", "do", "try", "catch", "finally", "throw", "async", "await", "typeof", "instanceof",
-                               "extends", "super", "static", "public", "private", "protected", "interface", "enum", "implements", "package", "void", "int", "float", "double",
-                               "char", "bool", "string", "boolean", "undefined", "NaN", "Infinity", "of", "yield");
+            makeSortedStringViews("if", "else", "for", "while", "return", "function", "class", "const", "let", "var", "new", "this", "null", "true", "false", "import", "from",
+                                  "export", "default", "switch", "case", "break", "continue", "do", "try", "catch", "finally", "throw", "async", "await", "typeof", "instanceof",
+                                  "extends", "super", "static", "public", "private", "protected", "interface", "enum", "implements", "package", "void", "int", "float", "double",
+                                  "char", "bool", "string", "boolean", "undefined", "NaN", "Infinity", "of", "yield");
 
         constexpr auto kTypescriptKeywords =
-            makeSortedKeywords("if", "else", "for", "while", "return", "function", "class", "const", "let", "var", "new", "this", "null", "true", "false", "import", "from",
-                               "export", "default", "switch", "case", "break", "continue", "do", "try", "catch", "finally", "throw", "async", "await", "typeof", "instanceof",
-                               "extends", "super", "static", "public", "private", "protected", "interface", "enum", "implements", "package", "void", "int", "float", "double",
-                               "char", "bool", "string", "boolean", "type", "readonly", "declare", "namespace", "keyof", "infer", "unknown", "never", "any", "satisfies", "as");
+            makeSortedStringViews("if", "else", "for", "while", "return", "function", "class", "const", "let", "var", "new", "this", "null", "true", "false", "import", "from",
+                                  "export", "default", "switch", "case", "break", "continue", "do", "try", "catch", "finally", "throw", "async", "await", "typeof", "instanceof",
+                                  "extends", "super", "static", "public", "private", "protected", "interface", "enum", "implements", "package", "void", "int", "float", "double",
+                                  "char", "bool", "string", "boolean", "type", "readonly", "declare", "namespace", "keyof", "infer", "unknown", "never", "any", "satisfies", "as");
 
-        constexpr auto kCppKeywords = makeSortedKeywords(
+        constexpr auto kCppKeywords = makeSortedStringViews(
             "if", "else", "for", "while", "return", "function", "class", "const", "let", "var", "new", "this", "null", "true", "false", "import", "from", "export", "default",
             "switch", "case", "break", "continue", "do", "try", "catch", "finally", "throw", "static", "public", "private", "protected", "enum", "void", "int", "float", "double",
             "char", "bool", "include", "define", "ifdef", "ifndef", "endif", "pragma", "size_t", "typedef", "struct", "union", "namespace", "template", "typename", "operator",
             "using", "virtual", "override", "delete", "nullptr", "sizeof", "auto", "constexpr", "noexcept", "inline", "extern", "volatile", "register", "signed", "unsigned");
 
-        constexpr auto kJavaKeywords = makeSortedKeywords(
+        constexpr auto kJavaKeywords = makeSortedStringViews(
             "if", "else", "for", "while", "return", "class", "const", "new", "this", "null", "true", "false", "import", "switch", "case", "break", "continue", "do", "try", "catch",
             "finally", "throw", "static", "public", "private", "protected", "interface", "enum", "implements", "package", "void", "int", "long", "double", "float", "boolean",
             "char", "byte", "short", "abstract", "extends", "throws", "synchronized", "native", "final", "transient", "volatile", "record", "sealed", "permits");
 
         constexpr auto kGoKeywords =
-            makeSortedKeywords("package", "import", "func", "var", "const", "type", "struct", "interface", "map", "chan", "go", "defer", "if", "else", "for", "range", "return",
-                               "switch", "case", "break", "continue", "select", "fallthrough", "default", "nil", "true", "false");
+            makeSortedStringViews("package", "import", "func", "var", "const", "type", "struct", "interface", "map", "chan", "go", "defer", "if", "else", "for", "range", "return",
+                                  "switch", "case", "break", "continue", "select", "fallthrough", "default", "nil", "true", "false");
 
-        constexpr auto kShellKeywords = makeSortedKeywords("if", "then", "else", "elif", "fi", "for", "while", "do", "done", "case", "esac", "function", "return", "export",
-                                                           "local", "readonly", "source", "echo", "cd", "exit", "set", "unset", "in", "select", "trap");
+        constexpr auto kShellKeywords = makeSortedStringViews("if", "then", "else", "elif", "fi", "for", "while", "do", "done", "case", "esac", "function", "return", "export",
+                                                              "local", "readonly", "source", "echo", "cd", "exit", "set", "unset", "in", "select", "trap");
 
-        constexpr auto kNixKeywords = makeSortedKeywords("if", "then", "else", "let", "in", "rec", "inherit", "with", "import", "builtins", "true", "false", "null", "or", "and");
+        constexpr auto kNixKeywords =
+            makeSortedStringViews("if", "then", "else", "let", "in", "rec", "inherit", "with", "import", "builtins", "true", "false", "null", "or", "and");
 
-        constexpr auto kLuaKeywords = makeSortedKeywords("function", "local", "end", "if", "then", "elseif", "else", "for", "while", "do", "return", "break", "repeat", "until",
-                                                         "nil", "true", "false", "and", "or", "not", "in");
+        constexpr auto kLuaKeywords = makeSortedStringViews("function", "local", "end", "if", "then", "elseif", "else", "for", "while", "do", "return", "break", "repeat", "until",
+                                                            "nil", "true", "false", "and", "or", "not", "in");
 
-        constexpr auto kSqlKeywords = makeSortedKeywords("select", "from", "where", "insert", "into", "values", "update", "set", "delete", "create", "table", "drop", "alter",
-                                                         "index", "join", "inner", "left", "right", "outer", "on", "group", "by", "order", "having", "limit", "offset", "union",
-                                                         "distinct", "as", "and", "or", "not", "null", "primary", "key", "foreign", "references", "default");
+        constexpr auto kSqlKeywords = makeSortedStringViews("select", "from", "where", "insert", "into", "values", "update", "set", "delete", "create", "table", "drop", "alter",
+                                                            "index", "join", "inner", "left", "right", "outer", "on", "group", "by", "order", "having", "limit", "offset", "union",
+                                                            "distinct", "as", "and", "or", "not", "null", "primary", "key", "foreign", "references", "default");
 
         constexpr auto kCssKeywords =
-            makeSortedKeywords("important", "media", "supports", "keyframes", "import", "charset", "font-face", "root", "inherit", "initial", "unset", "from", "to");
+            makeSortedStringViews("important", "media", "supports", "keyframes", "import", "charset", "font-face", "root", "inherit", "initial", "unset", "from", "to");
 
-        constexpr auto kYamlKeywords = makeSortedKeywords("true", "false", "null", "yes", "no");
-        constexpr auto kJsonKeywords = makeSortedKeywords("true", "false", "null");
+        constexpr auto kYamlKeywords = makeSortedStringViews("true", "false", "null", "yes", "no");
+        constexpr auto kJsonKeywords = makeSortedStringViews("true", "false", "null");
 
         constexpr auto kRubyKeywords =
-            makeSortedKeywords("def", "end", "class", "module", "if", "elsif", "else", "unless", "while", "until", "do", "return", "yield", "begin", "rescue", "ensure", "raise",
-                               "require", "include", "extend", "attr_reader", "attr_writer", "attr_accessor", "self", "nil", "true", "false", "and", "or", "not", "in", "then");
+            makeSortedStringViews("def", "end", "class", "module", "if", "elsif", "else", "unless", "while", "until", "do", "return", "yield", "begin", "rescue", "ensure", "raise",
+                                  "require", "include", "extend", "attr_reader", "attr_writer", "attr_accessor", "self", "nil", "true", "false", "and", "or", "not", "in", "then");
 
         constexpr auto kPerlKeywords =
-            makeSortedKeywords("my", "our", "local", "sub", "use", "require", "package", "return", "if", "elsif", "else", "unless", "while", "until", "for", "foreach", "do",
-                               "next", "last", "redo", "goto", "die", "warn", "print", "say", "chomp", "chop", "shift", "unshift", "push", "pop", "splice", "scalar", "defined",
-                               "exists", "delete", "bless", "ref", "undef", "and", "or", "not", "eq", "ne", "lt", "gt", "le", "ge");
+            makeSortedStringViews("my", "our", "local", "sub", "use", "require", "package", "return", "if", "elsif", "else", "unless", "while", "until", "for", "foreach", "do",
+                                  "next", "last", "redo", "goto", "die", "warn", "print", "say", "chomp", "chop", "shift", "unshift", "push", "pop", "splice", "scalar", "defined",
+                                  "exists", "delete", "bless", "ref", "undef", "and", "or", "not", "eq", "ne", "lt", "gt", "le", "ge");
 
         std::span<const std::string_view> keywordsForLanguage(QStringView language) {
             if (language == QLatin1StringView("rust"))

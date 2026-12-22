@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../core/GuiDispatcher.hpp"
+#include "../utils/GuiDispatcher.hpp"
 
 #include "qobject.h"
 #include "qpointer.h"

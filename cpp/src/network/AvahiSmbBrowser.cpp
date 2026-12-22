@@ -1,5 +1,7 @@
 #include "AvahiSmbBrowser.hpp"
 
+#include "../utils/DbusUtil.hpp"
+
 #include "qcoreapplication.h"
 #include "qdbusargument.h"
 #include "qdbusconnection.h"
@@ -29,19 +31,6 @@ namespace loaf {
 
         QString avahiBrowserIface() {
             return QStringLiteral("org.freedesktop.Avahi.ServiceBrowser");
-        }
-
-        QString extractObjectPath(const QVariant& value) {
-            if (!value.isValid())
-                return {};
-            if (value.userType() == qMetaTypeId<QDBusArgument>()) {
-                QDBusObjectPath path;
-                value.value<QDBusArgument>() >> path;
-                return path.path();
-            }
-            if (value.canConvert<QDBusObjectPath>())
-                return value.value<QDBusObjectPath>().path();
-            return value.toString();
         }
 
         QDBusMessage makeBrowseMsg(const QString& iface, const QString& method) {
@@ -141,7 +130,7 @@ namespace loaf {
             if (!guard || guard->mFinished)
                 return;
             if (reply.type() == QDBusMessage::ReplyMessage && !reply.arguments().isEmpty()) {
-                guard->attachBrowser(extractObjectPath(reply.arguments().constFirst()), true);
+                guard->attachBrowser(demarshalObjectPath(reply.arguments().constFirst()), true);
                 return;
             }
             const QString errName = reply.errorName();
@@ -168,7 +157,7 @@ namespace loaf {
             if (!guard || guard->mFinished)
                 return;
             if (reply.type() == QDBusMessage::ReplyMessage && !reply.arguments().isEmpty())
-                guard->attachBrowser(extractObjectPath(reply.arguments().constFirst()), false);
+                guard->attachBrowser(demarshalObjectPath(reply.arguments().constFirst()), false);
             else
                 guard->finish();
         });

@@ -223,14 +223,34 @@ else()
 endif()
 
 target_sources(loaf_core_lib PRIVATE
+    cpp/src/utils/ConstexprUtil.hpp
+    cpp/src/utils/DbusUtil.hpp
+    cpp/src/utils/DbusUtil.cpp
+    cpp/src/utils/FileUtil.hpp
+    cpp/src/utils/FileUtil.cpp
+    cpp/src/utils/FormatUtil.hpp
+    cpp/src/utils/FormatUtil.cpp
+    cpp/src/utils/GuiDispatcher.hpp
+    cpp/src/utils/JsonUtil.hpp
+    cpp/src/utils/MountUtil.hpp
+    cpp/src/utils/MountUtil.cpp
+    cpp/src/utils/PngUtil.hpp
+    cpp/src/utils/PngUtil.cpp
+    cpp/src/utils/PosixInfoUtil.hpp
+    cpp/src/utils/PosixInfoUtil.cpp
+    cpp/src/utils/ProcessUtil.hpp
+    cpp/src/utils/ProcessUtil.cpp
+    cpp/src/utils/ReflectionUtil.hpp
+    cpp/src/utils/ScopedFd.hpp
+    cpp/src/utils/ScopedFd.cpp
+    cpp/src/utils/StringHash.hpp
+    cpp/src/utils/StringUtil.hpp
+    cpp/src/utils/StringUtil.cpp
+    cpp/src/utils/UriUtil.hpp
+    cpp/src/utils/UriUtil.cpp
     cpp/src/core/Error.hpp
-    cpp/src/core/ReflectionUtil.hpp
-    cpp/src/core/ScopedFd.hpp
-    cpp/src/core/StringHash.hpp
     cpp/src/core/Util.hpp
     cpp/src/core/Util.cpp
-    cpp/src/core/MountUriUtil.hpp
-    cpp/src/core/MountUriUtil.cpp
     cpp/src/core/WorkerThread.hpp
     cpp/src/core/WorkerThread.cpp
     cpp/src/core/AsyncProcess.hpp

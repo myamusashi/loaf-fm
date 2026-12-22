@@ -1,6 +1,7 @@
 #include "ShareService.hpp"
 
 #include "../core/Util.hpp"
+#include "../utils/UriUtil.hpp"
 
 #include "qhostaddress.h"
 #include "qnetworkinterface.h"
@@ -27,41 +28,10 @@ namespace loaf {
 
     namespace {
 
-        constexpr qsizetype   kMaxHeaderBytes       = 8 * 1024;
-        constexpr std::size_t kStreamChunkBytes     = 64 * 1024;
-        constexpr qint64      kHighWaterBufferBytes = 256 * 1024;
-        constexpr qsizetype   kMaxTunnelStderrChars = 16 * 1024;
-
-        bool                  equalsIgnoreCaseAscii(std::string_view a, std::string_view b) {
-            if (a.size() != b.size())
-                return false;
-            for (std::size_t i = 0; i < a.size(); ++i) {
-                if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i])))
-                    return false;
-            }
-            return true;
-        }
-
-        std::string_view trimAscii(std::string_view s) {
-            while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\r' || s.front() == '\n'))
-                s.remove_prefix(1);
-            while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r' || s.back() == '\n'))
-                s.remove_suffix(1);
-            return s;
-        }
-
-        std::string percentEncodeRfc5987(std::string_view raw) {
-            std::string out;
-            out.reserve(raw.size());
-            for (const char ch : raw) {
-                const auto b = static_cast<unsigned char>(ch);
-                if ((b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '-' || b == '.' || b == '_' || b == '~')
-                    out.push_back(static_cast<char>(b));
-                else
-                    out += std::format("%{:02X}", static_cast<unsigned int>(b));
-            }
-            return out;
-        }
+        constexpr qsizetype        kMaxHeaderBytes       = 8 * 1024;
+        constexpr std::size_t      kStreamChunkBytes     = 64 * 1024;
+        constexpr qint64           kHighWaterBufferBytes = 256 * 1024;
+        constexpr qsizetype        kMaxTunnelStderrChars = 16 * 1024;
 
         constexpr std::string_view kAgplSourceHeader = "Link: <https://github.com/m-uvex/loaf-fm>; rel=\"source\"\r\n"
                                                        "X-Loaf-License: AGPL-3.0-or-later\r\n";
@@ -308,8 +278,8 @@ namespace loaf {
                     next = raw.size();
                 const std::string_view line  = std::string_view(raw).substr(pos, next - pos);
                 const std::size_t      colon = line.find(':');
-                if (colon != std::string_view::npos && equalsIgnoreCaseAscii(trimAscii(line.substr(0, colon)), "x-loaf-password"))
-                    providedPassword = trimAscii(line.substr(colon + 1));
+                if (colon != std::string_view::npos && equalsIgnoreCase(trimView(line.substr(0, colon)), "x-loaf-password"))
+                    providedPassword = trimView(line.substr(colon + 1));
                 pos = next + 2;
             }
         }
@@ -347,7 +317,7 @@ namespace loaf {
 
         const std::string rawFname   = mConfig.targetPath.filename().string();
         const std::string safeFname  = sanitizeDispositionFilename(rawFname);
-        const std::string rfc5987    = percentEncodeRfc5987(rawFname.empty() ? std::string_view("download") : std::string_view(rawFname));
+        const std::string rfc5987    = percentEncode(rawFname.empty() ? std::string_view("download") : std::string_view(rawFname));
         const std::string headerResp = std::format("HTTP/1.1 200 OK\r\n"
                                                    "Content-Type: application/octet-stream\r\n"
                                                    "Content-Disposition: attachment; filename=\"{}\"; filename*=UTF-8''{}\r\n"

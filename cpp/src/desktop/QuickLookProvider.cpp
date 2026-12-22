@@ -1,7 +1,7 @@
 #include "QuickLookProvider.hpp"
 
 #include "../core/Message.hpp"
-#include "../core/MountUriUtil.hpp"
+#include "../utils/UriUtil.hpp"
 #include "../core/Util.hpp"
 #include "../fs/archive/Service.hpp"
 #include "../fs/file/Classifier.hpp"
@@ -26,18 +26,6 @@
 
 namespace loaf {
     namespace {
-
-        std::string hexEncodePath(std::string_view path) {
-            static constexpr char kHex[] = "0123456789abcdef";
-            std::string           out;
-            out.reserve(path.size() * 2);
-            for (const char raw : path) {
-                const auto c = static_cast<unsigned char>(raw);
-                out.push_back(kHex[(c >> 4U) & 0x0FU]);
-                out.push_back(kHex[c & 0x0FU]);
-            }
-            return out;
-        }
 
         // Trim trailing incomplete UTF-8 sequence if buffer was cut mid-character.
         std::size_t validUtf8PrefixLength(std::string_view bytes) {
@@ -251,7 +239,7 @@ namespace loaf {
                 item.icon  = std::string(classified.icon);
                 if (!isDir && (CFileClassifier::isImageExt(ext) || classified.thumbable)) {
                     const std::int64_t mtime = hasMeta ? static_cast<std::int64_t>(est.st_mtim.tv_sec) : 0;
-                    item.thumbId             = std::format("{}-{}", hexEncodePath(item.path), mtime);
+                    item.thumbId             = std::format("{}-{}", hexEncode(item.path), mtime);
                     if (CFileClassifier::isImageExt(ext) && !CLayeredImageExtractor::isLayeredExt(ext))
                         item.imageUrl = "file://" + encodeFilePath(entryPath);
                 }
@@ -402,7 +390,7 @@ namespace loaf {
                 q.imageUrl = "file://" + encodeFilePath(std::filesystem::path(*preview));
             else
                 q.imageUrl = "file://" + encodeFilePath(path);
-            q.thumbId = std::format("{}-{}", hexEncodePath(q.path), q.modified);
+            q.thumbId = std::format("{}-{}", hexEncode(q.path), q.modified);
             q.note.clear();
             return q;
         }
@@ -412,7 +400,7 @@ namespace loaf {
 
         if (ext == "pdf" || ext == "epub") {
             q.kind      = "document";
-            q.thumbId   = std::format("{}-{}", hexEncodePath(q.path), q.modified);
+            q.thumbId   = std::format("{}-{}", hexEncode(q.path), q.modified);
             q.pageCount = static_cast<std::uint32_t>(std::max(0, CMupdfDocument::countPages(QString::fromStdString(q.path))));
             q.note.clear();
             return q;
@@ -421,7 +409,7 @@ namespace loaf {
         if (CFileClassifier::isVideoExt(ext) || q.mime.starts_with("video/")) {
             q.kind     = "video";
             q.mediaUrl = "file://" + encodeFilePath(path);
-            q.thumbId  = std::format("{}-{}", hexEncodePath(q.path), q.modified);
+            q.thumbId  = std::format("{}-{}", hexEncode(q.path), q.modified);
             q.note.clear();
             return q;
         }
@@ -429,7 +417,7 @@ namespace loaf {
         if (CFileClassifier::isAudioExt(ext) || q.mime.starts_with("audio/")) {
             q.kind          = "audio";
             q.mediaUrl      = "file://" + encodeFilePath(path);
-            q.thumbId       = std::format("{}-{}", hexEncodePath(q.path), q.modified);
+            q.thumbId       = std::format("{}-{}", hexEncode(q.path), q.modified);
             const auto meta = CAudioMetadataReader::read(path);
             q.title         = meta.title;
             q.artist        = meta.artist;
@@ -441,7 +429,7 @@ namespace loaf {
         const auto classified = CFileClassifier::classify(q.name, false);
         if (classified.thumbable) {
             q.kind    = "thumbnail";
-            q.thumbId = std::format("{}-{}", hexEncodePath(q.path), q.modified);
+            q.thumbId = std::format("{}-{}", hexEncode(q.path), q.modified);
             q.note    = SMessage::key(EMessageKey::InfoPressEnter).toJsonString();
             return q;
         }

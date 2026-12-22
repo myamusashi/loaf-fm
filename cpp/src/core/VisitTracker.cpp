@@ -29,23 +29,9 @@ namespace loaf {
             return configHome() / "loaf" / "visits.json";
         }
 
-        std::optional<std::string> readFileText(const std::filesystem::path& path) {
-            std::ifstream in(path, std::ios::binary | std::ios::ate);
-            if (!in)
-                return std::nullopt;
-            const auto sz = in.tellg();
-            if (sz < 0)
-                return std::nullopt;
-            std::string out(static_cast<std::size_t>(sz), '\0');
-            in.seekg(0, std::ios::beg);
-            if (!out.empty() && !in.read(out.data(), static_cast<std::streamsize>(out.size())))
-                return std::nullopt;
-            return out;
-        }
-
         TVisitsMap loadVisitsUnlocked() {
             TVisitsMap map;
-            if (const auto content = readFileText(visitsFile()); content.has_value()) {
+            if (const auto content = readTextFile(visitsFile()); content.has_value()) {
                 const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromRawData(content->data(), static_cast<qsizetype>(content->size())));
                 if (doc.isObject()) {
                     const QJsonObject obj = doc.object();

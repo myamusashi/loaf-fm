@@ -1,6 +1,6 @@
 #include "Scanner.hpp"
 
-#include "../../core/MountUriUtil.hpp"
+#include "../../utils/MountUtil.hpp"
 #include "../../core/Util.hpp"
 #include "../../desktop/DriveManager.hpp"
 #include "../../desktop/FileInfoProvider.hpp"
@@ -72,15 +72,6 @@ namespace loaf {
             if (root == "/")
                 return point.starts_with('/') && point.size() > 1;
             return point.size() > root.size() && point.starts_with(root) && point[root.size()] == '/';
-        }
-
-        [[nodiscard]] std::string readMountsFile() {
-            std::ifstream in("/proc/self/mounts");
-            if (!in.is_open())
-                return {};
-            std::ostringstream ss;
-            ss << in.rdbuf();
-            return ss.str();
         }
 
         bool aggregateBottomUp(std::vector<SDiskNode>& nodes, std::function_ref<bool()> cancelled) {
@@ -199,7 +190,7 @@ namespace loaf {
         const std::string                     rootStr      = canon.string();
         const auto                            mount        = CFileInfoProvider::mountOf(canon);
         const auto                            usage        = CDriveManager::statvfsMount(rootStr);
-        const std::unordered_set<std::string> nestedMounts = nestedMountPoints(canon, readMountsFile());
+        const std::unordered_set<std::string> nestedMounts = nestedMountPoints(canon, readProcMounts());
 
         std::vector<SDiskNode>                nodes;
         nodes.push_back(SDiskNode{

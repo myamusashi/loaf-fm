@@ -1,6 +1,7 @@
 #include "IconResolver.hpp"
 
-#include "../core/MountUriUtil.hpp"
+#include "../utils/DbusUtil.hpp"
+#include "../utils/UriUtil.hpp"
 #include "../core/Util.hpp"
 
 #include "qcoreapplication.h"
@@ -37,57 +38,6 @@ namespace loaf {
 
         [[nodiscard]] constexpr bool              isAsciiSpace(unsigned char c) noexcept {
             return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f';
-        }
-
-        [[nodiscard]] constexpr unsigned char toAsciiLowerByte(unsigned char c) noexcept {
-            return (c >= 'A' && c <= 'Z') ? static_cast<unsigned char>(c + ('a' - 'A')) : c;
-        }
-
-        [[nodiscard]] constexpr std::string_view trimView(std::string_view sv) noexcept {
-            while (!sv.empty() && isAsciiSpace(static_cast<unsigned char>(sv.front())))
-                sv.remove_prefix(1);
-            while (!sv.empty() && isAsciiSpace(static_cast<unsigned char>(sv.back())))
-                sv.remove_suffix(1);
-            return sv;
-        }
-
-        [[nodiscard]] bool asciiLessIgnoreCase(std::string_view a, std::string_view b) noexcept {
-            const std::size_t n = std::min(a.size(), b.size());
-            for (std::size_t i = 0; i < n; ++i) {
-                const unsigned char ca = toAsciiLowerByte(static_cast<unsigned char>(a[i]));
-                const unsigned char cb = toAsciiLowerByte(static_cast<unsigned char>(b[i]));
-                if (ca != cb)
-                    return ca < cb;
-            }
-            return a.size() < b.size();
-        }
-
-        template <typename Fn>
-        void forEachLine(std::string_view content, Fn&& fn) {
-            std::size_t pos = 0;
-            while (pos < content.size()) {
-                const std::size_t nl  = content.find('\n', pos);
-                const std::size_t end = (nl == std::string_view::npos) ? content.size() : nl;
-                if (!fn(content.substr(pos, end - pos)))
-                    break;
-                if (nl == std::string_view::npos)
-                    break;
-                pos = nl + 1;
-            }
-        }
-
-        std::optional<std::string> readTextFile(const std::filesystem::path& path) {
-            std::ifstream in(path, std::ios::binary | std::ios::ate);
-            if (!in.is_open())
-                return std::nullopt;
-            const auto endPos = in.tellg();
-            if (endPos < 0)
-                return std::nullopt;
-            std::string out(static_cast<std::size_t>(endPos), '\0');
-            in.seekg(0, std::ios::beg);
-            if (!out.empty() && !in.read(out.data(), static_cast<std::streamsize>(out.size())))
-                return std::nullopt;
-            return out;
         }
 
         std::optional<std::string> iniValue(const std::filesystem::path& path, std::string_view group, std::string_view key) {
@@ -347,21 +297,8 @@ namespace loaf {
         }
 
         std::optional<std::string> portalIconTheme() {
-            QDBusConnection bus = QDBusConnection::sessionBus();
-            if (!bus.isConnected())
-                return std::nullopt;
-            QDBusMessage call = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.portal.Desktop"), QStringLiteral("/org/freedesktop/portal/desktop"),
-                                                               QStringLiteral("org.freedesktop.portal.Settings"), QStringLiteral("Read"));
-            call << QStringLiteral("org.gnome.desktop.interface") << QStringLiteral("icon-theme");
-            const QDBusMessage reply = bus.call(call, QDBus::Block, 500);
-            if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty())
-                return std::nullopt;
-            QVariant outer = reply.arguments().constFirst();
-            if (outer.canConvert<QDBusVariant>())
-                outer = outer.value<QDBusVariant>().variant();
-            if (outer.canConvert<QDBusVariant>())
-                outer = outer.value<QDBusVariant>().variant();
-            const std::string val = trimCopy(outer.toString().toStdString());
+            const QVariant    outer = readPortalSetting(QStringLiteral("org.gnome.desktop.interface"), QStringLiteral("icon-theme"));
+            const std::string val   = trimCopy(outer.toString().toStdString());
             if (val.empty())
                 return std::nullopt;
             return val;

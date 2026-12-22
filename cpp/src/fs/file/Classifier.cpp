@@ -1,6 +1,6 @@
 #include "Classifier.hpp"
 
-#include <algorithm>
+#include "../../utils/ConstexprUtil.hpp"
 #include <array>
 #include <string_view>
 #include <utility>
@@ -15,23 +15,17 @@ namespace loaf {
         }
 
         template <std::size_t N>
-        consteval std::array<std::string_view, N> sortStrings(std::array<std::string_view, N> arr) {
-            std::ranges::sort(arr);
-            return arr;
-        }
-
-        template <std::size_t N>
         consteval std::array<std::pair<std::string_view, SClassifyResult>, N> sortClassifyTable(std::array<std::pair<std::string_view, SClassifyResult>, N> arr) {
             std::ranges::sort(arr, [](const auto& a, const auto& b) { return a.first < b.first; });
             return arr;
         }
 
-        inline constexpr auto            kImageExts = sortStrings(std::array<std::string_view, 40>{
+        inline constexpr auto            kImageExts = makeSortedArray(std::array<std::string_view, 40>{
             "png", "jpg", "jpeg", "jpe", "jfif", "webp", "gif", "bmp", "dib", "ico", "svg", "svgz", "kra", "krz", "ora", "tiff",    "tif",      "avif",  "heic", "heif",
             "jxl", "xcf", "psd",  "psb", "raw",  "cr2",  "nef", "dng", "arw", "tga", "xpm", "pbm",  "pgm", "ppm", "qoi", "afphoto", "afdesign", "afpub", "clip", "pdn",
         });
 
-        inline constexpr auto            kVideoExts = sortStrings(std::array<std::string_view, 13>{
+        inline constexpr auto            kVideoExts = makeSortedArray(std::array<std::string_view, 13>{
             "mp4",
             "mkv",
             "webm",
@@ -47,7 +41,7 @@ namespace loaf {
             "ts",
         });
 
-        inline constexpr auto            kAudioExts = sortStrings(std::array<std::string_view, 12>{
+        inline constexpr auto            kAudioExts = makeSortedArray(std::array<std::string_view, 12>{
             "mp3",
             "flac",
             "wav",

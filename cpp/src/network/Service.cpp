@@ -2,7 +2,8 @@
 
 #include "../core/AsyncProcess.hpp"
 #include "../core/Message.hpp"
-#include "../core/MountUriUtil.hpp"
+#include "../utils/MountUtil.hpp"
+#include "../utils/UriUtil.hpp"
 #include "../core/Util.hpp"
 #include "Keyring.hpp"
 #include "RcloneService.hpp"
@@ -30,24 +31,6 @@
 namespace loaf {
     namespace {
 
-        std::string_view trimView(std::string_view input) {
-            while (!input.empty() && std::isspace(static_cast<unsigned char>(input.front())) != 0)
-                input.remove_prefix(1);
-            while (!input.empty() && std::isspace(static_cast<unsigned char>(input.back())) != 0)
-                input.remove_suffix(1);
-            return input;
-        }
-
-        bool eqIgnoreCase(std::string_view a, std::string_view b) {
-            if (a.size() != b.size())
-                return false;
-            for (std::size_t i = 0; i < a.size(); ++i) {
-                if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i])))
-                    return false;
-            }
-            return true;
-        }
-
         std::optional<std::uint16_t> parsePort(std::string_view s) {
             if (s.empty())
                 return std::nullopt;
@@ -56,20 +39,6 @@ namespace loaf {
             if (ec != std::errc{} || ptr != s.data() + s.size())
                 return std::nullopt;
             return value;
-        }
-
-        std::string percentEncodeComponent(std::string_view value) {
-            std::string out;
-            out.reserve(value.size());
-            for (const char raw : value) {
-                const auto b = static_cast<unsigned char>(raw);
-                if ((b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '-' || b == '.' || b == '_' || b == '~') {
-                    out.push_back(static_cast<char>(b));
-                } else {
-                    out += std::format("%{:02X}", b);
-                }
-            }
-            return out;
         }
 
         std::string percentEncodePath(std::string_view value) {
@@ -83,65 +52,13 @@ namespace loaf {
                 if (!part.empty()) {
                     if (!out.empty())
                         out.push_back('/');
-                    out += percentEncodeComponent(part);
+                    out += percentEncode(part);
                 }
                 if (slash == value.size())
                     break;
                 start = slash + 1;
             }
             return out;
-        }
-
-        std::string unescapeMountField(std::string_view s) {
-            std::string out(s);
-            const auto  replaceStr = [&](std::string_view from, std::string_view to) {
-                std::size_t pos = 0;
-                while ((pos = out.find(from, pos)) != std::string::npos) {
-                    out.replace(pos, from.size(), to);
-                    pos += to.size();
-                }
-            };
-            replaceStr("\\040", " ");
-            replaceStr("\\011", "\t");
-            replaceStr("\\012", "\n");
-            replaceStr("\\134", "\\");
-            return out;
-        }
-
-        std::string_view nextSpaceToken(std::string_view& rest) {
-            while (!rest.empty() && std::isspace(static_cast<unsigned char>(rest.front())) != 0)
-                rest.remove_prefix(1);
-            std::size_t end = 0;
-            while (end < rest.size() && std::isspace(static_cast<unsigned char>(rest[end])) == 0)
-                ++end;
-            const std::string_view tok = rest.substr(0, end);
-            rest.remove_prefix(end);
-            return tok;
-        }
-
-        std::string readProcMounts() {
-            CScopedFd fd(::open("/proc/self/mounts", O_RDONLY | O_CLOEXEC));
-            if (!fd.isValid())
-                return {};
-            std::string            out;
-            std::array<char, 4096> buf;
-            for (;;) {
-                const ssize_t n = ::read(fd.get(), buf.data(), buf.size());
-                if (n > 0) {
-                    out.append(buf.data(), static_cast<std::size_t>(n));
-                    continue;
-                }
-                if (n < 0 && errno == EINTR)
-                    continue;
-                break;
-            }
-            return out;
-        }
-
-        std::filesystem::path gvfsDir() {
-            if (const char* rt = std::getenv("XDG_RUNTIME_DIR"); rt != nullptr && rt[0] != '\0')
-                return std::filesystem::path(rt) / "gvfs";
-            return std::filesystem::path(std::format("/run/user/{}", ::getuid())) / "gvfs";
         }
 
     } // namespace
@@ -269,8 +186,8 @@ namespace loaf {
             const std::string remote = CRcloneService::normalizeRemoteName(profile.server);
             const std::string path   = percentEncodePath(trimCopy(profile.share));
             if (path.empty())
-                return std::format("rclone://{}/", percentEncodeComponent(remote));
-            return std::format("rclone://{}/{}", percentEncodeComponent(remote), path);
+                return std::format("rclone://{}/", percentEncode(remote));
+            return std::format("rclone://{}/{}", percentEncode(remote), path);
         }
 
         if (profile.protocol == ENetworkProtocol::Smb) {
@@ -279,10 +196,10 @@ namespace loaf {
             const std::string username = trimCopy(profile.username);
             if (!username.empty()) {
                 if (!domain.empty()) {
-                    userinfo += percentEncodeComponent(domain);
+                    userinfo += percentEncode(domain);
                     userinfo.push_back(';');
                 }
-                userinfo += percentEncodeComponent(username);
+                userinfo += percentEncode(username);
                 userinfo.push_back('@');
             }
             const std::string share = percentEncodePath(trimCopy(profile.share));
@@ -302,7 +219,7 @@ namespace loaf {
         std::string       userinfo;
         const std::string username = trimCopy(profile.username);
         if (!username.empty())
-            userinfo = percentEncodeComponent(username) + "@";
+            userinfo = percentEncode(username) + "@";
         std::string path = trimCopy(profile.share);
         if (!path.empty() && !path.starts_with('/'))
             path = "/" + path;
@@ -421,7 +338,7 @@ namespace loaf {
                 wantShare.pop_back();
 
             std::error_code ec;
-            const auto      gdir = gvfsDir();
+            const auto      gdir = gvfsRootDir();
             if (!std::filesystem::is_directory(gdir, ec))
                 return std::nullopt;
 
@@ -433,7 +350,7 @@ namespace loaf {
                         continue;
                     if (CNetworkService::normalizedServer(parsed->server) != host)
                         continue;
-                    if (!wantShare.empty() && !eqIgnoreCase(parsed->share, wantShare) && !eqIgnoreCase(CNetworkService::percentDecode(parsed->share), wantShare))
+                    if (!wantShare.empty() && !equalsIgnoreCase(parsed->share, wantShare) && !equalsIgnoreCase(CNetworkService::percentDecode(parsed->share), wantShare))
                         continue;
                     if (port && parsed->port && *port != *parsed->port)
                         continue;
@@ -541,7 +458,7 @@ namespace loaf {
                 if (key == "host")
                     entry.host = std::string(val);
                 else if (key == "ssl")
-                    entry.ssl = eqIgnoreCase(val, "true");
+                    entry.ssl = equalsIgnoreCase(val, "true");
                 else if (key == "prefix")
                     entry.prefix = std::string(val);
                 else if (key == "user")
@@ -613,7 +530,7 @@ namespace loaf {
                 else if (key == "user")
                     entry.user = std::string(val);
                 else if (key == "ssl")
-                    entry.ssl = eqIgnoreCase(val, "true");
+                    entry.ssl = equalsIgnoreCase(val, "true");
                 else if (key == "port")
                     entry.port = parsePort(val);
             }
@@ -635,8 +552,8 @@ namespace loaf {
             return std::nullopt;
         if (fstype != "cifs" && fstype != "smb3")
             return std::nullopt;
-        const std::string src    = unescapeMountField(rawSrc);
-        const std::string target = unescapeMountField(rawTarget);
+        const std::string src    = unescapeMountPath(rawSrc);
+        const std::string target = unescapeMountPath(rawTarget);
         if (!src.starts_with("//"))
             return std::nullopt;
         const std::string_view srcRest = std::string_view(src).substr(2);
@@ -649,7 +566,7 @@ namespace loaf {
             share.remove_prefix(1);
         while (!share.empty() && share.back() == '/')
             share.remove_suffix(1);
-        if (eqIgnoreCase(host, wantHost) && eqIgnoreCase(share, wantShare))
+        if (equalsIgnoreCase(host, wantHost) && equalsIgnoreCase(share, wantShare))
             return std::filesystem::path(target);
         return std::nullopt;
     }
@@ -676,7 +593,7 @@ namespace loaf {
     }
 
     bool CNetworkService::isRemotePath(const std::filesystem::path& path) {
-        const std::string gvfs = gvfsDir().string();
+        const std::string gvfs = gvfsRootDir().string();
         const std::string p    = path.string();
         if (p == gvfs || (p.starts_with(gvfs) && p.size() > gvfs.size() && p[gvfs.size()] == '/'))
             return true;

@@ -28,16 +28,6 @@ namespace loaf {
             return s;
         }
 
-        bool iequals(std::string_view a, std::string_view b) {
-            if (a.size() != b.size())
-                return false;
-            for (std::size_t i = 0; i < a.size(); ++i) {
-                if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i])))
-                    return false;
-            }
-            return true;
-        }
-
         std::inplace_vector<std::string_view, 8> qpaTokens(std::string_view qpa) {
             std::inplace_vector<std::string_view, 8> tokens;
             std::size_t                              start = 0;
@@ -59,7 +49,7 @@ namespace loaf {
             };
             for (const auto token : qpaTokens(qpa)) {
                 for (const auto h : kHeadless) {
-                    if (iequals(token, h))
+                    if (equalsIgnoreCase(token, h))
                         return true;
                 }
             }
@@ -263,8 +253,8 @@ namespace loaf {
 
         const bool hasQpa       = !trimSv(qpa).empty();
         const auto tokens       = qpaTokens(qpa);
-        const bool wantsWayland = !hasQpa || std::ranges::any_of(tokens, [](std::string_view t) { return iequals(t, "wayland"); });
-        const bool wantsXcb     = !hasQpa || std::ranges::any_of(tokens, [](std::string_view t) { return iequals(t, "xcb"); });
+        const bool wantsWayland = !hasQpa || std::ranges::any_of(tokens, [](std::string_view t) { return equalsIgnoreCase(t, "wayland"); });
+        const bool wantsXcb     = !hasQpa || std::ranges::any_of(tokens, [](std::string_view t) { return equalsIgnoreCase(t, "xcb"); });
 
         bool       waylandAlive = false;
         if (wantsWayland && env.xdgRuntimeDir.has_value()) {

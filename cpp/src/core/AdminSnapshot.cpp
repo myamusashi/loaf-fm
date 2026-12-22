@@ -7,7 +7,7 @@
 #include "qjsonobject.h"
 #include "qjsonvalue.h"
 
-#include <algorithm>
+#include "../utils/ConstexprUtil.hpp"
 #include <array>
 #include <cmath>
 #include <cstdlib>
@@ -17,13 +17,7 @@
 namespace loaf {
     namespace {
 
-        template <std::size_t N>
-        consteval std::array<std::string_view, N> sortKeys(std::array<std::string_view, N> arr) {
-            std::ranges::sort(arr);
-            return arr;
-        }
-
-        inline constexpr auto kAllowlist = sortKeys(std::array<std::string_view, 69>{
+        inline constexpr auto kAllowlist = makeSortedArray(std::array<std::string_view, 69>{
             "themeMode",
             "systemDark",
             "accentName",

@@ -19,33 +19,10 @@
 namespace loaf {
     namespace {
 
-        constexpr int    kAdbListDevicesTimeoutMs = 3000;
-        constexpr int    kAdbDfTimeoutMs          = 2000;
-        constexpr int    kAdbLsTimeoutMs          = 10000;
-        constexpr int    kAdbPullTempTimeoutMs    = 60000;
-
-        std::string_view trimSv(std::string_view s) {
-            while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front())) != 0)
-                s.remove_prefix(1);
-            while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back())) != 0)
-                s.remove_suffix(1);
-            return s;
-        }
-
-        bool isValidComponent(std::string_view name) {
-            return !name.empty() && name != "." && name != ".." && name.find('/') == std::string_view::npos && name.find('\0') == std::string_view::npos;
-        }
-
-        std::string_view nextToken(std::string_view& rest) {
-            while (!rest.empty() && (rest.front() == ' ' || rest.front() == '\t'))
-                rest.remove_prefix(1);
-            std::size_t end = 0;
-            while (end < rest.size() && rest[end] != ' ' && rest[end] != '\t')
-                ++end;
-            const std::string_view tok = rest.substr(0, end);
-            rest.remove_prefix(end);
-            return tok;
-        }
+        constexpr int                kAdbListDevicesTimeoutMs = 3000;
+        constexpr int                kAdbDfTimeoutMs          = 2000;
+        constexpr int                kAdbLsTimeoutMs          = 10000;
+        constexpr int                kAdbPullTempTimeoutMs    = 60000;
 
         std::optional<std::uint64_t> parseU64(std::string_view sv) {
             if (sv.empty())
@@ -136,7 +113,7 @@ namespace loaf {
                     while (pos < res.stdoutText.size()) {
                         const std::size_t      nl = res.stdoutText.find('\n', pos);
                         const std::string_view line =
-                            trimSv((nl == std::string::npos) ? std::string_view(res.stdoutText).substr(pos) : std::string_view(res.stdoutText).substr(pos, nl - pos));
+                            trimView((nl == std::string::npos) ? std::string_view(res.stdoutText).substr(pos) : std::string_view(res.stdoutText).substr(pos, nl - pos));
                         pos = (nl == std::string::npos) ? res.stdoutText.size() : nl + 1;
                         if (const auto idx = parseU64(line); idx && *idx < entries.size()) {
                             auto& e      = entries[static_cast<std::size_t>(*idx)];
@@ -215,7 +192,7 @@ namespace loaf {
             const std::string_view part = rawPath.substr(start, next - start);
             if (!part.empty()) {
                 const auto decoded = CMtpService::percentDecode(part);
-                if (!decoded || !isValidComponent(*decoded))
+                if (!decoded || !isValidPathComponent(*decoded))
                     return std::nullopt;
                 segments.push_back(*decoded);
             }
@@ -256,7 +233,7 @@ namespace loaf {
     }
 
     std::optional<SAdbLocation> SAdbLocation::child(std::string_view name) const {
-        if (!isValidComponent(name))
+        if (!isValidPathComponent(name))
             return std::nullopt;
         if (isRoot())
             return SAdbLocation{serial, std::format("/{}", name)};
@@ -349,20 +326,20 @@ namespace loaf {
         std::size_t             pos = 0;
         while (pos < output.size()) {
             const std::size_t nl   = output.find('\n', pos);
-            std::string_view  line = trimSv((nl == std::string_view::npos) ? output.substr(pos) : output.substr(pos, nl - pos));
+            std::string_view  line = trimView((nl == std::string_view::npos) ? output.substr(pos) : output.substr(pos, nl - pos));
             pos                    = (nl == std::string_view::npos) ? output.size() : nl + 1;
             if (line.empty() || line.starts_with("List of devices") || line.starts_with("* daemon"))
                 continue;
             std::string_view       rest   = line;
-            const std::string_view serial = nextToken(rest);
-            const std::string_view state  = nextToken(rest);
+            const std::string_view serial = nextSpaceToken(rest);
+            const std::string_view state  = nextSpaceToken(rest);
             if (!isValidSerial(serial) || state.empty())
                 continue;
             SAdbDevice dev;
             dev.serial = std::string(serial);
             dev.state  = std::string(state);
             while (!rest.empty()) {
-                const std::string_view tok = nextToken(rest);
+                const std::string_view tok = nextSpaceToken(rest);
                 if (tok.empty())
                     break;
                 if (tok.starts_with("model:"))
@@ -382,7 +359,7 @@ namespace loaf {
         bool        sawHeader = false;
         while (pos < output.size()) {
             const std::size_t nl   = output.find('\n', pos);
-            std::string_view  line = trimSv((nl == std::string_view::npos) ? output.substr(pos) : output.substr(pos, nl - pos));
+            std::string_view  line = trimView((nl == std::string_view::npos) ? output.substr(pos) : output.substr(pos, nl - pos));
             pos                    = (nl == std::string_view::npos) ? output.size() : nl + 1;
             if (line.empty())
                 continue;
@@ -392,10 +369,10 @@ namespace loaf {
                     continue;
             }
             std::string_view       rest  = line;
-            const std::string_view fs    = nextToken(rest);
-            const std::string_view kTot  = nextToken(rest);
-            const std::string_view kUsed = nextToken(rest);
-            const std::string_view kFree = nextToken(rest);
+            const std::string_view fs    = nextSpaceToken(rest);
+            const std::string_view kTot  = nextSpaceToken(rest);
+            const std::string_view kUsed = nextSpaceToken(rest);
+            const std::string_view kFree = nextSpaceToken(rest);
             (void)fs;
             (void)kUsed;
             const auto totalK = parseU64(kTot);
@@ -424,30 +401,30 @@ namespace loaf {
                 continue;
 
             std::string_view       rest  = line;
-            const std::string_view mode  = nextToken(rest);
-            const std::string_view links = nextToken(rest);
-            const std::string_view owner = nextToken(rest);
-            const std::string_view group = nextToken(rest);
+            const std::string_view mode  = nextSpaceToken(rest);
+            const std::string_view links = nextSpaceToken(rest);
+            const std::string_view owner = nextSpaceToken(rest);
+            const std::string_view group = nextSpaceToken(rest);
             if (mode.size() < 10 || links.empty() || owner.empty() || group.empty())
                 continue;
 
-            std::string_view sizeTok = nextToken(rest);
+            std::string_view sizeTok = nextSpaceToken(rest);
             if (sizeTok.empty())
                 continue;
             // Device nodes have "major, minor" before timestamp.
             if (sizeTok.ends_with(','))
-                (void)nextToken(rest);
+                (void)nextSpaceToken(rest);
 
             const std::uint64_t    size    = parseU64(sizeTok).value_or(0ULL);
-            const std::string_view dateTok = nextToken(rest);
-            const std::string_view timeTok = nextToken(rest);
+            const std::string_view dateTok = nextSpaceToken(rest);
+            const std::string_view timeTok = nextSpaceToken(rest);
             if (dateTok.empty() || timeTok.empty())
                 continue;
 
             std::int64_t modified = 0;
             if (looksLikeIsoDate(dateTok) && looksLikeTime(timeTok)) {
                 std::string_view peek = rest;
-                const auto       tz   = nextToken(peek);
+                const auto       tz   = nextSpaceToken(peek);
                 if (looksLikeTzOffset(tz)) {
                     rest     = peek;
                     modified = parseIsoDateTime(dateTok, timeTok, tz);
@@ -456,7 +433,7 @@ namespace loaf {
                 }
             } else {
                 // Classic BSD/POSIX format: "Mar 14 09:30" or "Mar 14  2025" (3 date tokens).
-                (void)nextToken(rest);
+                (void)nextSpaceToken(rest);
             }
 
             if (!rest.empty() && (rest.front() == ' ' || rest.front() == '\t'))
@@ -471,7 +448,7 @@ namespace loaf {
                 if (const std::size_t arrow = name.find(" -> "); arrow != std::string::npos)
                     name.resize(arrow);
             }
-            if (!isValidComponent(name) || !seen.insert(name).second)
+            if (!isValidPathComponent(name) || !seen.insert(name).second)
                 continue;
             const auto childLoc = dir.child(name);
             if (!childLoc)
@@ -506,7 +483,7 @@ namespace loaf {
                 ++pos;
                 continue;
             }
-            const std::string_view num = trimSv(chunk.substr(pos + 1, pctPos - pos - 1));
+            const std::string_view num = trimView(chunk.substr(pos + 1, pctPos - pos - 1));
             if (const auto val = parseU64(num); val && *val <= 100)
                 lastPct = static_cast<double>(*val) / 100.0;
             pos = pctPos + 2;

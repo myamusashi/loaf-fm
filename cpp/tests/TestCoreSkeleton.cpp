@@ -1,6 +1,6 @@
 #include "../src/core/Error.hpp"
 #include "../src/core/LoafCore.hpp"
-#include "../src/core/ReflectionUtil.hpp"
+#include "../src/utils/ReflectionUtil.hpp"
 
 #include "qtest.h"
 

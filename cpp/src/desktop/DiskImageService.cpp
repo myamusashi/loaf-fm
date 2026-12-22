@@ -9,7 +9,7 @@
 #include "qpointer.h"
 #include "qtimer.h"
 
-#include <algorithm>
+#include "../utils/ConstexprUtil.hpp"
 #include <array>
 #include <filesystem>
 #include <memory>
@@ -17,16 +17,10 @@
 namespace loaf {
     namespace {
 
-        constexpr int kLoopProbeMaxAttempts = 10;
-        constexpr int kLoopProbeDelayMs     = 150;
+        constexpr int         kLoopProbeMaxAttempts = 10;
+        constexpr int         kLoopProbeDelayMs     = 150;
 
-        template <std::size_t N>
-        consteval std::array<std::string_view, N> sortExts(std::array<std::string_view, N> arr) {
-            std::ranges::sort(arr);
-            return arr;
-        }
-
-        inline constexpr auto kDiskImageExts = sortExts(std::array<std::string_view, 17>{
+        inline constexpr auto kDiskImageExts = makeSortedArray(std::array<std::string_view, 17>{
             "iso",
             "img",
             "raw",

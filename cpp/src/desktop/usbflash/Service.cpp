@@ -1,7 +1,7 @@
 #include "Service.hpp"
 
 #include "../../core/Message.hpp"
-#include "../../core/ScopedFd.hpp"
+#include "../../utils/ScopedFd.hpp"
 #include "../../core/Util.hpp"
 
 #include "qcryptographichash.h"

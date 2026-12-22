@@ -1,6 +1,7 @@
 #include "Keyring.hpp"
 
 #include "../core/Util.hpp"
+#include "../utils/DbusUtil.hpp"
 #include "Service.hpp"
 
 #include "qbytearray.h"
@@ -86,37 +87,6 @@ namespace loaf {
             for (std::size_t i = 0; i + 1 < pairs.size(); i += 2)
                 map.insert(QString::fromStdString(pairs[i]), QString::fromStdString(pairs[i + 1]));
             return map;
-        }
-
-        QString demarshalObjectPath(const QVariant& value) {
-            if (!value.isValid())
-                return {};
-            if (value.userType() == qMetaTypeId<QDBusArgument>()) {
-                QDBusObjectPath path;
-                value.value<QDBusArgument>() >> path;
-                return path.path();
-            }
-            if (value.canConvert<QDBusObjectPath>())
-                return value.value<QDBusObjectPath>().path();
-            return value.toString();
-        }
-
-        TObjectPathList demarshalObjectPathList(const QVariant& value) {
-            TObjectPathList out;
-            if (!value.isValid())
-                return out;
-            if (value.userType() == qMetaTypeId<QDBusArgument>()) {
-                const QDBusArgument arg = value.value<QDBusArgument>();
-                arg.beginArray();
-                while (!arg.atEnd()) {
-                    QDBusObjectPath path;
-                    arg >> path;
-                    out.append(path);
-                }
-                arg.endArray();
-                return out;
-            }
-            return value.value<TObjectPathList>();
         }
 
         std::optional<std::string> extractFirstSecret(const QDBusMessage& reply) {

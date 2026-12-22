@@ -1,7 +1,8 @@
 #include "TrashService.hpp"
 
 #include "../core/Message.hpp"
-#include "../core/MountUriUtil.hpp"
+#include "../utils/MountUtil.hpp"
+#include "../utils/UriUtil.hpp"
 #include "../core/Util.hpp"
 #include "file/OperationRunner.hpp"
 
@@ -221,17 +222,6 @@ namespace loaf {
             for (; ip != p.end(); ++ip)
                 rel /= *ip;
             return rel;
-        }
-
-        std::string_view nextSpaceToken(std::string_view& rest) {
-            while (!rest.empty() && std::isspace(static_cast<unsigned char>(rest.front())) != 0)
-                rest.remove_prefix(1);
-            std::size_t end = 0;
-            while (end < rest.size() && std::isspace(static_cast<unsigned char>(rest[end])) == 0)
-                ++end;
-            const std::string_view tok = rest.substr(0, end);
-            rest.remove_prefix(end);
-            return tok;
         }
 
     } // namespace

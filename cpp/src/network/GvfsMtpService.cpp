@@ -3,6 +3,7 @@
 #include "../core/AsyncProcess.hpp"
 #include "../core/Message.hpp"
 #include "../core/Util.hpp"
+#include "../utils/UriUtil.hpp"
 
 #include "qcoreapplication.h"
 #include "qpointer.h"
@@ -20,48 +21,13 @@
 namespace loaf {
     namespace {
 
-        constexpr int    kGioListTimeoutMs    = 3000;
-        constexpr int    kGioMountTimeoutMs   = 15000;
-        constexpr int    kGioUnmountTimeoutMs = 10000;
-        constexpr int    kMountProbeRetries   = 5;
-        constexpr int    kMountProbeDelayMs   = 100;
+        constexpr int kGioListTimeoutMs    = 3000;
+        constexpr int kGioMountTimeoutMs   = 15000;
+        constexpr int kGioUnmountTimeoutMs = 10000;
+        constexpr int kMountProbeRetries   = 5;
+        constexpr int kMountProbeDelayMs   = 100;
 
-        std::string_view trimView(std::string_view s) {
-            while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front())) != 0)
-                s.remove_prefix(1);
-            while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back())) != 0)
-                s.remove_suffix(1);
-            return s;
-        }
-
-        std::string percentDecodeLoose(std::string_view input) {
-            const auto hexNibble = [](char ch) -> int {
-                if (ch >= '0' && ch <= '9')
-                    return ch - '0';
-                if (ch >= 'a' && ch <= 'f')
-                    return 10 + (ch - 'a');
-                if (ch >= 'A' && ch <= 'F')
-                    return 10 + (ch - 'A');
-                return -1;
-            };
-            std::string out;
-            out.reserve(input.size());
-            for (std::size_t i = 0; i < input.size(); ++i) {
-                if (input[i] == '%' && i + 2 < input.size()) {
-                    const int hi = hexNibble(input[i + 1]);
-                    const int lo = hexNibble(input[i + 2]);
-                    if (hi >= 0 && lo >= 0) {
-                        out.push_back(static_cast<char>((hi << 4) | lo));
-                        i += 2;
-                        continue;
-                    }
-                }
-                out.push_back(input[i]);
-            }
-            return out;
-        }
-
-        std::string normalizeMtpUri(std::string_view uri) {
+        std::string   normalizeMtpUri(std::string_view uri) {
             const auto parsed = CGvfsMtpService::extractSchemeAndHost(uri);
             if (!parsed)
                 return std::string(trimView(uri));

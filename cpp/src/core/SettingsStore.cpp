@@ -34,20 +34,6 @@ namespace loaf {
             return configHome() / "loaf" / "config.json";
         }
 
-        std::optional<std::string> readFileText(const std::filesystem::path& path) {
-            std::ifstream in(path, std::ios::binary | std::ios::ate);
-            if (!in)
-                return std::nullopt;
-            const auto sz = in.tellg();
-            if (sz < 0)
-                return std::nullopt;
-            std::string out(static_cast<std::size_t>(sz), '\0');
-            in.seekg(0, std::ios::beg);
-            if (!out.empty() && !in.read(out.data(), static_cast<std::streamsize>(out.size())))
-                return std::nullopt;
-            return out;
-        }
-
         std::string jsonValueToString(const QJsonValue& value) {
             if (value.isString())
                 return value.toString().toStdString();
@@ -65,7 +51,7 @@ namespace loaf {
         TSettingsMap loadSettingsUnlocked() {
             TSettingsMap map;
             const auto   path = settingsFile();
-            if (const auto content = readFileText(path); content.has_value()) {
+            if (const auto content = readTextFile(path); content.has_value()) {
                 QJsonParseError     parseErr{};
                 const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromRawData(content->data(), static_cast<qsizetype>(content->size())), &parseErr);
                 if (parseErr.error == QJsonParseError::NoError && doc.isObject()) {

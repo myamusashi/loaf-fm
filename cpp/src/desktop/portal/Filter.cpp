@@ -1,5 +1,7 @@
 #include "Filter.hpp"
 
+#include "../../utils/UriUtil.hpp"
+
 #include "../../core/Util.hpp"
 
 #include "qjsonarray.h"
@@ -230,64 +232,11 @@ namespace loaf::portal {
     }
 
     std::string pathToFileUri(const std::filesystem::path& path) {
-        const std::string bytes = path.native();
-        std::string       uri;
-        uri.reserve(bytes.size() + 7);
-        uri += "file://";
-        for (const char raw : bytes) {
-            const auto b = static_cast<unsigned char>(raw);
-            if ((b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '-' || b == '.' || b == '_' || b == '~' || b == '/') {
-                uri.push_back(static_cast<char>(b));
-            } else {
-                uri += std::format("%{:02X}", b);
-            }
-        }
-        return uri;
+        return loaf::pathToFileUri(path);
     }
 
     std::optional<std::filesystem::path> fileUriToPath(std::string_view uri) {
-        if (!uri.starts_with("file://"))
-            return std::nullopt;
-        std::string_view rest = uri.substr(7);
-        if (rest.starts_with("localhost/"))
-            rest.remove_prefix(9);
-        if (!rest.starts_with('/'))
-            return std::nullopt;
-
-        const auto hexVal = [](char c) -> int {
-            if (c >= '0' && c <= '9')
-                return c - '0';
-            if (c >= 'a' && c <= 'f')
-                return 10 + (c - 'a');
-            if (c >= 'A' && c <= 'F')
-                return 10 + (c - 'A');
-            return -1;
-        };
-
-        std::string out;
-        out.reserve(rest.size());
-        for (std::size_t i = 0; i < rest.size();) {
-            if (rest[i] == '%' && i + 2 < rest.size()) {
-                const int hi = hexVal(rest[i + 1]);
-                const int lo = hexVal(rest[i + 2]);
-                if (hi >= 0 && lo >= 0) {
-                    const int decoded = (hi << 4) | lo;
-                    if (decoded == 0)
-                        return std::nullopt;
-                    out.push_back(static_cast<char>(decoded));
-                    i += 3;
-                    continue;
-                }
-            }
-            if (rest[i] == '\0')
-                return std::nullopt;
-            out.push_back(rest[i]);
-            ++i;
-        }
-        std::filesystem::path p(out);
-        if (p.is_absolute())
-            return p;
-        return std::nullopt;
+        return loaf::fileUriToPath(uri);
     }
 
 } // namespace loaf::portal

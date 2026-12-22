@@ -24,14 +24,7 @@ namespace loaf {
         constexpr std::size_t   kMaxExtractedEntries    = 200000U;
         constexpr std::uint64_t kMaxExtractedTotalBytes = 16ULL * 1024ULL * 1024ULL * 1024ULL;
 
-        std::string             toLowerAscii(std::string_view s) {
-            std::string out(s);
-            for (char& ch : out)
-                ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-            return out;
-        }
-
-        bool isSafeRelativeMember(std::string_view member) {
+        bool                    isSafeRelativeMember(std::string_view member) {
             if (member.empty() || member.front() == '/' || member.find('\0') != std::string_view::npos)
                 return false;
             const std::filesystem::path p(member);
@@ -102,20 +95,9 @@ namespace loaf {
         }
 
         bool looksLikePasswordError(std::string_view text) {
-            const std::string low = toLowerAscii(text);
+            const std::string low = toLowerCopy(text);
             return low.find("wrong password") != std::string::npos || low.find("enter password") != std::string::npos || low.find("cannot open encrypted") != std::string::npos ||
                 low.find("password required") != std::string::npos || low.find("encrypted") != std::string::npos;
-        }
-
-        std::string_view nextWsToken(std::string_view& rest) {
-            while (!rest.empty() && std::isspace(static_cast<unsigned char>(rest.front())) != 0)
-                rest.remove_prefix(1);
-            std::size_t end = 0;
-            while (end < rest.size() && std::isspace(static_cast<unsigned char>(rest[end])) == 0)
-                ++end;
-            const std::string_view tok = rest.substr(0, end);
-            rest.remove_prefix(end);
-            return tok;
         }
 
         std::vector<SArchiveListEntry> parse7zListing(std::string_view output) {
@@ -202,7 +184,7 @@ namespace loaf {
             {".cpio", EArchiveKind::Cpio},
             {".iso", EArchiveKind::Iso},
         }};
-        const std::string                            lower     = toLowerAscii(path.filename().string());
+        const std::string                            lower     = toLowerCopy(path.filename().string());
         for (const auto& entry : kSuffixes) {
             if (lower.ends_with(entry.suffix))
                 return entry.kind;
@@ -212,7 +194,7 @@ namespace loaf {
 
     std::string CArchiveService::baseName(const std::filesystem::path& path) {
         const std::string                                name      = path.filename().string();
-        const std::string                                lower     = toLowerAscii(name);
+        const std::string                                lower     = toLowerCopy(name);
         static constexpr std::array<std::string_view, 4> kCompound = {".tar.gz", ".tar.xz", ".tar.zst", ".tar.bz2"};
         for (const auto ext : kCompound) {
             if (lower.ends_with(ext) && name.size() > ext.size())
@@ -231,73 +213,30 @@ namespace loaf {
 
     TResult<std::string> CArchiveService::runTool(const QString& program, const QStringList& args, const QString& workingDir, std::optional<std::string_view> stdinData,
                                                   std::function_ref<bool()> cancelled) {
-        QProcess proc;
-        proc.setProgram(program);
-        proc.setArguments(args);
-        if (!workingDir.isEmpty())
-            proc.setWorkingDirectory(workingDir);
-        // Detach from any controlling TTY so tools like p7zip read passwords from stdin instead of blocking on /dev/tty.
-        proc.setChildProcessModifier([]() { ::setsid(); });
-        proc.start();
-        if (!proc.waitForStarted(5000))
-            return std::unexpected(SError{EErrorCode::MissingTool, proc.errorString().toStdString()});
-
-        if (stdinData.has_value()) {
-            proc.write(stdinData->data(), static_cast<qint64>(stdinData->size()));
-            proc.closeWriteChannel();
-        } else {
-            proc.closeWriteChannel();
-        }
-
-        std::string stdoutText;
-        std::string stderrText;
-        bool        outputOverflow = false;
-        auto        drainPipes     = [&]() {
-            const QByteArray outChunk = proc.readAllStandardOutput();
-            if (!outChunk.isEmpty()) {
-                if (stdoutText.size() + static_cast<std::size_t>(outChunk.size()) > kMaxStdoutBytes)
-                    outputOverflow = true;
-                else
-                    stdoutText.append(outChunk.constData(), static_cast<std::size_t>(outChunk.size()));
-            }
-            const QByteArray errChunk = proc.readAllStandardError();
-            if (!errChunk.isEmpty() && stderrText.size() < kMaxStderrBytes) {
-                const std::size_t take = std::min(static_cast<std::size_t>(errChunk.size()), kMaxStderrBytes - stderrText.size());
-                stderrText.append(errChunk.constData(), take);
-            }
-        };
-
-        auto killGroup = [&]() {
-            const qint64 pid = proc.processId();
-            if (pid > 0)
-                (void)::kill(-static_cast<pid_t>(pid), SIGKILL);
-            proc.kill();
-            proc.waitForFinished(2000);
-        };
-
-        while (proc.state() != QProcess::NotRunning) {
-            drainPipes();
-            if (outputOverflow) {
-                killGroup();
-                return std::unexpected(SError{EErrorCode::IoError, "archive tool output exceeded limit"});
-            }
-            if (cancelled()) {
-                killGroup();
-                return std::unexpected(SError{EErrorCode::Cancelled, "cancelled"});
-            }
-            proc.waitForFinished(50);
-        }
-        drainPipes();
-        if (outputOverflow)
+        const auto res = runCaptureCancellable(SCancellableProcessSpec{
+            .program        = program,
+            .args           = args,
+            .workingDir     = workingDir,
+            .stdinData      = stdinData.has_value() ? std::optional<QByteArrayView>(QByteArrayView(stdinData->data(), static_cast<qsizetype>(stdinData->size()))) : std::nullopt,
+            .startTimeoutMs = 5000,
+            .newSession     = true,
+            .maxStdoutBytes = kMaxStdoutBytes,
+            .maxStderrBytes = kMaxStderrBytes,
+            .isCancelled    = [&]() { return cancelled(); },
+        });
+        if (!res.started)
+            return std::unexpected(SError{EErrorCode::MissingTool, res.stderrText});
+        if (res.outputOverflow)
             return std::unexpected(SError{EErrorCode::IoError, "archive tool output exceeded limit"});
-
-        if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) {
-            const std::string combined = stderrText.empty() ? stdoutText : stderrText;
-            if (looksLikePasswordError(combined) || looksLikePasswordError(stdoutText))
+        if (res.cancelled)
+            return std::unexpected(SError{EErrorCode::Cancelled, "cancelled"});
+        if (!res.ok) {
+            const std::string combined = res.stderrText.empty() ? res.stdoutText : res.stderrText;
+            if (looksLikePasswordError(combined) || looksLikePasswordError(res.stdoutText))
                 return std::unexpected(SError{EErrorCode::NeedPassword, combined});
             return std::unexpected(SError{EErrorCode::IoError, combined});
         }
-        return stdoutText;
+        return res.stdoutText;
     }
 
     TResult<void> CArchiveService::compress(const std::filesystem::path& archivePath, std::span<const std::filesystem::path> sources, std::string_view format,

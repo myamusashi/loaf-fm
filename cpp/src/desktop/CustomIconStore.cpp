@@ -1,7 +1,7 @@
 #include "CustomIconStore.hpp"
 
 #include "../core/AsyncProcess.hpp"
-#include "../core/MountUriUtil.hpp"
+#include "../utils/UriUtil.hpp"
 #include "../core/SettingsStore.hpp"
 #include "../core/Util.hpp"
 

@@ -1,6 +1,7 @@
 #include "SearchService.hpp"
 
-#include "../core/MountUriUtil.hpp"
+#include "../utils/MountUtil.hpp"
+#include "../utils/UriUtil.hpp"
 #include "../core/Util.hpp"
 #include "file/Filter.hpp"
 

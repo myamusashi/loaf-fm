@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../core/Error.hpp"
-#include "../core/ScopedFd.hpp"
+#include "../utils/ScopedFd.hpp"
 
 #include <cstdint>
 #include <functional>

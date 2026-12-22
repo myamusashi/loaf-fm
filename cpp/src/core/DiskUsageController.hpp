@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../fs/diskusage/Tree.hpp"
-#include "GuiDispatcher.hpp"
+#include "../utils/GuiDispatcher.hpp"
 
 #include "qobject.h"
 #include "qstring.h"

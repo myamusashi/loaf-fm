@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../../core/GuiDispatcher.hpp"
+#include "../../utils/GuiDispatcher.hpp"
 #include "Entry.hpp"
 #include "Sorter.hpp"
 #include "../pane/Location.hpp"

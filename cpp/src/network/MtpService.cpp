@@ -2,6 +2,7 @@
 
 #include "../core/Message.hpp"
 #include "../core/Util.hpp"
+#include "../utils/UriUtil.hpp"
 #include "../fs/file/Classifier.hpp"
 
 #include "qcoreapplication.h"
@@ -30,83 +31,20 @@
 #include <unordered_set>
 
 namespace loaf {
-    namespace {
-
-        bool isValidComponent(std::string_view name) {
-            return !name.empty() && name != "." && name != ".." && name.find('/') == std::string_view::npos && name.find('\0') == std::string_view::npos;
-        }
-
-        int hexNibble(char c) {
-            if (c >= '0' && c <= '9')
-                return c - '0';
-            if (c >= 'a' && c <= 'f')
-                return 10 + (c - 'a');
-            if (c >= 'A' && c <= 'F')
-                return 10 + (c - 'A');
-            return -1;
-        }
-
-    } // namespace
-
     std::string CMtpService::hexEncode(std::string_view bytes) {
-        static constexpr char kHex[] = "0123456789abcdef";
-        std::string           out;
-        out.reserve(bytes.size() * 2);
-        for (const char raw : bytes) {
-            const auto b = static_cast<unsigned char>(raw);
-            out.push_back(kHex[(b >> 4U) & 0x0FU]);
-            out.push_back(kHex[b & 0x0FU]);
-        }
-        return out;
+        return loaf::hexEncode(bytes);
     }
 
     std::optional<std::string> CMtpService::hexDecode(std::string_view hex) {
-        if (hex.empty() || (hex.size() & 1U) != 0U)
-            return std::nullopt;
-        std::string out;
-        out.reserve(hex.size() / 2);
-        for (std::size_t i = 0; i < hex.size(); i += 2) {
-            const int hi = hexNibble(hex[i]);
-            const int lo = hexNibble(hex[i + 1]);
-            if (hi < 0 || lo < 0)
-                return std::nullopt;
-            out.push_back(static_cast<char>((hi << 4) | lo));
-        }
-        return out;
+        return hex.empty() ? std::nullopt : loaf::hexDecode(hex);
     }
 
     std::string CMtpService::percentEncode(std::string_view s) {
-        std::string out;
-        out.reserve(s.size());
-        for (const char raw : s) {
-            const auto b = static_cast<unsigned char>(raw);
-            if (std::isalnum(b) != 0 || b == '-' || b == '.' || b == '_' || b == '~')
-                out.push_back(static_cast<char>(b));
-            else
-                out += std::format("%{:02X}", b);
-        }
-        return out;
+        return loaf::percentEncode(s);
     }
 
     std::optional<std::string> CMtpService::percentDecode(std::string_view s) {
-        std::string out;
-        out.reserve(s.size());
-        for (std::size_t i = 0; i < s.size();) {
-            if (s[i] == '%') {
-                if (i + 2 >= s.size())
-                    return std::nullopt;
-                const int hi = hexNibble(s[i + 1]);
-                const int lo = hexNibble(s[i + 2]);
-                if (hi < 0 || lo < 0)
-                    return std::nullopt;
-                out.push_back(static_cast<char>((hi << 4) | lo));
-                i += 3;
-            } else {
-                out.push_back(s[i]);
-                ++i;
-            }
-        }
-        return out;
+        return loaf::percentDecode(s);
     }
 
     std::optional<SMtpLocation> SMtpLocation::parse(std::string_view input) {
@@ -151,13 +89,13 @@ namespace loaf {
             return SMtpLocation{*udi, std::nullopt, {}};
 
         const auto storage = CMtpService::percentDecode(parts[1]);
-        if (!storage || !isValidComponent(*storage))
+        if (!storage || !isValidPathComponent(*storage))
             return std::nullopt;
 
         std::vector<std::string> dirs;
         for (std::size_t i = 2; i < parts.size(); ++i) {
             const auto dir = CMtpService::percentDecode(parts[i]);
-            if (!dir || !isValidComponent(*dir))
+            if (!dir || !isValidPathComponent(*dir))
                 return std::nullopt;
             dirs.push_back(*dir);
         }
@@ -223,7 +161,7 @@ namespace loaf {
     }
 
     std::optional<SMtpLocation> SMtpLocation::child(std::string_view name) const {
-        if (!isValidComponent(name))
+        if (!isValidPathComponent(name))
             return std::nullopt;
         if (!storage)
             return SMtpLocation{udi, std::string(name), {}};
@@ -253,7 +191,7 @@ namespace loaf {
                 continue;
             const QJsonObject item = v.toObject();
             const std::string name = item.value(QStringLiteral("name")).toString().toStdString();
-            if (!isValidComponent(name) || !names.insert(name).second)
+            if (!isValidPathComponent(name) || !names.insert(name).second)
                 return std::unexpected(SError::invalidArgument(SMessage::key(EMessageKey::MtpErrorInvalidFilename).toJsonString()));
             const auto childLoc = location.child(name);
             if (!childLoc)
@@ -540,7 +478,7 @@ namespace loaf {
                 arg >> itemId >> parentId >> storageId >> filename >> filesize >> modDate >> filetype;
                 arg.endStructure();
                 const std::string name = filename.toStdString();
-                if (!isValidComponent(name))
+                if (!isValidPathComponent(name))
                     continue;
                 const auto childLoc = location.child(name);
                 if (!childLoc)
@@ -932,7 +870,7 @@ namespace loaf {
                                             arg >> itemId >> parentId >> storageId >> filename >> filesize >> modDate >> filetype;
                                             arg.endStructure();
                                             const std::string name = filename.toStdString();
-                                            if (!isValidComponent(name))
+                                            if (!isValidPathComponent(name))
                                                 continue;
                                             const auto childLoc = location.child(name);
                                             if (!childLoc)

@@ -1,6 +1,6 @@
 #include "Provider.hpp"
 
-#include "../../core/GuiDispatcher.hpp"
+#include "../../utils/GuiDispatcher.hpp"
 #include "../../core/Util.hpp"
 #include "../ExternalThumbnailerRunner.hpp"
 #include "../FfmpegThumbnailRenderer.hpp"

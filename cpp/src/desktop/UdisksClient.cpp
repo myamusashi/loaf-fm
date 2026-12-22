@@ -1,7 +1,10 @@
 #include "UdisksClient.hpp"
 
 #include "../core/Message.hpp"
-#include "../core/ScopedFd.hpp"
+#include "../utils/DbusUtil.hpp"
+#include "../utils/ScopedFd.hpp"
+#include "../utils/StringUtil.hpp"
+#include "../utils/UriUtil.hpp"
 
 #include "qbytearray.h"
 #include "qcoreapplication.h"
@@ -34,14 +37,7 @@ namespace loaf {
         constexpr int kQuickFormatTimeoutMs = 180000;
         constexpr int kZeroEraseTimeoutMs   = 3600000;
 
-        void          scrubString(std::string& secret) noexcept {
-            volatile char* ptr = secret.data();
-            for (std::size_t i = 0; i < secret.size(); ++i)
-                ptr[i] = '\0';
-            secret.clear();
-        }
-
-        QVariantMap buildFormatOptionMap(SUdisksFormatOptions& options) {
+        QVariantMap   buildFormatOptionMap(SUdisksFormatOptions& options) {
             QVariantMap opts;
             if (!options.label.empty())
                 opts.insert(QStringLiteral("label"), QString::fromUtf8(options.label.data(), static_cast<qsizetype>(options.label.size())));
@@ -68,59 +64,8 @@ namespace loaf {
             return QStringLiteral("/org/freedesktop/UDisks2");
         }
 
-        std::string stripNulBytes(QByteArray bytes) {
-            while (bytes.endsWith('\0'))
-                bytes.chop(1);
-            return bytes.toStdString();
-        }
-
-        std::string demarshalBytePath(const QVariant& value) {
-            if (!value.isValid())
-                return {};
-            if (value.userType() == qMetaTypeId<QDBusArgument>()) {
-                QByteArray bytes;
-                value.value<QDBusArgument>() >> bytes;
-                return stripNulBytes(std::move(bytes));
-            }
-            return stripNulBytes(value.toByteArray());
-        }
-
-        std::vector<std::string> demarshalBytePathList(const QVariant& value) {
-            std::vector<std::string> out;
-            if (!value.isValid())
-                return out;
-            if (value.userType() == qMetaTypeId<QDBusArgument>()) {
-                const QDBusArgument arg = value.value<QDBusArgument>();
-                arg.beginArray();
-                while (!arg.atEnd()) {
-                    QByteArray bytes;
-                    arg >> bytes;
-                    std::string path = stripNulBytes(std::move(bytes));
-                    if (!path.empty())
-                        out.push_back(std::move(path));
-                }
-                arg.endArray();
-                return out;
-            }
-            for (const QByteArray& bytes : value.value<QList<QByteArray>>()) {
-                std::string path = stripNulBytes(bytes);
-                if (!path.empty())
-                    out.push_back(std::move(path));
-            }
-            return out;
-        }
-
-        std::string demarshalObjectPath(const QVariant& value) {
-            if (!value.isValid())
-                return {};
-            if (value.userType() == qMetaTypeId<QDBusArgument>()) {
-                QDBusObjectPath path;
-                value.value<QDBusArgument>() >> path;
-                return path.path().toStdString();
-            }
-            if (value.canConvert<QDBusObjectPath>())
-                return value.value<QDBusObjectPath>().path().toStdString();
-            return value.toString().toStdString();
+        std::string demarshalObjectPathStd(const QVariant& value) {
+            return demarshalObjectPath(value).toStdString();
         }
 
         std::string unescapeObjectDevice(std::string_view objPath) {
@@ -234,8 +179,8 @@ namespace loaf {
                     SUdisksBlock       blk;
                     blk.objectPath        = pathStr;
                     blk.device            = demarshalBytePath(p.value(QStringLiteral("Device")));
-                    blk.drivePath         = demarshalObjectPath(p.value(QStringLiteral("Drive")));
-                    blk.cryptoBackingPath = demarshalObjectPath(p.value(QStringLiteral("CryptoBackingDevice")));
+                    blk.drivePath         = demarshalObjectPathStd(p.value(QStringLiteral("Drive")));
+                    blk.cryptoBackingPath = demarshalObjectPathStd(p.value(QStringLiteral("CryptoBackingDevice")));
                     blk.idLabel           = p.value(QStringLiteral("IdLabel")).toString().toStdString();
                     blk.idType            = p.value(QStringLiteral("IdType")).toString().toStdString();
                     blk.idUsage           = p.value(QStringLiteral("IdUsage")).toString().toStdString();
@@ -253,7 +198,7 @@ namespace loaf {
                         blk.loopBackingFile = demarshalBytePath(loopIt.value().value(QStringLiteral("BackingFile")));
                     }
                     if (const auto partIt = ifaces.constFind(QStringLiteral("org.freedesktop.UDisks2.Partition")); partIt != ifaces.constEnd()) {
-                        blk.partitionTablePath = demarshalObjectPath(partIt.value().value(QStringLiteral("Table")));
+                        blk.partitionTablePath = demarshalObjectPathStd(partIt.value().value(QStringLiteral("Table")));
                         blk.partitionNumber    = partIt.value().value(QStringLiteral("Number")).toUInt();
                     }
                     if (const auto fsIt = ifaces.constFind(QStringLiteral("org.freedesktop.UDisks2.Filesystem")); fsIt != ifaces.constEnd()) {
@@ -262,7 +207,7 @@ namespace loaf {
                     }
                     if (const auto encIt = ifaces.constFind(QStringLiteral("org.freedesktop.UDisks2.Encrypted")); encIt != ifaces.constEnd()) {
                         blk.hasEncrypted  = true;
-                        blk.cleartextPath = demarshalObjectPath(encIt.value().value(QStringLiteral("CleartextDevice")));
+                        blk.cleartextPath = demarshalObjectPathStd(encIt.value().value(QStringLiteral("CleartextDevice")));
                     }
                     snapshot.blocks.push_back(std::move(blk));
                 }
@@ -272,41 +217,7 @@ namespace loaf {
         }
 
         void asyncSystemCall(QDBusMessage msg, int timeoutMs, std::move_only_function<void(const QDBusMessage&)> onReply) {
-            QCoreApplication* app = QCoreApplication::instance();
-            if (app == nullptr) {
-                if (onReply)
-                    onReply(QDBusMessage::createError(QStringLiteral("org.freedesktop.DBus.Error.Disconnected"), QString{}));
-                return;
-            }
-            if (QThread::currentThread() != app->thread()) {
-                QPointer<QCoreApplication> guard(app);
-                QMetaObject::invokeMethod(
-                    app,
-                    [guard, msg = std::move(msg), timeoutMs, onReply = std::move(onReply)]() mutable {
-                        if (!guard) {
-                            if (onReply)
-                                onReply(QDBusMessage::createError(QStringLiteral("org.freedesktop.DBus.Error.Disconnected"), QString{}));
-                            return;
-                        }
-                        asyncSystemCall(std::move(msg), timeoutMs, std::move(onReply));
-                    },
-                    Qt::QueuedConnection);
-                return;
-            }
-            QDBusConnection bus = QDBusConnection::systemBus();
-            if (!bus.isConnected()) {
-                if (onReply)
-                    onReply(QDBusMessage::createError(QStringLiteral("org.freedesktop.DBus.Error.Disconnected"), QString{}));
-                return;
-            }
-            const QDBusPendingCall pending = bus.asyncCall(msg, timeoutMs);
-            auto*                  watcher = new QDBusPendingCallWatcher(pending, app);
-            QObject::connect(watcher, &QDBusPendingCallWatcher::finished, watcher, [onReply = std::move(onReply)](QDBusPendingCallWatcher* self) mutable {
-                const QDBusMessage reply = self->reply();
-                self->deleteLater();
-                if (onReply)
-                    onReply(reply);
-            });
+            asyncDbusCall(QDBusConnection::systemBus(), std::move(msg), timeoutMs, std::move(onReply));
         }
 
         QDBusMessage makeMethod(const std::string& objPath, const QString& iface, const QString& method) {
@@ -410,7 +321,7 @@ namespace loaf {
             bus.call(makePropGet(blockObjectPath(disk), QStringLiteral("org.freedesktop.UDisks2.Block"), QStringLiteral("Drive")), QDBus::Block, kListTimeoutMs);
         if (propReply.type() != QDBusMessage::ReplyMessage)
             return std::unexpected(mapDbusError(propReply, EMessageKey::DriveErrorUdisksFailed));
-        const std::string drivePath = demarshalObjectPath(unwrapReplyVariant(propReply));
+        const std::string drivePath = demarshalObjectPathStd(unwrapReplyVariant(propReply));
         if (drivePath.empty() || drivePath == "/")
             return std::unexpected(SError::io(SMessage::key(EMessageKey::DriveErrorUdisksFailed).toJsonString()));
 
@@ -435,7 +346,7 @@ namespace loaf {
         if (reply.type() != QDBusMessage::ReplyMessage)
             return std::unexpected(mapDbusError(reply, EMessageKey::DriveErrorUdisksFailed));
 
-        const std::string clearObj = reply.arguments().isEmpty() ? std::string{} : demarshalObjectPath(reply.arguments().constFirst());
+        const std::string clearObj = reply.arguments().isEmpty() ? std::string{} : demarshalObjectPathStd(reply.arguments().constFirst());
         if (clearObj.empty() || clearObj == "/")
             return std::unexpected(SError::io(SMessage::key(EMessageKey::DriveErrorUdisksFailed).toJsonString()));
 
@@ -497,7 +408,7 @@ namespace loaf {
         if (reply.type() != QDBusMessage::ReplyMessage)
             return std::unexpected(mapDbusError(reply, EMessageKey::DriveErrorLoopSetupFailed));
 
-        const std::string loopObj = reply.arguments().isEmpty() ? std::string{} : demarshalObjectPath(reply.arguments().constFirst());
+        const std::string loopObj = reply.arguments().isEmpty() ? std::string{} : demarshalObjectPathStd(reply.arguments().constFirst());
         if (loopObj.empty() || loopObj == "/")
             return std::unexpected(SError::io(SMessage::key(EMessageKey::DriveErrorLoopSetupFailed).toJsonString()));
         return loopObj;
@@ -576,7 +487,7 @@ namespace loaf {
                     onFinished(std::unexpected(mapDbusError(propReply, EMessageKey::DriveErrorUdisksFailed)));
                 return;
             }
-            const std::string drivePath = demarshalObjectPath(unwrapReplyVariant(propReply));
+            const std::string drivePath = demarshalObjectPathStd(unwrapReplyVariant(propReply));
             if (drivePath.empty() || drivePath == "/") {
                 if (onFinished)
                     onFinished(std::unexpected(SError::io(SMessage::key(EMessageKey::DriveErrorUdisksFailed).toJsonString())));
@@ -609,7 +520,7 @@ namespace loaf {
                     onFinished(std::unexpected(mapDbusError(reply, EMessageKey::DriveErrorUdisksFailed)));
                 return;
             }
-            const std::string clearObj = reply.arguments().isEmpty() ? std::string{} : demarshalObjectPath(reply.arguments().constFirst());
+            const std::string clearObj = reply.arguments().isEmpty() ? std::string{} : demarshalObjectPathStd(reply.arguments().constFirst());
             if (clearObj.empty() || clearObj == "/") {
                 if (onFinished)
                     onFinished(std::unexpected(SError::io(SMessage::key(EMessageKey::DriveErrorUdisksFailed).toJsonString())));
@@ -684,7 +595,7 @@ namespace loaf {
                 onFinished(std::unexpected(mapDbusError(reply, EMessageKey::DriveErrorLoopSetupFailed)));
                 return;
             }
-            const std::string loopObj = reply.arguments().isEmpty() ? std::string{} : demarshalObjectPath(reply.arguments().constFirst());
+            const std::string loopObj = reply.arguments().isEmpty() ? std::string{} : demarshalObjectPathStd(reply.arguments().constFirst());
             if (loopObj.empty() || loopObj == "/") {
                 onFinished(std::unexpected(SError::io(SMessage::key(EMessageKey::DriveErrorLoopSetupFailed).toJsonString())));
                 return;
@@ -812,7 +723,7 @@ namespace loaf {
                 onFinished(std::unexpected(mapDbusError(reply, EMessageKey::DriveErrorUdisksFailed)));
                 return;
             }
-            const std::string createdObj = demarshalObjectPath(reply.arguments().constFirst());
+            const std::string createdObj = demarshalObjectPathStd(reply.arguments().constFirst());
             if (createdObj.empty() || createdObj == "/") {
                 onFinished(std::unexpected(SError::io(SMessage::key(EMessageKey::DriveErrorUdisksFailed).toJsonString())));
                 return;

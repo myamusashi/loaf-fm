@@ -1,6 +1,7 @@
 #include "LayeredImageExtractor.hpp"
 
 #include "../core/Util.hpp"
+#include "../utils/UriUtil.hpp"
 #include "../fs/archive/Service.hpp"
 #include "../fs/file/Classifier.hpp"
 #include "FfmpegThumbnailRenderer.hpp"
@@ -24,19 +25,7 @@ namespace loaf {
 
         constexpr int kMaxLayeredEdge = 2048;
 
-        std::string   hexEncodePath(std::string_view path) {
-            static constexpr char kHex[] = "0123456789abcdef";
-            std::string           out;
-            out.reserve(path.size() * 2);
-            for (const char raw : path) {
-                const auto c = static_cast<unsigned char>(raw);
-                out.push_back(kHex[(c >> 4U) & 0x0FU]);
-                out.push_back(kHex[c & 0x0FU]);
-            }
-            return out;
-        }
-
-        bool isStopped(const std::atomic<bool>& cancelled, std::stop_token stopToken) noexcept {
+        bool          isStopped(const std::atomic<bool>& cancelled, std::stop_token stopToken) noexcept {
             return cancelled.load(std::memory_order_relaxed) || stopToken.stop_requested();
         }
 
@@ -60,56 +49,28 @@ namespace loaf {
         }
 
         QByteArray runCaptureStdout(const QString& program, const QStringList& args, int timeoutMs, const std::atomic<bool>& cancelled, std::stop_token stopToken) {
-            QProcess proc;
-            proc.setProgram(program);
-            proc.setArguments(args);
-            proc.setStandardErrorFile(QProcess::nullDevice());
-            proc.start();
-            if (!proc.waitForStarted(3000))
-                return {};
-            for (int waited = 0; waited < timeoutMs; waited += 50) {
-                if (proc.waitForFinished(50))
-                    break;
-                if (isStopped(cancelled, stopToken)) {
-                    proc.kill();
-                    proc.waitForFinished(1000);
-                    return {};
-                }
-            }
-            if (proc.state() != QProcess::NotRunning) {
-                proc.kill();
-                proc.waitForFinished(1000);
-                return {};
-            }
-            if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0)
-                return {};
-            return proc.readAllStandardOutput();
+            const auto res = runCaptureCancellable(SCancellableProcessSpec{
+                .program        = program,
+                .args           = args,
+                .timeoutMs      = timeoutMs,
+                .startTimeoutMs = 3000,
+                .discardStderr  = true,
+                .isCancelled    = [&]() { return isStopped(cancelled, stopToken); },
+            });
+            return res.ok ? QByteArray(res.stdoutText.data(), static_cast<qsizetype>(res.stdoutText.size())) : QByteArray{};
         }
 
         bool runToolToFile(const QString& program, const QStringList& args, int timeoutMs, const std::atomic<bool>& cancelled, std::stop_token stopToken) {
-            QProcess proc;
-            proc.setProgram(program);
-            proc.setArguments(args);
-            proc.setStandardOutputFile(QProcess::nullDevice());
-            proc.setStandardErrorFile(QProcess::nullDevice());
-            proc.start();
-            if (!proc.waitForStarted(3000))
-                return false;
-            for (int waited = 0; waited < timeoutMs; waited += 50) {
-                if (proc.waitForFinished(50))
-                    break;
-                if (isStopped(cancelled, stopToken)) {
-                    proc.kill();
-                    proc.waitForFinished(1000);
-                    return false;
-                }
-            }
-            if (proc.state() != QProcess::NotRunning) {
-                proc.kill();
-                proc.waitForFinished(1000);
-                return false;
-            }
-            return proc.exitStatus() == QProcess::NormalExit && proc.exitCode() == 0;
+            const auto res = runCaptureCancellable(SCancellableProcessSpec{
+                .program        = program,
+                .args           = args,
+                .timeoutMs      = timeoutMs,
+                .startTimeoutMs = 3000,
+                .discardStdout  = true,
+                .discardStderr  = true,
+                .isCancelled    = [&]() { return isStopped(cancelled, stopToken); },
+            });
+            return res.ok;
         }
 
         QImage extractZipEmbeddedPreview(const std::filesystem::path& path, int targetSize, const std::atomic<bool>& cancelled, std::stop_token stopToken) {
@@ -221,7 +182,7 @@ namespace loaf {
         if (ec)
             return std::nullopt;
 
-        const std::string           base = std::format("{}-{}", hexEncodePath(path.string()), mtime);
+        const std::string           base = std::format("{}-{}", hexEncode(path.string()), mtime);
         const std::filesystem::path out  = dir / (base + ".png");
         if (std::filesystem::exists(out, ec) && !ec)
             return out.string();

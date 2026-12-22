@@ -5,7 +5,7 @@
 #include "qimagereader.h"
 #include "qsize.h"
 
-#include <png.h>
+#include "../../utils/PngUtil.hpp"
 
 #include <algorithm>
 #include <csetjmp>
@@ -27,54 +27,6 @@ namespace loaf {
         };
 
         using CScopedFile = std::unique_ptr<std::FILE, SFileCloser>;
-
-        class CPngReadGuard {
-          public:
-            CPngReadGuard() : mPng(png_create_read_struct(PNG_LIBPNG_VER_STRING, nullptr, nullptr, nullptr)) {
-                if (mPng != nullptr)
-                    mInfo = png_create_info_struct(mPng);
-            }
-
-            ~CPngReadGuard() {
-                if (mPng != nullptr)
-                    png_destroy_read_struct(&mPng, mInfo != nullptr ? &mInfo : nullptr, nullptr);
-            }
-
-            CPngReadGuard(const CPngReadGuard&)                = delete;
-            CPngReadGuard&     operator=(const CPngReadGuard&) = delete;
-
-            [[nodiscard]] bool isValid() const noexcept {
-                return mPng != nullptr && mInfo != nullptr;
-            }
-
-            [[nodiscard]] png_structp png() const noexcept {
-                return mPng;
-            }
-
-            [[nodiscard]] png_infop info() const noexcept {
-                return mInfo;
-            }
-
-          private:
-            png_structp mPng  = nullptr;
-            png_infop   mInfo = nullptr;
-        };
-
-        void configureRgbaTransforms(png_structp pngPtr, png_infop infoPtr, int colorType, int bitDepth) {
-            if (bitDepth == 16)
-                png_set_strip_16(pngPtr);
-            if (colorType == PNG_COLOR_TYPE_PALETTE)
-                png_set_palette_to_rgb(pngPtr);
-            if (colorType == PNG_COLOR_TYPE_GRAY && bitDepth < 8)
-                png_set_expand_gray_1_2_4_to_8(pngPtr);
-            if (png_get_valid(pngPtr, infoPtr, PNG_INFO_tRNS) != 0)
-                png_set_tRNS_to_alpha(pngPtr);
-            if (colorType == PNG_COLOR_TYPE_GRAY || colorType == PNG_COLOR_TYPE_GRAY_ALPHA)
-                png_set_gray_to_rgb(pngPtr);
-            if (colorType == PNG_COLOR_TYPE_RGB || colorType == PNG_COLOR_TYPE_GRAY || colorType == PNG_COLOR_TYPE_PALETTE)
-                png_set_filler(pngPtr, 0xFF, PNG_FILLER_AFTER);
-            png_read_update_info(pngPtr, infoPtr);
-        }
 
         struct SPngStreamState {
             std::vector<png_byte>      rowBuffer;

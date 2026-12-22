@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../core/ScopedFd.hpp"
+#include "../utils/ScopedFd.hpp"
 
 #include "qelapsedtimer.h"
 #include "qobject.h"

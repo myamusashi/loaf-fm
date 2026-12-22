@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../core/ScopedFd.hpp"
+#include "../utils/ScopedFd.hpp"
 #include "Sync.hpp"
 
 #include "qbytearray.h"

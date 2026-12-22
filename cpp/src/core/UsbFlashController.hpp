@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../desktop/usbflash/Service.hpp"
-#include "GuiDispatcher.hpp"
+#include "../utils/GuiDispatcher.hpp"
 
 #include "qobject.h"
 #include "qstring.h"

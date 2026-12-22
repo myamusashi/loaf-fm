@@ -16,15 +16,6 @@
 namespace loaf {
     namespace {
 
-        std::optional<std::string> readTextFile(const std::filesystem::path& path) {
-            std::ifstream in(path);
-            if (!in.is_open())
-                return std::nullopt;
-            std::ostringstream ss;
-            ss << in.rdbuf();
-            return ss.str();
-        }
-
         std::vector<std::string> splitLines(std::string_view text) {
             std::vector<std::string> lines;
             std::size_t              start = 0;

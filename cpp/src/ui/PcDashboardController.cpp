@@ -3,8 +3,7 @@
 #include "../core/SettingsStore.hpp"
 
 #include "qcoreapplication.h"
-#include "qjsonarray.h"
-#include "qjsondocument.h"
+#include "../utils/JsonUtil.hpp"
 #include "qjsonobject.h"
 
 #include <algorithm>
@@ -28,13 +27,6 @@ namespace loaf {
                 {QStringLiteral("visible"), visible},
                 {QStringLiteral("view"), QString(view)},
             };
-        }
-
-        QJsonArray parseJsonArray(const QString& json) {
-            if (json.isEmpty())
-                return {};
-            const QJsonDocument doc = QJsonDocument::fromJson(json.toUtf8());
-            return doc.isArray() ? doc.array() : QJsonArray{};
         }
 
     } // namespace

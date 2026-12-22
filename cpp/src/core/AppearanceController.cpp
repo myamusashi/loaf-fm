@@ -8,6 +8,7 @@
 #include "AdminSnapshot.hpp"
 #include "SettingsStore.hpp"
 #include "Startup.hpp"
+#include "../utils/DbusUtil.hpp"
 #include "Util.hpp"
 
 #include "qcoreapplication.h"
@@ -50,36 +51,6 @@ namespace loaf {
                 }
             }
             return false;
-        }
-
-        void asyncReadPortalSetting(QObject* parent, const QString& ns, const QString& key, std::move_only_function<void(QVariant)> onValue) {
-            QDBusConnection bus = QDBusConnection::sessionBus();
-            if (!bus.isConnected()) {
-                if (onValue)
-                    onValue({});
-                return;
-            }
-            QDBusMessage call = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.portal.Desktop"), QStringLiteral("/org/freedesktop/portal/desktop"),
-                                                               QStringLiteral("org.freedesktop.portal.Settings"), QStringLiteral("Read"));
-            call << ns << key;
-            const QDBusPendingCall pending = bus.asyncCall(call, 500);
-            auto*                  watcher = new QDBusPendingCallWatcher(pending, parent);
-            QObject::connect(watcher, &QDBusPendingCallWatcher::finished, watcher, [onValue = std::move(onValue)](QDBusPendingCallWatcher* self) mutable {
-                const QDBusMessage reply = self->reply();
-                self->deleteLater();
-                if (!onValue)
-                    return;
-                if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty()) {
-                    onValue({});
-                    return;
-                }
-                QVariant outer = reply.arguments().constFirst();
-                if (outer.canConvert<QDBusVariant>())
-                    outer = outer.value<QDBusVariant>().variant();
-                if (outer.canConvert<QDBusVariant>())
-                    outer = outer.value<QDBusVariant>().variant();
-                onValue(outer);
-            });
         }
 
     } // namespace

@@ -57,20 +57,21 @@ namespace loaf {
         };
 
         SToolResolution resolveDecompressor(EImageCompression compression) {
-            const auto findAny = [](std::initializer_list<const char*> candidates) -> std::string {
-                for (const char* name : candidates) {
-                    const QString found = QStandardPaths::findExecutable(QString::fromLatin1(name));
-                    if (!found.isEmpty())
-                        return found.toStdString();
-                }
+            const auto findAny = [](std::span<const std::string_view> candidates) -> std::string {
+                if (const auto found = whichAny(candidates); found.has_value())
+                    return found->string();
                 return {};
             };
+            static constexpr std::array<std::string_view, 2> kGzip  = {"pigz", "gzip"};
+            static constexpr std::array<std::string_view, 1> kXz    = {"xz"};
+            static constexpr std::array<std::string_view, 1> kZstd  = {"zstd"};
+            static constexpr std::array<std::string_view, 3> kBzip2 = {"pbzip2", "lbzip2", "bzip2"};
             switch (compression) {
                 case EImageCompression::None: return {};
-                case EImageCompression::Gzip: return {"gzip", findAny({"pigz", "gzip"})};
-                case EImageCompression::Xz: return {"xz", findAny({"xz"})};
-                case EImageCompression::Zstd: return {"zstd", findAny({"zstd"})};
-                case EImageCompression::Bzip2: return {"bzip2", findAny({"pbzip2", "lbzip2", "bzip2"})};
+                case EImageCompression::Gzip: return {"gzip", findAny(kGzip)};
+                case EImageCompression::Xz: return {"xz", findAny(kXz)};
+                case EImageCompression::Zstd: return {"zstd", findAny(kZstd)};
+                case EImageCompression::Bzip2: return {"bzip2", findAny(kBzip2)};
             }
             return {};
         }

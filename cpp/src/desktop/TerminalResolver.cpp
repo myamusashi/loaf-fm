@@ -20,20 +20,6 @@
 namespace loaf {
     namespace {
 
-        std::optional<std::string> readTextFile(const std::filesystem::path& path) {
-            std::ifstream in(path, std::ios::binary | std::ios::ate);
-            if (!in.is_open())
-                return std::nullopt;
-            const auto sz = in.tellg();
-            if (sz < 0)
-                return std::nullopt;
-            std::string out(static_cast<std::size_t>(sz), '\0');
-            in.seekg(0, std::ios::beg);
-            if (!out.empty() && !in.read(out.data(), static_cast<std::streamsize>(out.size())))
-                return std::nullopt;
-            return out;
-        }
-
         template <typename Fn>
         void forEachLine(std::string_view text, Fn&& fn) {
             std::size_t start = 0;

@@ -20,58 +20,6 @@
 namespace loaf {
     namespace {
 
-        [[nodiscard]] constexpr bool isAsciiSpace(unsigned char c) noexcept {
-            return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f';
-        }
-
-        [[nodiscard]] constexpr unsigned char toAsciiLowerByte(unsigned char c) noexcept {
-            return (c >= 'A' && c <= 'Z') ? static_cast<unsigned char>(c + ('a' - 'A')) : c;
-        }
-
-        [[nodiscard]] constexpr std::string_view trimView(std::string_view sv) noexcept {
-            while (!sv.empty() && isAsciiSpace(static_cast<unsigned char>(sv.front())))
-                sv.remove_prefix(1);
-            while (!sv.empty() && isAsciiSpace(static_cast<unsigned char>(sv.back())))
-                sv.remove_suffix(1);
-            return sv;
-        }
-
-        [[nodiscard]] bool asciiLessIgnoreCase(std::string_view a, std::string_view b) noexcept {
-            const std::size_t n = std::min(a.size(), b.size());
-            for (std::size_t i = 0; i < n; ++i) {
-                const unsigned char ca = toAsciiLowerByte(static_cast<unsigned char>(a[i]));
-                const unsigned char cb = toAsciiLowerByte(static_cast<unsigned char>(b[i]));
-                if (ca != cb)
-                    return ca < cb;
-            }
-            return a.size() < b.size();
-        }
-
-        bool eqIgnoreCase(std::string_view a, std::string_view b) noexcept {
-            if (a.size() != b.size())
-                return false;
-            for (std::size_t i = 0; i < a.size(); ++i) {
-                if (toAsciiLowerByte(static_cast<unsigned char>(a[i])) != toAsciiLowerByte(static_cast<unsigned char>(b[i])))
-                    return false;
-            }
-            return true;
-        }
-
-        template <typename Fn>
-        void forEachLine(std::string_view text, Fn&& fn) {
-            std::size_t start = 0;
-            while (start < text.size()) {
-                std::size_t end = text.find('\n', start);
-                if (end == std::string_view::npos)
-                    end = text.size();
-                std::string_view line = text.substr(start, end - start);
-                if (!line.empty() && line.back() == '\r')
-                    line.remove_suffix(1);
-                fn(line);
-                start = end < text.size() ? end + 1 : end;
-            }
-        }
-
         template <typename Fn>
         void forEachSplit(std::string_view text, char delim, Fn&& fn) {
             std::size_t start = 0;
@@ -85,23 +33,13 @@ namespace loaf {
             }
         }
 
-        std::optional<std::string> readTextFile(const std::filesystem::path& path) {
-            std::ifstream in(path, std::ios::binary | std::ios::ate);
-            if (!in.is_open())
-                return std::nullopt;
-            const auto sz = in.tellg();
-            if (sz < 0)
-                return std::nullopt;
-            std::string out(static_cast<std::size_t>(sz), '\0');
-            in.seekg(0, std::ios::beg);
-            if (!out.empty() && !in.read(out.data(), static_cast<std::streamsize>(out.size())))
-                return std::nullopt;
-            return out;
-        }
-
         std::vector<std::string> splitLines(std::string_view text) {
             std::vector<std::string> lines;
-            forEachLine(text, [&](std::string_view line) { lines.emplace_back(line); });
+            forEachLine(text, [&](std::string_view line) {
+                if (!line.empty() && line.back() == '\r')
+                    line.remove_suffix(1);
+                lines.emplace_back(line);
+            });
             return lines;
         }
 
@@ -208,7 +146,7 @@ namespace loaf {
                 const std::size_t eq = line.find('=');
                 if (eq == std::string_view::npos)
                     return;
-                if (!eqIgnoreCase(trimView(line.substr(0, eq)), mime))
+                if (!equalsIgnoreCase(trimView(line.substr(0, eq)), mime))
                     return;
                 forEachSplit(line.substr(eq + 1), ';', [&](std::string_view item) {
                     const std::string_view t = trimView(item);
@@ -264,7 +202,7 @@ namespace loaf {
             const auto it = kv.find(k);
             return it != kv.end() ? it->second : std::string_view{};
         };
-        const auto isTrue = [&](std::string_view k) { return eqIgnoreCase(getView(k), "true"); };
+        const auto isTrue = [&](std::string_view k) { return equalsIgnoreCase(getView(k), "true"); };
 
         if (getView("Type") != "Application" || isTrue("Hidden"))
             return std::nullopt;
@@ -490,7 +428,7 @@ namespace loaf {
                 continue;
             }
             const std::size_t eq    = t.find('=');
-            const bool        match = inGroup && eq != std::string::npos && eqIgnoreCase(trimCopy(std::string_view(t).substr(0, eq)), mime);
+            const bool        match = inGroup && eq != std::string::npos && equalsIgnoreCase(trimCopy(std::string_view(t).substr(0, eq)), mime);
             if (!match)
                 kept.push_back(line);
         }
@@ -522,7 +460,7 @@ namespace loaf {
             }
             if (inGroup) {
                 const std::size_t eq = t.find('=');
-                if (eq != std::string::npos && eqIgnoreCase(trimCopy(std::string_view(t).substr(0, eq)), mime)) {
+                if (eq != std::string::npos && equalsIgnoreCase(trimCopy(std::string_view(t).substr(0, eq)), mime)) {
                     if (replaced) {
                         lines.erase(lines.begin() + static_cast<std::ptrdiff_t>(i));
                         continue;

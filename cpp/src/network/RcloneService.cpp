@@ -2,8 +2,9 @@
 
 #include "../core/AsyncProcess.hpp"
 #include "../core/Message.hpp"
-#include "../core/MountUriUtil.hpp"
-#include "../core/ScopedFd.hpp"
+#include "../utils/MountUtil.hpp"
+#include "../utils/ScopedFd.hpp"
+#include "../utils/UriUtil.hpp"
 #include "../core/Util.hpp"
 
 #include <array>
@@ -18,49 +19,11 @@
 namespace loaf {
     namespace {
 
-        constexpr int    kRcloneListTimeoutMs    = 4000;
-        constexpr int    kRcloneMountTimeoutMs   = 15000;
-        constexpr int    kRcloneUnmountTimeoutMs = 8000;
+        constexpr int kRcloneListTimeoutMs    = 4000;
+        constexpr int kRcloneMountTimeoutMs   = 15000;
+        constexpr int kRcloneUnmountTimeoutMs = 8000;
 
-        std::string_view trimSv(std::string_view input) {
-            while (!input.empty() && std::isspace(static_cast<unsigned char>(input.front())) != 0)
-                input.remove_prefix(1);
-            while (!input.empty() && std::isspace(static_cast<unsigned char>(input.back())) != 0)
-                input.remove_suffix(1);
-            return input;
-        }
-
-        std::string_view nextSpaceToken(std::string_view& rest) {
-            while (!rest.empty() && std::isspace(static_cast<unsigned char>(rest.front())) != 0)
-                rest.remove_prefix(1);
-            std::size_t end = 0;
-            while (end < rest.size() && std::isspace(static_cast<unsigned char>(rest[end])) == 0)
-                ++end;
-            const std::string_view tok = rest.substr(0, end);
-            rest.remove_prefix(end);
-            return tok;
-        }
-
-        std::string readProcMounts() {
-            CScopedFd fd(::open("/proc/self/mounts", O_RDONLY | O_CLOEXEC));
-            if (!fd.isValid())
-                return {};
-            std::string            out;
-            std::array<char, 4096> buf{};
-            for (;;) {
-                const ssize_t n = ::read(fd.get(), buf.data(), buf.size());
-                if (n > 0) {
-                    out.append(buf.data(), static_cast<std::size_t>(n));
-                    continue;
-                }
-                if (n < 0 && errno == EINTR)
-                    continue;
-                break;
-            }
-            return out;
-        }
-
-        std::string sanitizeMountComponent(std::string_view raw) {
+        std::string   sanitizeMountComponent(std::string_view raw) {
             std::string out;
             out.reserve(raw.size());
             for (const char ch : raw) {
@@ -80,7 +43,7 @@ namespace loaf {
         }
 
         std::string normalizeSpecForCompare(std::string_view spec) {
-            std::string out(trimSv(spec));
+            std::string out(trimView(spec));
             while (out.size() > 1 && out.back() == '/' && out[out.size() - 2] != ':')
                 out.pop_back();
             return out;
@@ -120,9 +83,9 @@ namespace loaf {
     }
 
     std::string CRcloneService::normalizeRemoteName(std::string_view raw) {
-        std::string_view s = trimSv(raw);
+        std::string_view s = trimView(raw);
         if (const std::size_t colon = s.find(':'); colon != std::string_view::npos)
-            s = trimSv(s.substr(0, colon));
+            s = trimView(s.substr(0, colon));
         std::string out;
         out.reserve(s.size());
         for (const char ch : s) {
@@ -135,7 +98,7 @@ namespace loaf {
     }
 
     std::string CRcloneService::sanitizeVfsCacheMode(std::string_view mode) {
-        const std::string lower = toLowerCopy(trimSv(mode));
+        const std::string lower = toLowerCopy(trimView(mode));
         if (lower == "off" || lower == "minimal" || lower == "writes" || lower == "full")
             return lower;
         return "writes";
@@ -145,7 +108,7 @@ namespace loaf {
         const std::string remote = normalizeRemoteName(profile.server);
         if (remote.empty())
             return {};
-        std::string_view sub = trimSv(profile.share);
+        std::string_view sub = trimView(profile.share);
         while (!sub.empty() && sub.front() == '/')
             sub.remove_prefix(1);
         while (!sub.empty() && sub.back() == '/')
@@ -160,7 +123,7 @@ namespace loaf {
             const std::size_t nl   = output.find('\n', pos);
             std::string_view  line = (nl == std::string_view::npos) ? output.substr(pos) : output.substr(pos, nl - pos);
             pos                    = (nl == std::string_view::npos) ? output.size() : nl + 1;
-            line                   = trimSv(line);
+            line                   = trimView(line);
             if (line.empty())
                 continue;
             const std::size_t colon = line.find(':');
@@ -169,7 +132,7 @@ namespace loaf {
             const std::string name = normalizeRemoteName(line.substr(0, colon));
             if (name.empty())
                 continue;
-            const std::string type(trimSv(line.substr(colon + 1)));
+            const std::string type(trimView(line.substr(colon + 1)));
             out.push_back(SRcloneRemote{name, type});
         }
         return out;

@@ -2,6 +2,7 @@
 
 #include "../core/Message.hpp"
 #include "../core/Util.hpp"
+#include "../utils/UriUtil.hpp"
 #include "../fs/file/OperationRunner.hpp"
 #include "../network/adb/Service.hpp"
 #include "../network/GvfsMtpService.hpp"
@@ -99,30 +100,6 @@ namespace loaf {
             }
         }
 
-        std::optional<std::string> hexDecodeString(std::string_view hex) {
-            if (hex.empty() || hex.size() % 2 != 0)
-                return std::nullopt;
-            std::string out;
-            out.reserve(hex.size() / 2);
-            const auto nibble = [](char c) -> int {
-                if (c >= '0' && c <= '9')
-                    return c - '0';
-                if (c >= 'a' && c <= 'f')
-                    return 10 + (c - 'a');
-                if (c >= 'A' && c <= 'F')
-                    return 10 + (c - 'A');
-                return -1;
-            };
-            for (std::size_t i = 0; i < hex.size(); i += 2) {
-                const int hi = nibble(hex[i]);
-                const int lo = nibble(hex[i + 1]);
-                if (hi < 0 || lo < 0)
-                    return std::nullopt;
-                out.push_back(static_cast<char>((hi << 4) | lo));
-            }
-            return out;
-        }
-
         // Validates a root MTP URL of the form "mtp://loaf/<hex(udi)>[/]" matching udi.
         std::optional<std::string> parseMtpRootUrl(std::string_view url, std::string_view expectedUdi) {
             static constexpr std::string_view kPrefix = "mtp://loaf/";
@@ -133,7 +110,7 @@ namespace loaf {
                 rest.remove_suffix(1);
             if (rest.empty() || rest.find('/') != std::string_view::npos)
                 return std::nullopt;
-            const auto decoded = hexDecodeString(rest);
+            const auto decoded = hexDecode(rest);
             if (!decoded || *decoded != expectedUdi)
                 return std::nullopt;
             return std::format("mtp://loaf/{}/", rest);

@@ -1,5 +1,5 @@
 #include "../src/core/Message.hpp"
-#include "../src/core/ScopedFd.hpp"
+#include "../src/utils/ScopedFd.hpp"
 #include "../src/desktop/usbflash/Service.hpp"
 
 #include "qcryptographichash.h"

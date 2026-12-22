@@ -1,6 +1,7 @@
 #include "../src/fs/TrashService.hpp"
 
-#include "../src/core/MountUriUtil.hpp"
+#include "../src/utils/MountUtil.hpp"
+#include "../src/utils/UriUtil.hpp"
 #include "../src/core/Util.hpp"
 
 #include "qtemporarydir.h"

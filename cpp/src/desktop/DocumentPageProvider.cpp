@@ -1,6 +1,6 @@
 #include "DocumentPageProvider.hpp"
 
-#include "../core/GuiDispatcher.hpp"
+#include "../utils/GuiDispatcher.hpp"
 #include "../core/Util.hpp"
 #include "mupdf/Document.hpp"
 #include "thumbnail/MemoryCache.hpp"

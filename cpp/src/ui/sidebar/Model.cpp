@@ -1,17 +1,13 @@
 #include "Model.hpp"
 
-#include "qjsonarray.h"
-#include "qjsondocument.h"
+#include "../../utils/JsonUtil.hpp"
 
 namespace loaf {
 
     namespace {
 
-        QVariantList parseJsonArray(const QString& json) {
-            if (json.isEmpty())
-                return {};
-            const QJsonDocument doc = QJsonDocument::fromJson(json.toUtf8());
-            return doc.isArray() ? doc.array().toVariantList() : QVariantList{};
+        QVariantList parseJsonList(const QString& json) {
+            return parseJsonArray(json).toVariantList();
         }
 
         bool isCollapsed(const QVariantMap& collapsedSections, const QString& key) {
@@ -169,12 +165,12 @@ namespace loaf {
                                 const QVariantMap& collapsedSections, const QVariantList& customTabs) {
         if (placesJson != mLastPlacesJson) {
             mLastPlacesJson = placesJson;
-            mPlaces         = parseJsonArray(placesJson);
+            mPlaces         = parseJsonList(placesJson);
             emit placesChanged();
         }
         if (drivesJson != mLastDrivesJson) {
             mLastDrivesJson = drivesJson;
-            mDrives         = parseJsonArray(drivesJson);
+            mDrives         = parseJsonList(drivesJson);
             emit drivesChanged();
         }
 

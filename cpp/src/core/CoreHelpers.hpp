@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../utils/FormatUtil.hpp"
 #include "Error.hpp"
 #include "Message.hpp"
 
@@ -35,8 +36,6 @@ namespace loaf {
     [[nodiscard]] std::string                        completePath(std::string_view input, bool showHidden);
     [[nodiscard]] TResult<std::string>               validateName(std::string_view raw);
     [[nodiscard]] TResult<void>                      batchRenamePairs(std::span<const std::pair<std::filesystem::path, std::filesystem::path>> pairs);
-    [[nodiscard]] std::string                        formatSpeed(double bytesPerSec);
-    [[nodiscard]] std::string                        formatEta(std::uint64_t seconds);
     [[nodiscard]] SAdminCommandSpec                  buildAdminCommand(const std::filesystem::path& pkexec, const std::filesystem::path& exe, const std::filesystem::path& dir,
                                                                        std::string_view snapshotJson);
     [[nodiscard]] std::optional<std::string>         classifyPkexecExit(std::optional<int> exitCode);

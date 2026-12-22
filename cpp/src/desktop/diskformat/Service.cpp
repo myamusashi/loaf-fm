@@ -1,6 +1,8 @@
 #include "Service.hpp"
 
 #include "../../core/Message.hpp"
+#include "../../utils/DbusUtil.hpp"
+#include "../../utils/StringUtil.hpp"
 
 #include "qcoreapplication.h"
 #include "qdbusargument.h"
@@ -17,29 +19,9 @@
 namespace loaf {
     namespace {
 
-        void scrubPassphrase(std::string& secret) noexcept {
-            volatile char* ptr = secret.data();
-            for (std::size_t i = 0; i < secret.size(); ++i)
-                ptr[i] = '\0';
-            secret.clear();
-        }
-
-        std::vector<std::string> demarshalObjectPathList(const QVariant& value) {
+        std::vector<std::string> extractObjectPathStrings(const QVariant& value) {
             std::vector<std::string> out;
-            if (!value.isValid())
-                return out;
-            if (value.userType() == qMetaTypeId<QDBusArgument>()) {
-                const QDBusArgument arg = value.value<QDBusArgument>();
-                arg.beginArray();
-                while (!arg.atEnd()) {
-                    QDBusObjectPath path;
-                    arg >> path;
-                    out.push_back(path.path().toStdString());
-                }
-                arg.endArray();
-                return out;
-            }
-            for (const QDBusObjectPath& path : value.value<QList<QDBusObjectPath>>())
+            for (const QDBusObjectPath& path : demarshalObjectPathList(value))
                 out.push_back(path.path().toStdString());
             return out;
         }
@@ -72,7 +54,7 @@ namespace loaf {
             bool                            finished = false;
 
             ~SFormatSession() {
-                scrubPassphrase(request.passphrase);
+                scrubString(request.passphrase);
                 stopWatcher();
             }
 
@@ -102,7 +84,7 @@ namespace loaf {
                 if (finished)
                     return;
                 finished = true;
-                scrubPassphrase(request.passphrase);
+                scrubString(request.passphrase);
                 stopWatcher();
                 if (onFinished)
                     onFinished(std::move(result));
@@ -171,7 +153,7 @@ namespace loaf {
             if (req.encryptLuks2) {
                 opts.encryptType       = "luks2";
                 opts.encryptPassphrase = std::move(req.passphrase);
-                scrubPassphrase(req.passphrase);
+                scrubString(req.passphrase);
             }
             return opts;
         }
@@ -318,7 +300,7 @@ namespace loaf {
             ifaces >> ifaceName >> props;
             ifaces.endMapEntry();
             if (ifaceName == QLatin1StringView("org.freedesktop.UDisks2.Job")) {
-                const std::vector<std::string> objs = demarshalObjectPathList(props.value(QStringLiteral("Objects")));
+                const std::vector<std::string> objs = extractObjectPathStrings(props.value(QStringLiteral("Objects")));
                 for (const std::string& obj : objs) {
                     if (obj == mTargetObjectPath || obj.starts_with(mTargetObjectPath)) {
                         mActiveJobPath = objPath;
@@ -385,7 +367,7 @@ namespace loaf {
 
     void CDiskFormatService::startFormat(SFormatRequest request, TProgressFn onProgress, TFinishedFn onFinished) {
         if (const auto valid = validateRequest(request); !valid.has_value()) {
-            scrubPassphrase(request.passphrase);
+            scrubString(request.passphrase);
             if (onFinished)
                 onFinished(std::unexpected(valid.error()));
             return;

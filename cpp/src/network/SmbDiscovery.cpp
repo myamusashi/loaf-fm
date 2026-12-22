@@ -17,24 +17,6 @@
 namespace loaf {
     namespace {
 
-        std::string_view trimView(std::string_view input) {
-            while (!input.empty() && std::isspace(static_cast<unsigned char>(input.front())) != 0)
-                input.remove_prefix(1);
-            while (!input.empty() && std::isspace(static_cast<unsigned char>(input.back())) != 0)
-                input.remove_suffix(1);
-            return input;
-        }
-
-        bool eqIgnoreCase(std::string_view a, std::string_view b) {
-            if (a.size() != b.size())
-                return false;
-            for (std::size_t i = 0; i < a.size(); ++i) {
-                if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i])))
-                    return false;
-            }
-            return true;
-        }
-
         void addFoundServer(std::map<std::string, SDiscoveredServer>& found, std::string server, std::string name, std::string address, std::string_view source) {
             std::string key = CNetworkService::normalizedServer(server);
             if (key.empty())
@@ -43,7 +25,7 @@ namespace loaf {
             std::string targetKey = key;
             for (const auto& [k, d] : found) {
                 const bool sameServer  = k == key;
-                const bool sameAddress = !address.empty() && !d.address.empty() && eqIgnoreCase(d.address, address);
+                const bool sameAddress = !address.empty() && !d.address.empty() && equalsIgnoreCase(d.address, address);
                 if (sameServer || sameAddress) {
                     targetKey = k;
                     break;
@@ -174,7 +156,7 @@ namespace loaf {
                 continue;
             const auto name  = trimView(row.substr(0, separator));
             const auto flags = row.substr(separator + suffix.size());
-            if (name.empty() || name == "*" || eqIgnoreCase(name, "__MSBROWSE__") || flags.contains("<GROUP>") || !flags.contains("<ACTIVE>"))
+            if (name.empty() || name == "*" || equalsIgnoreCase(name, "__MSBROWSE__") || flags.contains("<GROUP>") || !flags.contains("<ACTIVE>"))
                 continue;
             addFoundServer(found, std::string(name), std::string(name), std::move(address), "netbios");
             address.clear();
@@ -210,13 +192,13 @@ namespace loaf {
             if (p1 == std::string::npos)
                 continue;
             const std::string_view kind = std::string_view(trimmed).substr(0, p1);
-            if (!eqIgnoreCase(kind, "Disk"))
+            if (!equalsIgnoreCase(kind, "Disk"))
                 continue;
             const std::size_t p2   = trimmed.find('|', p1 + 1);
             const std::string name = trimCopy(p2 == std::string::npos ? std::string_view(trimmed).substr(p1 + 1) : std::string_view(trimmed).substr(p1 + 1, p2 - p1 - 1));
             if (name.empty() || name.back() == '$')
                 continue;
-            if (std::ranges::none_of(shares, [&](const std::string& s) { return eqIgnoreCase(s, name); }))
+            if (std::ranges::none_of(shares, [&](const std::string& s) { return equalsIgnoreCase(s, name); }))
                 shares.push_back(name);
         }
         std::ranges::sort(shares, [](const std::string& a, const std::string& b) { return toLowerCopy(a) < toLowerCopy(b); });

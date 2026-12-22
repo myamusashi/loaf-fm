@@ -1,6 +1,7 @@
 #include "ThemeEngine.hpp"
 
 #include "../core/Util.hpp"
+#include "../utils/DbusUtil.hpp"
 
 #include "qcoreapplication.h"
 #include "qdbusconnection.h"
@@ -32,35 +33,6 @@ namespace loaf {
             float s = 0.0F;
             float l = 0.0F;
         };
-
-        std::string_view trimView(std::string_view s) {
-            while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front())) != 0)
-                s.remove_prefix(1);
-            while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back())) != 0)
-                s.remove_suffix(1);
-            return s;
-        }
-
-        std::string toLowerAscii(std::string_view s) {
-            std::string out(s);
-            for (char& ch : out)
-                ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-            return out;
-        }
-
-        std::optional<std::string> readTextFile(const std::filesystem::path& path) {
-            std::ifstream in(path, std::ios::binary | std::ios::ate);
-            if (!in)
-                return std::nullopt;
-            const auto sz = in.tellg();
-            if (sz < 0)
-                return std::nullopt;
-            std::string out(static_cast<std::size_t>(sz), '\0');
-            in.seekg(0, std::ios::beg);
-            if (!out.empty() && !in.read(out.data(), static_cast<std::streamsize>(out.size())))
-                return std::nullopt;
-            return out;
-        }
 
         SHsl rgbToHsl(SRgb rgb) {
             const float rf   = static_cast<float>(rgb.r) / 255.0F;
@@ -176,25 +148,6 @@ namespace loaf {
             return std::nullopt;
         }
 
-        QVariant readPortalSetting(const QString& ns, const QString& key) {
-            QDBusConnection bus = QDBusConnection::sessionBus();
-            if (!bus.isConnected())
-                return {};
-            QDBusMessage call = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.portal.Desktop"), QStringLiteral("/org/freedesktop/portal/desktop"),
-                                                               QStringLiteral("org.freedesktop.portal.Settings"), QStringLiteral("Read"));
-            call << ns << key;
-            const QDBusMessage reply = bus.call(call, QDBus::Block, 500);
-            if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty())
-                return {};
-
-            QVariant outer = reply.arguments().constFirst();
-            if (outer.canConvert<QDBusVariant>())
-                outer = outer.value<QDBusVariant>().variant();
-            if (outer.canConvert<QDBusVariant>())
-                outer = outer.value<QDBusVariant>().variant();
-            return outer;
-        }
-
         std::optional<bool> darkFromPortal() {
             if (const QVariant valVar = readPortalSetting(QStringLiteral("org.freedesktop.appearance"), QStringLiteral("color-scheme")); valVar.isValid()) {
                 bool       ok  = false;
@@ -207,7 +160,7 @@ namespace loaf {
                 }
             }
             if (const QVariant gnomeVar = readPortalSetting(QStringLiteral("org.gnome.desktop.interface"), QStringLiteral("color-scheme")); gnomeVar.isValid()) {
-                const std::string low = toLowerAscii(gnomeVar.toString().toStdString());
+                const std::string low = toLowerCopy(gnomeVar.toString().toStdString());
                 if (low.find("prefer-dark") != std::string::npos)
                     return true;
                 if (low.find("prefer-light") != std::string::npos)
@@ -239,7 +192,7 @@ namespace loaf {
                         continue;
                     if (trimView(trimmed.substr(0, eq)) != "gtk-application-prefer-dark-theme")
                         continue;
-                    const std::string val = toLowerAscii(trimView(trimmed.substr(eq + 1)));
+                    const std::string val = toLowerCopy(trimView(trimmed.substr(eq + 1)));
                     if (val == "1" || val == "true" || val == "yes" || val == "on")
                         return true;
                     if (val == "0" || val == "false" || val == "no" || val == "off")

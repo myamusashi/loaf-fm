@@ -218,30 +218,6 @@ namespace loaf {
         return {};
     }
 
-    std::string formatSpeed(double bytesPerSec) {
-        if (bytesPerSec <= 0.0)
-            return {};
-        if (bytesPerSec < 1024.0)
-            return std::format("{:.0f} B/s", bytesPerSec);
-        if (bytesPerSec < 1024.0 * 1024.0)
-            return std::format("{:.0f} KB/s", bytesPerSec / 1024.0);
-        return std::format("{:.1f} MB/s", bytesPerSec / (1024.0 * 1024.0));
-    }
-
-    std::string formatEta(std::uint64_t seconds) {
-        if (seconds == 0)
-            return {};
-        if (seconds < 60)
-            return std::format("{}s left", seconds);
-        const std::uint64_t mins = seconds / 60;
-        const std::uint64_t secs = seconds % 60;
-        if (mins < 60)
-            return std::format("{}m {}s left", mins, secs);
-        const std::uint64_t hours = mins / 60;
-        const std::uint64_t rmins = mins % 60;
-        return std::format("{}h {}m left", hours, rmins);
-    }
-
     SAdminCommandSpec buildAdminCommand(const std::filesystem::path& pkexec, const std::filesystem::path& exe, const std::filesystem::path& dir, std::string_view snapshotJson) {
         contract_assert(!pkexec.empty() && !exe.empty());
         SAdminCommandSpec spec;

@@ -1,5 +1,10 @@
 #include "../src/core/Message.hpp"
 #include "../src/core/Util.hpp"
+#include "../src/utils/ConstexprUtil.hpp"
+#include "../src/utils/JsonUtil.hpp"
+#include "../src/utils/MountUtil.hpp"
+#include "../src/utils/PosixInfoUtil.hpp"
+#include "../src/utils/UriUtil.hpp"
 
 #include "qfile.h"
 #include "qjsonarray.h"
@@ -30,6 +35,7 @@ namespace loaf {
         void messageListNestsMessagesAndPlainText();
         void goldenMessageSerialization();
         void cppMessageKeysMatchQmlMessages();
+        void sharedUtilsRoundTrip();
     };
 
     void CMessageAndUtilTest::atomicWriteRoundtrip() {
@@ -185,6 +191,42 @@ namespace loaf {
 
         QVERIFY2(onlyCpp.empty() && onlyQml.empty(),
                  qPrintable(QStringLiteral("Key mismatch! C++-only: [%1] QML-only: [%2]").arg(QString::fromStdString(onlyCpp), QString::fromStdString(onlyQml))));
+    }
+
+    void CMessageAndUtilTest::sharedUtilsRoundTrip() {
+        QCOMPARE(trimView("  hello \t\n"), std::string_view("hello"));
+        QVERIFY(equalsIgnoreCase("AbC", "aBc"));
+        QVERIFY(!equalsIgnoreCase("AbC", "aBd"));
+        QVERIFY(asciiLessIgnoreCase("alpha", "Beta"));
+        QVERIFY(isValidPathComponent("file.txt"));
+        QVERIFY(!isValidPathComponent(".."));
+        QVERIFY(!isValidPathComponent("a/b"));
+
+        std::string_view line = "  one   two\tthree ";
+        QCOMPARE(nextSpaceToken(line), std::string_view("one"));
+        QCOMPARE(nextSpaceToken(line), std::string_view("two"));
+        QCOMPARE(nextSpaceToken(line), std::string_view("three"));
+
+        std::string secret = "topsecret";
+        scrubString(secret);
+        QVERIFY(secret.empty());
+
+        const std::string hex = hexEncode("Loaf!");
+        QCOMPARE(hex, std::string("4c6f616621"));
+        QCOMPARE(hexDecode(hex), std::optional<std::string>("Loaf!"));
+        QCOMPARE(percentEncode("a b/c~1"), std::string("a%20b%2Fc~1"));
+        QCOMPARE(percentDecode("a%20b%2Fc~1"), std::optional<std::string>("a b/c~1"));
+        QCOMPARE(fileUriToPath(pathToFileUri("/tmp/my file.txt")), std::optional<std::filesystem::path>("/tmp/my file.txt"));
+        QCOMPARE(unescapeMountPath("/mnt/My\\040Drive"), std::string("/mnt/My Drive"));
+
+        QCOMPARE(formatPermissionBits(0754U), std::string("rwxr-xr--"));
+        QCOMPARE(parseJsonArray(QStringLiteral("[1, 2, 3]")).size(), 3);
+        QCOMPARE(jsonToUint64(QJsonValue(42.0)), std::uint64_t{42});
+        QCOMPARE(jsonToUint64(QJsonValue(-5.0)), std::uint64_t{0});
+
+        static constexpr auto kSorted = makeSortedStringViews("zeta", "alpha", "mu");
+        QCOMPARE(kSorted[0], std::string_view("alpha"));
+        QCOMPARE(kSorted[2], std::string_view("zeta"));
     }
 
 } // namespace loaf

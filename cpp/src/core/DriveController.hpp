@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../desktop/DriveManager.hpp"
-#include "GuiDispatcher.hpp"
+#include "../utils/GuiDispatcher.hpp"
 
 #include "qobject.h"
 #include "qstring.h"

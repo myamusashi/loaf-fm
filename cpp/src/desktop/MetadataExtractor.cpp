@@ -2,6 +2,7 @@
 
 #include "../core/AsyncProcess.hpp"
 #include "../core/Util.hpp"
+#include "../utils/PosixInfoUtil.hpp"
 #include "../fs/file/Classifier.hpp"
 
 #include "qimagereader.h"
@@ -67,35 +68,7 @@ namespace loaf {
             {"creator_tool", "Program Name", "Document", 130, false, true, true},
         }};
 
-        std::string                          userName(std::uint32_t uid) {
-            std::vector<char> buf(4096);
-            struct passwd     pw{};
-            struct passwd*    out = nullptr;
-            if (::getpwuid_r(uid, &pw, buf.data(), buf.size(), &out) == 0 && out != nullptr && pw.pw_name != nullptr)
-                return pw.pw_name;
-            return std::to_string(uid);
-        }
-
-        std::string groupName(std::uint32_t gid) {
-            std::vector<char> buf(4096);
-            struct group      gr{};
-            struct group*     out = nullptr;
-            if (::getgrgid_r(gid, &gr, buf.data(), buf.size(), &out) == 0 && out != nullptr && gr.gr_name != nullptr)
-                return gr.gr_name;
-            return std::to_string(gid);
-        }
-
-        std::string formatTimestamp(std::int64_t secs) {
-            if (secs <= 0)
-                return {};
-            const auto t = static_cast<std::time_t>(secs);
-            std::tm    tm{};
-            if (::localtime_r(&t, &tm) == nullptr)
-                return {};
-            return std::format("{:04d}-{:02d}-{:02d} {:02d}:{:02d}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min);
-        }
-
-        std::string jsonFieldStr(const QJsonObject& obj, std::initializer_list<const char*> keys) {
+        std::string                          jsonFieldStr(const QJsonObject& obj, std::initializer_list<const char*> keys) {
             for (const char* k : keys) {
                 const QJsonValue v = obj.value(QLatin1StringView(k));
                 if (v.isString()) {
@@ -184,22 +157,7 @@ namespace loaf {
     }
 
     std::string CMetadataExtractor::formatPermissionBits(std::uint32_t mode) {
-        static constexpr std::array<std::pair<std::uint32_t, char>, 9> kBits = {{
-            {0400U, 'r'},
-            {0200U, 'w'},
-            {0100U, 'x'},
-            {0040U, 'r'},
-            {0020U, 'w'},
-            {0010U, 'x'},
-            {0004U, 'r'},
-            {0002U, 'w'},
-            {0001U, 'x'},
-        }};
-        std::string                                                    out;
-        out.reserve(9);
-        for (const auto& [mask, ch] : kBits)
-            out.push_back((mode & mask) != 0 ? ch : '-');
-        return out;
+        return loaf::formatPermissionBits(mode);
     }
 
     void CMetadataExtractor::populateFromExifObject(const QJsonObject& obj, const std::unordered_set<std::string>& want, std::unordered_map<std::string, std::string>& out) {
@@ -298,12 +256,11 @@ namespace loaf {
                 }
             }
             if (want.contains("created")) {
-                struct statx sx{};
-                if (::statx(AT_FDCWD, p.c_str(), AT_SYMLINK_NOFOLLOW, STATX_BTIME, &sx) == 0 && (sx.stx_mask & STATX_BTIME) != 0 && sx.stx_btime.tv_sec > 0)
-                    map["created"] = formatTimestamp(static_cast<std::int64_t>(sx.stx_btime.tv_sec));
+                if (const std::int64_t birthTs = birthTimeSeconds(p); birthTs > 0)
+                    map["created"] = formatLocalTimestamp(birthTs);
             }
             if (want.contains("accessed"))
-                map["accessed"] = formatTimestamp(static_cast<std::int64_t>(st.st_atim.tv_sec));
+                map["accessed"] = formatLocalTimestamp(static_cast<std::int64_t>(st.st_atim.tv_sec));
             if (want.contains("dimensions") && S_ISREG(st.st_mode)) {
                 const std::string ext = CFileClassifier::extension(std::filesystem::path(p).filename().string());
                 if (CFileClassifier::isImageExt(ext)) {
@@ -317,13 +274,13 @@ namespace loaf {
             if (want.contains("owner")) {
                 auto [it, inserted] = uidCache.try_emplace(st.st_uid);
                 if (inserted)
-                    it->second = userName(st.st_uid);
+                    it->second = posixUserName(st.st_uid);
                 map["owner"] = it->second;
             }
             if (want.contains("group")) {
                 auto [it, inserted] = gidCache.try_emplace(st.st_gid);
                 if (inserted)
-                    it->second = groupName(st.st_gid);
+                    it->second = posixGroupName(st.st_gid);
                 map["group"] = it->second;
             }
             if (want.contains("symlink_target") && S_ISLNK(st.st_mode)) {
@@ -349,35 +306,20 @@ namespace loaf {
                     for (std::size_t idx = offset; idx < end; ++idx)
                         qArgs << QString::fromStdString(regularFiles[idx]);
 
-                    QProcess proc;
-                    proc.setProgram(QString::fromStdString(bin->string()));
-                    proc.setArguments(qArgs);
-                    proc.setStandardErrorFile(QProcess::nullDevice());
-                    proc.start();
-                    if (!proc.waitForStarted(3000))
-                        continue;
-                    bool aborted = false;
-                    for (int waited = 0; waited < 15000; waited += 50) {
-                        if (proc.waitForFinished(50))
-                            break;
-                        if (cancelled()) {
-                            proc.kill();
-                            proc.waitForFinished(1000);
-                            aborted = true;
-                            break;
-                        }
-                    }
-                    if (aborted)
+                    const auto res = runCaptureCancellable(SCancellableProcessSpec{
+                        .program        = QString::fromStdString(bin->string()),
+                        .args           = qArgs,
+                        .timeoutMs      = 15000,
+                        .startTimeoutMs = 3000,
+                        .discardStderr  = true,
+                        .isCancelled    = [&]() { return cancelled(); },
+                    });
+                    if (res.cancelled)
                         return {};
-                    if (proc.state() != QProcess::NotRunning) {
-                        proc.kill();
-                        proc.waitForFinished(1000);
-                        continue;
-                    }
-                    if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0)
+                    if (!res.ok)
                         continue;
 
-                    const QJsonDocument doc = QJsonDocument::fromJson(proc.readAllStandardOutput());
+                    const QJsonDocument doc = QJsonDocument::fromJson(QByteArray(res.stdoutText.data(), static_cast<qsizetype>(res.stdoutText.size())));
                     if (!doc.isArray())
                         continue;
                     for (const QJsonValue& val : doc.array()) {

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../desktop/diskformat/Service.hpp"
-#include "GuiDispatcher.hpp"
+#include "../utils/GuiDispatcher.hpp"
 
 #include "qobject.h"
 #include "qstring.h"

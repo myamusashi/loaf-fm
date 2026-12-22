@@ -1,6 +1,6 @@
 #include "Launcher.hpp"
 
-#include "../core/MountUriUtil.hpp"
+#include "../utils/UriUtil.hpp"
 
 #include <array>
 #include <cctype>
