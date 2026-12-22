@@ -155,6 +155,7 @@ pkg_check_modules(QRENCODE REQUIRED IMPORTED_TARGET libqrencode)
 pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec libavutil libswscale)
 pkg_check_modules(MUPDF REQUIRED IMPORTED_TARGET mupdf)
 pkg_check_modules(LIBPNG REQUIRED IMPORTED_TARGET libpng)
+pkg_check_modules(GHOSTTY_VT REQUIRED IMPORTED_TARGET libghostty-vt)
 
 qt_standard_project_setup(REQUIRES 6.12)
 
@@ -163,6 +164,8 @@ add_compile_options(
     $<$<CONFIG:Debug>:-O0>
     $<$<CONFIG:Debug>:-Wp,-U_FORTIFY_SOURCE>
 )
+
+include(GNUInstallDirs)
 
 # Shared compile/link flags for Loaf targets
 add_library(loaf_compile_options INTERFACE)
@@ -185,6 +188,7 @@ target_compile_definitions(loaf_compile_options INTERFACE
     LOAF_CHANNEL="${LOAF_CHANNEL}"
     LOAF_BUILD_COMMIT="${LOAF_BUILD_COMMIT}"
     LOAF_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+    LOAF_SHELL_INTEGRATION_INSTALL_DIR="${CMAKE_INSTALL_FULL_DATADIR}/loaf/shell-integration"
 )
 
 if(LOAF_ENABLE_WERROR)
@@ -477,6 +481,7 @@ target_link_libraries(loaf_core_lib
         PkgConfig::FFMPEG
         PkgConfig::MUPDF
         PkgConfig::LIBPNG
+        PkgConfig::GHOSTTY_VT
         loaf_compile_options
 )
 

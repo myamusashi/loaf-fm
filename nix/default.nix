@@ -12,6 +12,7 @@
     ffmpeg,
     mupdf,
     libpng,
+    libghostty-vt,
     shared-mime-info,
     p7zip,
     zip,
@@ -58,6 +59,7 @@
             ffmpeg
             mupdf
             libpng
+            libghostty-vt
             p7zip
             zip
             shared-mime-info
@@ -118,6 +120,7 @@ in
                 ffmpeg
                 mupdf
                 libpng
+                libghostty-vt
                 shared-mime-info
             ]
             ++ runtimeBins;

@@ -90,7 +90,17 @@ Loaf dynamically links against `libqrencode` for generating QR codes for P2P sha
 
 ---
 
-## 8. External Runtime Utilities
+## 8. libghostty-vt (MIT)
+
+Loaf dynamically links against `libghostty-vt` (from the Ghostty project) for the integrated terminal's VT parser, terminal grid state, text reflow, selection, scrollback search, input encoding, and Kitty graphics protocol handling.
+
+- Copyright (c) Mitchell Hashimoto and Ghostty contributors
+- License: MIT License (https://github.com/ghostty-org/ghostty/blob/main/LICENSE)
+- Source Code: https://github.com/ghostty-org/ghostty
+
+---
+
+## 9. External Runtime Utilities
 
 Loaf integrates with standard Linux command-line utilities wrapped via `flake.nix` or installed on the host system:
 - `7zip` / `p7zip` & `zip`: archive browsing, creation, and extraction (LGPL / Info-ZIP)

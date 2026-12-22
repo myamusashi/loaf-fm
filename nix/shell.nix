@@ -14,6 +14,7 @@
     ffmpeg,
     mupdf,
     libpng,
+    libghostty-vt,
     p7zip,
     zip,
     glib,
@@ -36,6 +37,7 @@
         (lib.getLib ffmpeg)
         (lib.getLib mupdf)
         (lib.getLib libpng)
+        (lib.getLib libghostty-vt)
     ];
 in
     (mkShell.override {stdenv = gcc16Stdenv;}) {
@@ -61,6 +63,8 @@ in
             (lib.getDev mupdf)
             (lib.getLib mupdf)
             libpng
+            (lib.getDev libghostty-vt)
+            (lib.getLib libghostty-vt)
             p7zip
             zip
             glib.bin
