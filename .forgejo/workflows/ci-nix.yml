@@ -1,0 +1,63 @@
+name: Nix
+
+on:
+  push:
+    branches: [ master ]
+  pull_request:
+    branches: [ master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: build
+    runs-on: nixos
+    concurrency:
+      group: nix-build-${{ github.ref }}
+      cancel-in-progress: true
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: nix build . --out-link result --log-format bar-with-logs
+
+      - name: Startup smoke test
+        run: |
+          TMPHOME="$(mktemp -d)"
+          trap 'rm -rf "$TMPHOME"' EXIT
+          if ! QT_QPA_PLATFORM=offscreen QT_QUICK_CONTROLS_STYLE=Basic QT_FORCE_STDERR_LOGGING=1 LOAF_AUTOCLOSE=1 \
+            HOME="$TMPHOME" XDG_CONFIG_HOME="$TMPHOME/.config" XDG_DATA_HOME="$TMPHOME/.local/share" \
+            XDG_CACHE_HOME="$TMPHOME/.cache" ./result/bin/loaf --new-window /tmp > "$TMPHOME/smoke.log" 2>&1; then
+            cat "$TMPHOME/smoke.log"
+            exit 1
+          fi
+          if grep -Ei "fatal|QQmlApplicationEngine failed to load component|segmentation fault|Type not registered with QtDBus" "$TMPHOME/smoke.log"; then
+            cat "$TMPHOME/smoke.log"
+            exit 1
+          fi
+
+  cache:
+    name: push to cachix
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    needs: build
+    runs-on: nixos
+    env:
+      CACHIX_CACHE_NAME: ${{ vars.CACHIX_CACHE_NAME || 'loaf-fm' }}
+      HAS_CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN != '' }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: nix build . --out-link result --log-format bar-with-logs
+
+      - name: Push production package to Cachix
+        if: env.HAS_CACHIX_AUTH_TOKEN == 'true'
+        env:
+          CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+        run: |
+          if command -v cachix >/dev/null 2>&1; then
+            cachix push "$CACHIX_CACHE_NAME" "$(readlink -f ./result)"
+          else
+            nix run nixpkgs#cachix -- push "$CACHIX_CACHE_NAME" "$(readlink -f ./result)"
+          fi

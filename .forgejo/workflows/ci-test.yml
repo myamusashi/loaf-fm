@@ -1,0 +1,67 @@
+name: test
+
+on:
+  push:
+    branches: [ master ]
+  pull_request:
+    branches: [ master ]
+
+jobs:
+  cpp-test:
+    name: ctest
+    runs-on: nixos
+    concurrency:
+      group: cpp-test-${{ github.ref }}
+      cancel-in-progress: true
+    env:
+      QT_QPA_PLATFORM: offscreen
+      QT_QUICK_CONTROLS_STYLE: Basic
+      QT_FORCE_STDERR_LOGGING: "1"
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: https://github.com/nicknovitski/nix-develop@v1
+      - name: Configure
+        run: cmake --preset ci
+      - name: Build
+        run: cmake --build --preset ci --target loaf_tests
+      - name: Test
+        run: |
+          TMPHOME="$(mktemp -d)"
+          trap 'rm -rf "$TMPHOME"' EXIT
+          HOME="$TMPHOME" \
+            XDG_CONFIG_HOME="$TMPHOME/.config" \
+            XDG_DATA_HOME="$TMPHOME/.local/share" \
+            XDG_CACHE_HOME="$TMPHOME/.cache" \
+            ctest --preset ci --output-on-failure --no-tests=error
+
+  cpp-sanitizers:
+    name: ctest (ASan + LSan + UBSan)
+    runs-on: nixos
+    timeout-minutes: 30
+    concurrency:
+      group: cpp-sanitizers-${{ github.ref }}
+      cancel-in-progress: true
+    env:
+      QT_QPA_PLATFORM: offscreen
+      QT_QUICK_CONTROLS_STYLE: Basic
+      QT_FORCE_STDERR_LOGGING: "1"
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1:print_summary=1
+      UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: https://github.com/nicknovitski/nix-develop@v1
+      - name: Configure
+        run: cmake --preset asan -DLOAF_SHARED_CORE=OFF
+      - name: Build
+        run: cmake --build --preset asan --target loaf_tests
+      - name: Test
+        run: |
+          TMPHOME="$(mktemp -d)"
+          trap 'rm -rf "$TMPHOME"' EXIT
+          HOME="$TMPHOME" \
+            XDG_CONFIG_HOME="$TMPHOME/.config" \
+            XDG_DATA_HOME="$TMPHOME/.local/share" \
+            XDG_CACHE_HOME="$TMPHOME/.cache" \
+            ctest --preset asan --output-on-failure --no-tests=error

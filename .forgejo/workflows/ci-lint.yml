@@ -1,0 +1,38 @@
+name: lint
+
+on:
+  push:
+    branches: [ master ]
+  pull_request:
+    branches: [ master ]
+
+jobs:
+  gcc-lint:
+    name: GCC static analysis
+    runs-on: nixos
+    concurrency:
+      group: gcc-lint-${{ github.ref }}
+      cancel-in-progress: true
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: https://github.com/nicknovitski/nix-develop@v1
+      - name: Configure GCC analyzer preset
+        run: cmake --preset analyzer
+      - name: Build with GCC static analyzer
+        run: cmake --build --preset analyzer
+
+  qmllint:
+    name: qmllint
+    runs-on: nixos
+    concurrency:
+      group: qmllint-${{ github.ref }}
+      cancel-in-progress: true
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: https://github.com/nicknovitski/nix-develop@v1
+      - name: Configure
+        run: cmake --preset dev
+      - name: Run qmllint
+        run: cmake --build --preset dev --target all_qmllint
