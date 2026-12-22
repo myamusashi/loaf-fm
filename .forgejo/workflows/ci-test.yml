@@ -20,16 +20,16 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
-      - uses: https://github.com/nicknovitski/nix-develop@v1
       - name: Configure
-        run: cmake --preset ci
+        run: nix develop --command cmake --preset ci
       - name: Build
-        run: cmake --build --preset ci --target loaf_tests
+        run: nix develop --command cmake --build --preset ci --target loaf_tests
       - name: Test
         run: |
           TMPHOME="$(mktemp -d)"
           trap 'rm -rf "$TMPHOME"' EXIT
-          HOME="$TMPHOME" \
+          nix develop --command env \
+            HOME="$TMPHOME" \
             XDG_CONFIG_HOME="$TMPHOME/.config" \
             XDG_DATA_HOME="$TMPHOME/.local/share" \
             XDG_CACHE_HOME="$TMPHOME/.cache" \
@@ -51,16 +51,16 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
-      - uses: https://github.com/nicknovitski/nix-develop@v1
       - name: Configure
-        run: cmake --preset asan -DLOAF_SHARED_CORE=OFF
+        run: nix develop --command cmake --preset asan -DLOAF_SHARED_CORE=OFF
       - name: Build
-        run: cmake --build --preset asan --target loaf_tests
+        run: nix develop --command cmake --build --preset asan --target loaf_tests
       - name: Test
         run: |
           TMPHOME="$(mktemp -d)"
           trap 'rm -rf "$TMPHOME"' EXIT
-          HOME="$TMPHOME" \
+          nix develop --command env \
+            HOME="$TMPHOME" \
             XDG_CONFIG_HOME="$TMPHOME/.config" \
             XDG_DATA_HOME="$TMPHOME/.local/share" \
             XDG_CACHE_HOME="$TMPHOME/.cache" \

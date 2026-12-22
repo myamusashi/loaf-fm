@@ -16,8 +16,7 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
-      - uses: https://github.com/nicknovitski/nix-develop@v1
       - name: Configure
-        run: cmake --preset dev
+        run: nix develop --command cmake --preset dev
       - name: Check C++ and QML formatting
-        run: cmake --build --preset dev --target format_check qml_format_check
+        run: nix develop --command cmake --build --preset dev --target format_check qml_format_check
