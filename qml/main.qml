@@ -252,9 +252,29 @@ ApplicationWindow {
         }
     }
 
+    function isVirtualPhoneKind(kind) {
+        return kind === "mtp" || kind === "adb";
+    }
+
     function openDrive(d, inNewTab) {
         if (!d || !d.device)
             return;
+        if (d.provider === "adb") {
+            window.cancelDriveOpen();
+            if (d.is_locked) {
+                window.toast("info", qsTr("Unlock your Android device and tap “Allow USB debugging”, then try again."));
+                core.load_drives();
+                return;
+            }
+            if (inNewTab)
+                window.newTab(d.device);
+            else {
+                window.showFiles();
+                searchInput.text = "";
+                engine.set_path(d.device);
+            }
+            return;
+        }
         if (d.provider === "mtp") {
             window.cancelDriveOpen();
             if (inNewTab)
@@ -291,7 +311,7 @@ ApplicationWindow {
     function mountDrive(d) {
         if (!d)
             return;
-        if (d.provider === "mtp") {
+        if (d.provider === "mtp" || d.provider === "adb") {
             window.openDrive(d, false);
             return;
         }
@@ -529,9 +549,9 @@ ApplicationWindow {
         }
         function onMtpDevicesChanged() {
             core.load_drives();
-            if (pane0.engine.location_kind === "mtp")
+            if (window.isVirtualPhoneKind(pane0.engine.location_kind))
                 pane0.engine.refresh();
-            if (pane1Loader.item && pane1Loader.item.engine.location_kind === "mtp")
+            if (pane1Loader.item && window.isVirtualPhoneKind(pane1Loader.item.engine.location_kind))
                 pane1Loader.item.engine.refresh();
         }
         function onOpenRequested(paths, mode) {
@@ -675,7 +695,7 @@ ApplicationWindow {
                 pane.engine.set_path(item.path);
             }
             showFiles();
-        } else if (pane.engine.location_kind === "mtp") {
+        } else if (window.isVirtualPhoneKind(pane.engine.location_kind)) {
             core.open_item(item.path);
         } else if (pane.engine.location_kind === "trash") {
             openQuickLook(item.path);
@@ -698,7 +718,7 @@ ApplicationWindow {
         var paths = selectedPaths();
         if (paths.length === 0 || engine.location_kind === "archive" || engine.location_kind === "trash")
             return;
-        if (engine.location_kind === "mtp") {
+        if (window.isVirtualPhoneKind(engine.location_kind)) {
             if (cut && engine.read_only)
                 return;
             NativeBridge.setClipboardFiles(paths, cut);
@@ -743,8 +763,8 @@ ApplicationWindow {
     // Starts a copy/move, asking first when names clash. `fromCut` is set
     // only when pasting a cut, which is when the clipboard gets used up.
     function transfer(paths, dest, mode, fromCut) {
-        if (dest.indexOf("mtp:") === 0 || paths.some(function (path) {
-            return path.indexOf("mtp:") === 0;
+        if (dest.indexOf("mtp:") === 0 || dest.indexOf("adb:") === 0 || paths.some(function (path) {
+            return path.indexOf("mtp:") === 0 || path.indexOf("adb:") === 0;
         })) {
             core.transfer(JSON.stringify(paths), dest, mode, "rename");
             return;
@@ -822,7 +842,7 @@ ApplicationWindow {
             deleteSelection();
             return;
         }
-        if (engine.location_kind === "mtp") {
+        if (window.isVirtualPhoneKind(engine.location_kind)) {
             window.deleteSelection();
             return;
         }
@@ -834,7 +854,7 @@ ApplicationWindow {
 
     function deleteSelection() {
         var paths = selectedPaths();
-        if (paths.length === 0 || engine.location_kind === "archive" || (engine.location_kind === "mtp" && engine.read_only))
+        if (paths.length === 0 || engine.location_kind === "archive" || (window.isVirtualPhoneKind(engine.location_kind) && engine.read_only))
             return;
         var pane = activePane;
         window.askConfirm(paths.length === 1 ? qsTr("Permanently delete “%1”?").arg(paths[0].split("/").pop()) : qsTr("Permanently delete %n item(s)?", "", paths.length), qsTr("Deleted items can't be restored."), qsTr("Delete"), function () {
@@ -845,7 +865,7 @@ ApplicationWindow {
 
     function showProperties(paths, initialAnalysis) {
         if (paths.some(function (path) {
-            return path.indexOf("mtp:") === 0;
+            return path.indexOf("mtp:") === 0 || path.indexOf("adb:") === 0;
         }))
             return;
         if (paths.length > 0)
@@ -853,7 +873,7 @@ ApplicationWindow {
     }
 
     function startNewFolder() {
-        if (engine.location_kind !== "dir" && !(engine.location_kind === "mtp" && !engine.read_only))
+        if (engine.location_kind !== "dir" && !(window.isVirtualPhoneKind(engine.location_kind) && !engine.read_only))
             return;
         textPrompts.openNewFolder();
     }
@@ -862,6 +882,8 @@ ApplicationWindow {
         var anchor = window.currentPreviewAnchor();
         if (path.indexOf("mtp:") === 0)
             core.preview_mtp(path);
+        else if (path.indexOf("adb:") === 0)
+            core.preview_adb(path);
         else
             openQuickLook(path, anchor);
     }
@@ -1245,7 +1267,7 @@ ApplicationWindow {
         var props = [];
         for (var i = 0; i < paths.length; ++i) {
             var p = paths[i];
-            if (p.indexOf("mtp://") === 0) {
+            if (p.indexOf("mtp://") === 0 || p.indexOf("adb://") === 0) {
                 if (mode !== "properties" && mode !== "select")
                     newTab(p);
                 continue;
@@ -1315,7 +1337,7 @@ ApplicationWindow {
         var first = !restored;
         for (var i = 0; i < pending.length; ++i) {
             var p = pending[i];
-            if (p.indexOf("mtp://") === 0) {
+            if (p.indexOf("mtp://") === 0 || p.indexOf("adb://") === 0) {
                 if (first) {
                     pane0.engine.set_path(p);
                     first = false;
@@ -1404,11 +1426,11 @@ ApplicationWindow {
             window.engine.set_path(core.user_dir("HOME"));
         }
         onRefreshRequested: window.refreshCurrentView()
-        onNewTabRequested: window.newTab((window.engine.location_kind === "dir" || window.engine.location_kind === "mtp") ? window.engine.current_path : "")
+        onNewTabRequested: window.newTab((window.engine.location_kind === "dir" || window.isVirtualPhoneKind(window.engine.location_kind)) ? window.engine.current_path : "")
         onCloseTabRequested: window.closeTab(window.currentTab)
         onNextTabRequested: window.switchTab((window.currentTab + 1) % window.tabs.length)
         onPrevTabRequested: window.switchTab((window.currentTab + window.tabs.length - 1) % window.tabs.length)
-        onNewWindowRequested: core.open_new_window((window.engine.location_kind === "dir" || window.engine.location_kind === "mtp") ? window.engine.current_path : "")
+        onNewWindowRequested: core.open_new_window((window.engine.location_kind === "dir" || window.isVirtualPhoneKind(window.engine.location_kind)) ? window.engine.current_path : "")
         onNewFolderRequested: window.startNewFolder()
         onToggleSplitRequested: window.toggleSplit()
         onToggleSidebarRequested: sidebar.expanded = !sidebar.expanded
@@ -1484,7 +1506,7 @@ ApplicationWindow {
             }
             if (r && r.reload_drives)
                 core.load_drives();
-            if (r && r.mtp) {
+            if (r && (r.mtp || r.adb)) {
                 pane0.engine.refresh();
                 if (pane1Loader.item)
                     pane1Loader.item.engine.refresh();
@@ -1632,7 +1654,7 @@ ApplicationWindow {
     }
 
     function startEditingPath() {
-        var initialText = window.activeView === "pc" ? "pc://" : (window.activeView === "settings" ? window.settingsUrl() : ((engine.location_kind === "dir" || engine.location_kind === "mtp" || engine.location_kind === "archive") ? engine.current_path : ""));
+        var initialText = window.activeView === "pc" ? "pc://" : (window.activeView === "settings" ? window.settingsUrl() : ((engine.location_kind === "dir" || window.isVirtualPhoneKind(engine.location_kind) || engine.location_kind === "archive") ? engine.current_path : ""));
         topToolbar.pathBar.beginEdit(initialText);
     }
 
@@ -1690,8 +1712,8 @@ ApplicationWindow {
             }
             onForwardRequested: engine.go_forward()
             onRefreshRequested: window.refreshCurrentView()
-            onNewTabRequested: window.newTab((engine.location_kind === "dir" || engine.location_kind === "mtp") ? engine.current_path : "")
-            onNewWindowRequested: core.open_new_window((engine.location_kind === "dir" || engine.location_kind === "mtp") ? engine.current_path : "")
+            onNewTabRequested: window.newTab((engine.location_kind === "dir" || window.isVirtualPhoneKind(engine.location_kind)) ? engine.current_path : "")
+            onNewWindowRequested: core.open_new_window((engine.location_kind === "dir" || window.isVirtualPhoneKind(engine.location_kind)) ? engine.current_path : "")
             onStartPathEditRequested: window.startEditingPath()
             onCommitPathEditRequested: function (rawPath) {
                 window.commitPathEdit(rawPath);
@@ -1785,6 +1807,8 @@ ApplicationWindow {
                     var drives = sidebar.drives || [];
                     for (var d = 0; d < drives.length; ++d) {
                         if (kind === "mtp" && drives[d].provider === "mtp" && window.engine.current_path.indexOf(drives[d].device) === 0)
+                            return "device:" + drives[d].device;
+                        if (kind === "adb" && drives[d].provider === "adb" && window.engine.current_path.indexOf(drives[d].device.replace(/\/sdcard$/, "")) === 0)
                             return "device:" + drives[d].device;
                         if (drives[d].is_mounted && drives[d].mount_point && drives[d].mount_point === window.engine.current_path)
                             return "device:" + drives[d].device;
@@ -1895,7 +1919,7 @@ ApplicationWindow {
                     onTabMoved: function (fromIndex, toIndex) {
                         window.moveTab(fromIndex, toIndex);
                     }
-                    onNewTabRequested: window.newTab((window.engine.location_kind === "dir" || window.engine.location_kind === "mtp") ? window.engine.current_path : "")
+                    onNewTabRequested: window.newTab((window.engine.location_kind === "dir" || window.isVirtualPhoneKind(window.engine.location_kind)) ? window.engine.current_path : "")
                 }
 
                 WorkspaceStage {

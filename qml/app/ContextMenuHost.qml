@@ -87,9 +87,10 @@ Item {
         var mounted = !!(d.is_mounted && d.mount_point && d.mount_point.length > 0);
         var external = d.is_external === true;
         var isMtp = d.provider === "mtp";
+        var isAdb = d.provider === "adb";
         var isGvfsMtp = d.provider === "gvfs-mtp";
         var isLoop = d.provider === "loop";
-        var isVirtual = isMtp;
+        var isVirtual = isMtp || isAdb;
         var items = [];
         items.push({
             text: qsTr("Open"),
@@ -101,11 +102,11 @@ Item {
         });
         if (!mounted) {
             items.push({
-                text: isMtp ? qsTr("Browse") : qsTr("Mount"),
-                icon: isMtp ? "plugs-connected" : "download",
+                text: isVirtual ? (isAdb && d.is_locked ? qsTr("Authorize USB Debugging") : qsTr("Browse")) : qsTr("Mount"),
+                icon: isVirtual ? "plugs-connected" : "download",
                 separatorBefore: true,
                 action: function () {
-                    if (isMtp)
+                    if (isVirtual)
                         host.openDriveRequested(d, false);
                     else if (d.is_locked && d.crypt_device)
                         host.coreBackend.unlock_drive(d.crypt_device, "", false);
@@ -123,7 +124,7 @@ Item {
                 }
             });
         }
-        if (mounted && !isMtp) {
+        if (mounted && !isVirtual) {
             items.push({
                 text: qsTr("Unmount"),
                 icon: "eject",

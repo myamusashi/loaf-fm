@@ -97,7 +97,7 @@ Item {
             var err = kind === "new_folder" ? root.coreBackend.create_folder(root.currentDirectoryPath, text) : root.coreBackend.create_file(root.currentDirectoryPath, text);
             if (err.length > 0) {
                 root.toastRequested("error", err);
-            } else {
+            } else if (root.currentDirectoryPath.indexOf("adb://") !== 0) {
                 var dir = root.currentDirectoryPath;
                 var sep = dir.endsWith("/") ? "" : "/";
                 root.itemCreated(dir + sep + text);
