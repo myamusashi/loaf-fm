@@ -102,7 +102,9 @@ namespace loaf {
             CGuiDispatcher::post(token, [gen, genPtr, totalBytes, hasDirectory, hasRegular, onResult = std::move(onResult)]() {
                 if (genPtr->load(std::memory_order_seq_cst) != gen)
                     return;
-                const QString text = (!hasDirectory && hasRegular) ? QString::fromStdString(formatSize(totalBytes)) : QString{};
+                QString text;
+                if (!hasDirectory && hasRegular)
+                    text = QString::fromStdString(formatSize(totalBytes));
                 onResult({text, QStringLiteral("ready")});
             });
         });

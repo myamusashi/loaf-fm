@@ -141,8 +141,11 @@ namespace loaf {
                 static void start(SGioMountAttempt attempt, std::move_only_function<void(SGioAttemptResult)> onFinished) {
                     QObject* owner = QCoreApplication::instance();
                     if (owner == nullptr) {
-                        if (onFinished)
-                            onFinished(SGioAttemptResult{false, false, {}, "Qt application event loop unavailable"});
+                        if (onFinished) {
+                            SGioAttemptResult result;
+                            result.stderrText = "Qt application event loop unavailable";
+                            onFinished(std::move(result));
+                        }
                         return;
                     }
                     if (QThread::currentThread() != owner->thread()) {
@@ -150,12 +153,16 @@ namespace loaf {
                         QMetaObject::invokeMethod(
                             owner,
                             [guard, attempt = std::move(attempt), onFinished = std::move(onFinished)]() mutable {
-                                if (!guard) {
-                                    if (onFinished)
-                                        onFinished(SGioAttemptResult{false, false, {}, "Cancelled"});
+                                auto* ownerObj = guard.data();
+                                if (!ownerObj) {
+                                    if (onFinished) {
+                                        SGioAttemptResult result;
+                                        result.stderrText = "Cancelled";
+                                        onFinished(std::move(result));
+                                    }
                                     return;
                                 }
-                                auto* runner = new CGioMountRunner(std::move(attempt), std::move(onFinished), guard.data());
+                                auto* runner = new CGioMountRunner(std::move(attempt), std::move(onFinished), ownerObj);
                                 runner->launch();
                             },
                             Qt::QueuedConnection);

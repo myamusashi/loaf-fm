@@ -65,13 +65,13 @@ namespace loaf {
             }
 
             void cleanup() {
-                if (timer) {
-                    timer->stop();
-                    timer->deleteLater();
+                if (auto* activeTimer = timer.data()) {
+                    activeTimer->stop();
+                    activeTimer->deleteLater();
                 }
-                if (promptWatcher) {
-                    promptWatcher->cancel();
-                    promptWatcher->deleteLater();
+                if (auto* watcher = promptWatcher.data()) {
+                    watcher->cancel();
+                    watcher->deleteLater();
                 }
                 closeSessionNoBlock(sessionPath);
                 sessionPath.clear();

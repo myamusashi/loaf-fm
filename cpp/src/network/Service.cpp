@@ -123,8 +123,10 @@ namespace loaf {
             if (!onFinished)
                 return;
             if (!res.ok) {
-                const std::string err = trimCopy(res.stderrText);
-                onFinished(std::unexpected(SError::io(err.empty() ? "Could not unmount network share" : err)));
+                std::string err = trimCopy(res.stderrText);
+                if (err.empty())
+                    err = "Could not unmount network share";
+                onFinished(std::unexpected(SError::io(std::move(err))));
                 return;
             }
             onFinished({});

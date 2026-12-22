@@ -111,9 +111,11 @@ namespace loaf {
         const auto        token = mDispatcher.token();
         const std::string p     = path.toStdString();
         runInteractive([this, token, path, p]() {
-            const std::vector<std::string> cols = {"dimensions", "duration", "camera", "date_taken", "artist", "album", "title", "bitrate", "codec", "pages"};
-            const auto                     map  = CMetadataExtractor::extractBatch({p}, cols);
-            QJsonArray                     arr;
+            static const std::vector<std::string> kCols = {"dimensions", "duration", "camera", "date_taken", "artist", "album", "title", "bitrate", "codec", "pages"};
+            std::vector<std::string>              paths;
+            paths.push_back(p);
+            const auto map = CMetadataExtractor::extractBatch(paths, kCols);
+            QJsonArray arr;
             if (const auto it = map.find(p); it != map.end()) {
                 for (const auto& [k, v] : it->second) {
                     if (v.empty())
