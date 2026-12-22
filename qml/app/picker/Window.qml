@@ -4,7 +4,7 @@ import QtQuick.Layouts
 import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
-import Loaf.FilePane
+import Loaf.FilePane as FilePane
 import Loaf.Components.Loaf as Loaf
 import Loaf.App.Sidebar as Sidebar
 
@@ -347,7 +347,7 @@ QtWindow.Window {
                 }
             }
 
-            FilePane {
+            FilePane.View {
                 id: pane
                 Layout.fillWidth: true
                 Layout.fillHeight: true

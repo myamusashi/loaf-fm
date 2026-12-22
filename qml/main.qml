@@ -7,9 +7,9 @@ import Loaf.Core
 import Loaf.Theme
 import Loaf.Shaders
 import Loaf.Components
-import Loaf.FilePane
+import Loaf.FilePane as FilePane
 import Loaf.Dialogs
-import Loaf.Settings
+import Loaf.Settings as Settings
 import Loaf.App
 import Loaf.App.Picker as Picker
 import Loaf.App.Sidebar as Sidebar
@@ -2062,7 +2062,7 @@ ApplicationWindow {
                             id: terminalLoader
                             anchors.fill: parent
                             active: window.terminalOpened
-                            sourceComponent: Terminal.TerminalPanel {
+                            sourceComponent: Terminal.Panel {
                                 appTheme: theme
                                 loafPath: window.engine ? window.engine.current_path : ""
                                 loafLocationKind: window.engine ? window.engine.location_kind : ""

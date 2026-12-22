@@ -4,6 +4,7 @@ import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
 import Loaf.Components.Loaf as Loaf
+import Loaf.Settings.Controls as SettingControls
 
 ColumnLayout {
     id: root
@@ -11,7 +12,7 @@ ColumnLayout {
     property string searchQuery: ""
 
     function matches(keywords) {
-        return SettingsSearch.matches(searchQuery, keywords);
+        return Search.matches(searchQuery, keywords);
     }
 
     readonly property bool matchDefaultApps: matches("default apps applications folders directories text txt plain text png images image file type mime formats")
@@ -130,13 +131,13 @@ ColumnLayout {
     spacing: 16
 
     // Terminal
-    SettingCard {
+    SettingControls.Card {
         visible: root.matchTerminal
         title: qsTr("Terminal")
         subtitle: qsTr("Used by Open in Terminal")
         icon: "terminal"
 
-        SettingRow {
+        SettingControls.Row {
             visible: root.matchTerminal
             icon: "terminal"
             title: qsTr("Terminal emulator")
@@ -155,7 +156,7 @@ ColumnLayout {
     }
 
     // File types
-    SettingCard {
+    SettingControls.Card {
         visible: root.matchDefaultApps
         title: qsTr("File Types")
         collapsible: true
@@ -165,7 +166,7 @@ ColumnLayout {
         Repeater {
             model: root.mimeTypeOptions
 
-            SettingRow {
+            SettingControls.Row {
                 id: mimeRow
                 required property var modelData
                 property var appOptions: root.appOptionsByMime[modelData.mime] || [

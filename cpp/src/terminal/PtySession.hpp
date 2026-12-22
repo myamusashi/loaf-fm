@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../core/ScopedFd.hpp"
-#include "TerminalSync.hpp"
+#include "Sync.hpp"
 
 #include "qbytearray.h"
 #include "qobject.h"

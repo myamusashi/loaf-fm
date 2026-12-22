@@ -1,5 +1,5 @@
 #include "core/AdminSnapshot.hpp"
-#include "terminal/GhosttyPngDecoder.hpp"
+#include "terminal/ghostty/PngDecoder.hpp"
 #include "core/SettingsStore.hpp"
 #include "core/Startup.hpp"
 #include "core/Util.hpp"

@@ -10,7 +10,7 @@
 #include "DiskUsageController.hpp"
 #include "DriveController.hpp"
 #include "../desktop/DiskImageService.hpp"
-#include "../desktop/UsbFlashService.hpp"
+#include "../desktop/usbflash/Service.hpp"
 #include "FileOperationsController.hpp"
 #include "NetworkController.hpp"
 #include "OperationTracker.hpp"

@@ -4,6 +4,7 @@ import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
 import Loaf.Components.Loaf as Loaf
+import Loaf.Settings.Controls as SettingControls
 
 ColumnLayout {
     id: root
@@ -11,7 +12,7 @@ ColumnLayout {
     property string searchQuery: ""
 
     function matches(keywords) {
-        return SettingsSearch.matches(searchQuery, keywords);
+        return Search.matches(searchQuery, keywords);
     }
 
     readonly property bool matchFontChoice: matches(qsTr("font chooser typography typeface opendyslexic dyslexic google flex sans system custom family monospace weight accessibility"))
@@ -30,13 +31,13 @@ ColumnLayout {
     spacing: 16
 
     // Fonts
-    SettingCard {
+    SettingControls.Card {
         visible: root.matchFontChoice || root.matchTextScale
         title: qsTr("Fonts")
         subtitle: qsTr("Interface typeface, monospace font, weight and size")
         icon: "text-aa"
 
-        SettingRow {
+        SettingControls.Row {
             visible: root.matchFontChoice
             icon: "text-t"
             title: qsTr("Font chooser")
@@ -72,7 +73,7 @@ ColumnLayout {
             }
         }
 
-        SettingRow {
+        SettingControls.Row {
             visible: root.matchFontChoice && theme.fontChoice === "custom"
             icon: "text-aa"
             title: qsTr("Custom font family")
@@ -103,11 +104,11 @@ ColumnLayout {
             }
         }
 
-        SettingDivider {
+        SettingControls.Divider {
             visible: root.matchFontChoice
         }
 
-        SettingRow {
+        SettingControls.Row {
             visible: root.matchFontChoice
             icon: "code"
             title: qsTr("Monospace font")
@@ -139,11 +140,11 @@ ColumnLayout {
             }
         }
 
-        SettingDivider {
+        SettingControls.Divider {
             visible: root.matchFontChoice
         }
 
-        SettingRow {
+        SettingControls.Row {
             visible: root.matchFontChoice
             icon: "text-b"
             title: qsTr("Font weight")
@@ -162,11 +163,11 @@ ColumnLayout {
             }
         }
 
-        SettingDivider {
+        SettingControls.Divider {
             visible: root.matchFontChoice && root.matchTextScale
         }
 
-        SettingRow {
+        SettingControls.Row {
             visible: root.matchTextScale
             icon: "text-aa"
             title: qsTr("Text scaling")
@@ -186,12 +187,12 @@ ColumnLayout {
         }
     }
 
-    SettingCard {
+    SettingControls.Card {
         visible: root.matchLanguage
         title: qsTr("Language")
         icon: "translate"
 
-        SettingRow {
+        SettingControls.Row {
             visible: true
             icon: "translate"
             title: qsTr("Interface language")

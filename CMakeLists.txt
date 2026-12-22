@@ -359,24 +359,24 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/desktop/xdg/CollectionsStore.cpp
     cpp/src/desktop/xdg/UserDirs.hpp
     cpp/src/desktop/xdg/UserDirs.cpp
-    cpp/src/desktop/DesktopAppRegistry.hpp
-    cpp/src/desktop/DesktopAppRegistry.cpp
-    cpp/src/desktop/DesktopLauncher.hpp
-    cpp/src/desktop/DesktopLauncher.cpp
+    cpp/src/desktop/AppRegistry.hpp
+    cpp/src/desktop/AppRegistry.cpp
+    cpp/src/desktop/Launcher.hpp
+    cpp/src/desktop/Launcher.cpp
     cpp/src/desktop/TerminalResolver.hpp
     cpp/src/desktop/TerminalResolver.cpp
-    cpp/src/desktop/DesktopIntegration.hpp
-    cpp/src/desktop/DesktopIntegration.cpp
+    cpp/src/desktop/Integration.hpp
+    cpp/src/desktop/Integration.cpp
     cpp/src/desktop/UdisksClient.hpp
     cpp/src/desktop/UdisksClient.cpp
     cpp/src/desktop/DiskImageService.hpp
     cpp/src/desktop/DiskImageService.cpp
-    cpp/src/desktop/UsbFlashService.hpp
-    cpp/src/desktop/UsbFlashTargets.cpp
-    cpp/src/desktop/UsbFlashService.cpp
-    cpp/src/desktop/DiskFormatService.hpp
-    cpp/src/desktop/DiskFormatTargets.cpp
-    cpp/src/desktop/DiskFormatService.cpp
+    cpp/src/desktop/usbflash/Service.hpp
+    cpp/src/desktop/usbflash/Targets.cpp
+    cpp/src/desktop/usbflash/Service.cpp
+    cpp/src/desktop/diskformat/Service.hpp
+    cpp/src/desktop/diskformat/Targets.cpp
+    cpp/src/desktop/diskformat/Service.cpp
     cpp/src/desktop/DriveManager.hpp
     cpp/src/desktop/DriveManager.cpp
     cpp/src/desktop/FileInfoProvider.hpp
@@ -393,22 +393,22 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/desktop/portal/DbusCodec.cpp
     cpp/src/desktop/portal/Service.hpp
     cpp/src/desktop/portal/Service.cpp
-    cpp/src/network/NetworkKeyring.hpp
-    cpp/src/network/NetworkKeyring.cpp
+    cpp/src/network/Keyring.hpp
+    cpp/src/network/Keyring.cpp
     cpp/src/network/RcloneService.hpp
     cpp/src/network/RcloneService.cpp
-    cpp/src/network/NetworkService.hpp
-    cpp/src/network/NetworkService.cpp
+    cpp/src/network/Service.hpp
+    cpp/src/network/Service.cpp
     cpp/src/network/AvahiSmbBrowser.hpp
     cpp/src/network/AvahiSmbBrowser.cpp
     cpp/src/network/SmbDiscovery.hpp
     cpp/src/network/SmbDiscovery.cpp
-    cpp/src/network/AdbService.hpp
-    cpp/src/network/AdbService.cpp
-    cpp/src/network/AdbDeviceWatcher.hpp
-    cpp/src/network/AdbDeviceWatcher.cpp
-    cpp/src/network/AdbFileOps.hpp
-    cpp/src/network/AdbFileOps.cpp
+    cpp/src/network/adb/Service.hpp
+    cpp/src/network/adb/Service.cpp
+    cpp/src/network/adb/DeviceWatcher.hpp
+    cpp/src/network/adb/DeviceWatcher.cpp
+    cpp/src/network/adb/FileOps.hpp
+    cpp/src/network/adb/FileOps.cpp
     cpp/src/network/GvfsMtpService.hpp
     cpp/src/network/GvfsMtpService.cpp
     cpp/src/network/MtpService.hpp
@@ -457,26 +457,26 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/ui/sidebar/Model.cpp
     cpp/src/ui/sidebar/Preferences.hpp
     cpp/src/ui/sidebar/Preferences.cpp
-    cpp/src/terminal/GhosttyHandle.hpp
-    cpp/src/terminal/GhosttyKeyMap.hpp
-    cpp/src/terminal/GhosttyKeyMap.cpp
-    cpp/src/terminal/GhosttyPngDecoder.hpp
-    cpp/src/terminal/GhosttyPngDecoder.cpp
-    cpp/src/terminal/GhosttyTerminal.hpp
-    cpp/src/terminal/GhosttyTerminal.cpp
-    cpp/src/terminal/GhosttyTerminalExtras.cpp
+    cpp/src/terminal/ghostty/Handle.hpp
+    cpp/src/terminal/ghostty/KeyMap.hpp
+    cpp/src/terminal/ghostty/KeyMap.cpp
+    cpp/src/terminal/ghostty/PngDecoder.hpp
+    cpp/src/terminal/ghostty/PngDecoder.cpp
+    cpp/src/terminal/ghostty/Terminal.hpp
+    cpp/src/terminal/ghostty/Terminal.cpp
+    cpp/src/terminal/ghostty/TerminalExtras.cpp
     cpp/src/terminal/PtySession.hpp
     cpp/src/terminal/PtySession.cpp
-    cpp/src/terminal/TerminalController.hpp
-    cpp/src/terminal/TerminalController.cpp
-    cpp/src/terminal/TerminalPainter.hpp
-    cpp/src/terminal/TerminalPainter.cpp
-    cpp/src/terminal/TerminalPalette.hpp
-    cpp/src/terminal/TerminalPalette.cpp
-    cpp/src/terminal/TerminalSync.hpp
-    cpp/src/terminal/TerminalSync.cpp
-    cpp/src/terminal/TerminalViewItem.hpp
-    cpp/src/terminal/TerminalViewItem.cpp
+    cpp/src/terminal/Controller.hpp
+    cpp/src/terminal/Controller.cpp
+    cpp/src/terminal/Painter.hpp
+    cpp/src/terminal/Painter.cpp
+    cpp/src/terminal/Palette.hpp
+    cpp/src/terminal/Palette.cpp
+    cpp/src/terminal/Sync.hpp
+    cpp/src/terminal/Sync.cpp
+    cpp/src/terminal/ViewItem.hpp
+    cpp/src/terminal/ViewItem.cpp
     cpp/src/ui/ThemePalette.hpp
     cpp/src/ui/ThemePalette.cpp
     cpp/src/ui/ViewPrefsController.hpp
@@ -717,11 +717,11 @@ qt_add_qml_module(loaf_qml_filepane
     DEPENDENCIES Loaf.Core Loaf.Theme Loaf.Shaders Loaf.Components.Loaf Loaf.Components Loaf.FilePane.Grid Loaf.FilePane.List M3Shapes
     QML_FILES
         qml/filepane/ColumnPickerDialog.qml
-        qml/filepane/FileGroupedGridView.qml
-        qml/filepane/FilePane.qml
-        qml/filepane/FilePaneEmptyState.qml
-        qml/filepane/FilePaneHeader.qml
-        qml/filepane/FilePaneSelectionOverlay.qml
+        qml/filepane/EmptyState.qml
+        qml/filepane/GroupedGridView.qml
+        qml/filepane/Header.qml
+        qml/filepane/SelectionOverlay.qml
+        qml/filepane/View.qml
 )
 
 qt_add_library(loaf_qml_dialogs STATIC)
@@ -838,17 +838,32 @@ qt_add_qml_module(loaf_qml_dialogs_quicklook
         qml/dialogs/quicklook/TextView.qml
 )
 
-set_source_files_properties(qml/settings/SettingsSearch.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+qt_add_library(loaf_qml_settings_controls STATIC)
+target_link_libraries(loaf_qml_settings_controls PUBLIC loaf_qml_components PRIVATE loaf_compile_options)
+loaf_pch(loaf_qml_settings_controls SET qml)
+qt_add_qml_module(loaf_qml_settings_controls
+    URI Loaf.Settings.Controls
+    VERSION 1.0
+    RESOURCE_PREFIX /qt/qml
+    OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/Loaf/Settings/Controls"
+    DEPENDENCIES Loaf.Core Loaf.Theme Loaf.Components.Loaf Loaf.Components
+    QML_FILES
+        qml/settings/controls/Card.qml
+        qml/settings/controls/Divider.qml
+        qml/settings/controls/Row.qml
+)
+
+set_source_files_properties(qml/settings/Search.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 qt_add_library(loaf_qml_settings STATIC)
-target_link_libraries(loaf_qml_settings PUBLIC loaf_qml_components PRIVATE loaf_compile_options)
+target_link_libraries(loaf_qml_settings PUBLIC loaf_qml_components loaf_qml_settings_controls PRIVATE loaf_compile_options)
 loaf_pch(loaf_qml_settings SET qml)
 qt_add_qml_module(loaf_qml_settings
     URI Loaf.Settings
     VERSION 1.0
     RESOURCE_PREFIX /qt/qml
     OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/Loaf/Settings"
-    DEPENDENCIES Loaf.Core Loaf.Theme Loaf.Shaders Loaf.Components.Loaf Loaf.Components M3Shapes
+    DEPENDENCIES Loaf.Core Loaf.Theme Loaf.Shaders Loaf.Components.Loaf Loaf.Components Loaf.Settings.Controls M3Shapes
     QML_FILES
         qml/settings/AboutTab.qml
         qml/settings/AccessibilityTab.qml
@@ -857,16 +872,13 @@ qt_add_qml_module(loaf_qml_settings
         qml/settings/DefaultAppsTab.qml
         qml/settings/ExperimentalTab.qml
         qml/settings/FilesTab.qml
+        qml/settings/NavButton.qml
         qml/settings/NetworkTab.qml
-        qml/settings/SettingCard.qml
-        qml/settings/SettingDivider.qml
-        qml/settings/SettingRow.qml
-        qml/settings/SettingsNavButton.qml
-        qml/settings/SettingsSearch.qml
-        qml/settings/SettingsView.qml
+        qml/settings/Search.qml
         qml/settings/ShareTab.qml
         qml/settings/ShortcutsTab.qml
         qml/settings/TextTab.qml
+        qml/settings/View.qml
 )
 
 qt_add_library(loaf_qml_app_pc STATIC)
@@ -971,6 +983,7 @@ qt_add_qml_module(loaf_qml_app
         Loaf.Dialogs.DiskFormat
         Loaf.Dialogs.Properties
         Loaf.Dialogs.QuickLook
+        Loaf.Settings.Controls
         Loaf.Settings
         Loaf.App.Pc
         Loaf.App.Search
@@ -1009,9 +1022,9 @@ qt_add_qml_module(loaf_qml_app_terminal
         Loaf.Theme
         Loaf.Components.Loaf
     QML_FILES
-        qml/app/terminal/TerminalHeader.qml
-        qml/app/terminal/TerminalPanel.qml
-        qml/app/terminal/TerminalSearchBar.qml
+        qml/app/terminal/Header.qml
+        qml/app/terminal/Panel.qml
+        qml/app/terminal/SearchBar.qml
 )
 
 # Entry QML module ("Loaf") — main.qml + translations
@@ -1048,6 +1061,7 @@ qt_add_qml_module(loaf_backend
         Loaf.Dialogs.DiskFormat
         Loaf.Dialogs.Properties
         Loaf.Dialogs.QuickLook
+        Loaf.Settings.Controls
         Loaf.Settings
         Loaf.App.Pc
         Loaf.App.Search
@@ -1086,6 +1100,7 @@ foreach(LOAF_QML_MOD IN ITEMS
     loaf_qml_dialogs_diskformat
     loaf_qml_dialogs_properties
     loaf_qml_dialogs_quicklook
+    loaf_qml_settings_controls
     loaf_qml_settings
     loaf_qml_app_pc
     loaf_qml_app_search
@@ -1147,6 +1162,8 @@ target_link_libraries(loaf
         loaf_qml_dialogs_propertiesplugin
         loaf_qml_dialogs_quicklook
         loaf_qml_dialogs_quicklookplugin
+        loaf_qml_settings_controls
+        loaf_qml_settings_controlsplugin
         loaf_qml_settings
         loaf_qml_settingsplugin
         loaf_qml_app_pc
@@ -1157,6 +1174,8 @@ target_link_libraries(loaf
         loaf_qml_app_sidebarplugin
         loaf_qml_app_picker
         loaf_qml_app_pickerplugin
+        loaf_qml_app_terminal
+        loaf_qml_app_terminalplugin
         loaf_qml_app
         loaf_qml_appplugin
         m3shapes_lib

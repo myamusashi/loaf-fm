@@ -3,7 +3,7 @@
 #include "../core/AsyncProcess.hpp"
 #include "../core/Util.hpp"
 #include "AvahiSmbBrowser.hpp"
-#include "NetworkService.hpp"
+#include "Service.hpp"
 
 #include "qhostaddress.h"
 #include "qurl.h"

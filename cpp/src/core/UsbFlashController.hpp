@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../desktop/UsbFlashService.hpp"
+#include "../desktop/usbflash/Service.hpp"
 #include "GuiDispatcher.hpp"
 
 #include "qobject.h"

@@ -5,6 +5,7 @@ import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
 import Loaf.Components.Loaf as Loaf
+import Loaf.Settings.Controls as SettingControls
 
 ColumnLayout {
     id: root
@@ -12,7 +13,7 @@ ColumnLayout {
     property string searchQuery: ""
 
     function matches(keywords) {
-        return SettingsSearch.matches(searchQuery, keywords);
+        return Search.matches(searchQuery, keywords);
     }
 
     readonly property bool matchProvider: matches("hosting provider own machine cloud p2p")
@@ -32,13 +33,13 @@ ColumnLayout {
     spacing: 16
 
     // 1. Hosting Provider Card
-    SettingCard {
+    SettingControls.Card {
         visible: root.matchProvider
         title: qsTr("Hosting Provider")
         subtitle: qsTr("Choose how files are exposed when generating public links")
         icon: "hard-drives"
 
-        SettingRow {
+        SettingControls.Row {
             icon: "hard-drives"
             title: qsTr("Provider")
             subtitle: qsTr("Host directly from your machine or use hosted cloud relay")
@@ -68,7 +69,7 @@ ColumnLayout {
     }
 
     // 2. Active Shares Card (Moved to the top)
-    SettingCard {
+    SettingControls.Card {
         id: activeSharesCard
         visible: root.matchActive
         title: qsTr("Active Shares")
@@ -206,13 +207,13 @@ ColumnLayout {
 
     // Settings below only apply to "local" provider
     // 3. Compression & Archives Card
-    SettingCard {
+    SettingControls.Card {
         visible: theme.shareProvider === "local" && root.matchCompression
         title: qsTr("Compression & Archives")
         subtitle: qsTr("Per-type compression options and optional archive password protection")
         icon: "archive"
 
-        SettingRow {
+        SettingControls.Row {
             icon: "folder-notch"
             title: qsTr("Folder compression")
             subtitle: qsTr("Select archive format for shared folders or stream raw files")
@@ -253,9 +254,9 @@ ColumnLayout {
             }
         }
 
-        SettingDivider {}
+        SettingControls.Divider {}
 
-        SettingRow {
+        SettingControls.Row {
             icon: "file-archive"
             title: qsTr("Single file compression")
             subtitle: qsTr("Compress standalone files into an archive before uploading")
@@ -296,12 +297,12 @@ ColumnLayout {
             }
         }
 
-        SettingDivider {
+        SettingControls.Divider {
             visible: root.passwordSupported
         }
 
         // Dynamic password setting: only shows when .zip or .7z is selected on folders or files
-        SettingRow {
+        SettingControls.Row {
             visible: root.passwordSupported
             icon: "lock-key"
             title: qsTr("Archive password")
@@ -318,14 +319,14 @@ ColumnLayout {
     }
 
     // 4. Advanced Category Card (Collapsed by default)
-    SettingCard {
+    SettingControls.Card {
         visible: theme.shareProvider === "local" && root.matchAdvanced
         title: qsTr("Advanced")
         subtitle: qsTr("Cloudflare tunnel daemon status, link expiration, and bandwidth throttle")
         icon: "sliders"
         collapsed: true
 
-        SettingRow {
+        SettingControls.Row {
             icon: "cloud"
             title: qsTr("Cloudflare tunnel agent")
             subtitle: (typeof core !== "undefined" && core && core.cloudflared_ready) ? qsTr("The tunnel daemon (cloudflared) is installed and active") : qsTr("Securely exposes shared files without router port forwarding")
@@ -369,9 +370,9 @@ ColumnLayout {
             }
         }
 
-        SettingDivider {}
+        SettingControls.Divider {}
 
-        SettingRow {
+        SettingControls.Row {
             icon: "timer"
             title: qsTr("Link expiration period")
             subtitle: qsTr("Automatically terminate the stream and revoke the link after this period")
@@ -411,9 +412,9 @@ ColumnLayout {
             }
         }
 
-        SettingDivider {}
+        SettingControls.Divider {}
 
-        SettingRow {
+        SettingControls.Row {
             icon: "gauge"
             title: qsTr("Bandwidth upload throttle")
             subtitle: qsTr("Limit upload rate to prevent saturating your local internet connection")

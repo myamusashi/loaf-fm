@@ -6,6 +6,7 @@ import Loaf.Theme
 import Loaf.Shaders
 import Loaf.Components
 import Loaf.Components.Loaf as Loaf
+import Loaf.Settings.Controls as SettingControls
 
 ColumnLayout {
     id: root
@@ -29,7 +30,7 @@ ColumnLayout {
     readonly property string discordUrl: "https://discord.gg/VCZf2AqCAG"
 
     function matches(keywords) {
-        return SettingsSearch.matches(searchQuery, keywords);
+        return Search.matches(searchQuery, keywords);
     }
 
     readonly property bool matchAbout: matches("about loaf version credits github contributors license repo description website discord community issue bug report")
@@ -319,7 +320,7 @@ ColumnLayout {
         }
     }
 
-    SettingCard {
+    SettingControls.Card {
         visible: root.matchLicense
         title: qsTr("License & Source Code")
         subtitle: qsTr("MIT source · AGPL-3.0-or-later compiled binaries")
@@ -360,7 +361,7 @@ ColumnLayout {
         }
     }
 
-    SettingCard {
+    SettingControls.Card {
         visible: root.matchContributors
         title: qsTr("Contributors")
         subtitle: qsTr("Everyone who has landed code in the repository, pulled live from GitHub")

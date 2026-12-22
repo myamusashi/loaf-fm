@@ -1,6 +1,6 @@
 #include "../src/core/Message.hpp"
 #include "../src/core/ScopedFd.hpp"
-#include "../src/desktop/UsbFlashService.hpp"
+#include "../src/desktop/usbflash/Service.hpp"
 
 #include "qcryptographichash.h"
 #include "qfile.h"

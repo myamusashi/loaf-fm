@@ -1,5 +1,5 @@
-#include "terminal/GhosttyPngDecoder.hpp"
-#include "terminal/GhosttyTerminal.hpp"
+#include "terminal/ghostty/PngDecoder.hpp"
+#include "terminal/ghostty/Terminal.hpp"
 
 #include "qbuffer.h"
 #include "qimage.h"

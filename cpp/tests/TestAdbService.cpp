@@ -1,5 +1,5 @@
 #include "../src/fs/pane/Location.hpp"
-#include "../src/network/AdbService.hpp"
+#include "../src/network/adb/Service.hpp"
 #include "../src/ui/sidebar/Model.hpp"
 
 #include "qjsonarray.h"

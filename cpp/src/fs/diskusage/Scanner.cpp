@@ -4,7 +4,7 @@
 #include "../../core/Util.hpp"
 #include "../../desktop/DriveManager.hpp"
 #include "../../desktop/FileInfoProvider.hpp"
-#include "../../network/NetworkService.hpp"
+#include "../../network/Service.hpp"
 
 #include <algorithm>
 #include <cerrno>

@@ -4,6 +4,7 @@ import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
 import Loaf.Components.Loaf as Loaf
+import Loaf.Settings.Controls as SettingControls
 
 ColumnLayout {
     id: root
@@ -11,7 +12,7 @@ ColumnLayout {
     property string searchQuery: ""
 
     function matches(keywords) {
-        return SettingsSearch.matches(searchQuery, keywords);
+        return Search.matches(searchQuery, keywords);
     }
 
     readonly property bool matchDensity: matches("layout density compact comfortable spacious row height spacing")
@@ -25,13 +26,13 @@ ColumnLayout {
     spacing: 16
 
     // Layout: how items are sized and spaced
-    SettingCard {
+    SettingControls.Card {
         visible: root.matchDensity || root.matchThumbShape
         title: qsTr("Layout")
         subtitle: qsTr("Row density and thumbnail shape")
         icon: "squares-four"
 
-        SettingRow {
+        SettingControls.Row {
             visible: root.matchDensity
             icon: "rows"
             title: qsTr("Layout density")
@@ -62,11 +63,11 @@ ColumnLayout {
             }
         }
 
-        SettingDivider {
+        SettingControls.Divider {
             visible: root.matchDensity && root.matchThumbShape
         }
 
-        SettingRow {
+        SettingControls.Row {
             visible: root.matchThumbShape
             icon: "crop"
             title: qsTr("Thumbnail shape")
@@ -97,13 +98,13 @@ ColumnLayout {
     }
 
     // Content: what shows up in folders and searches
-    SettingCard {
+    SettingControls.Card {
         visible: root.matchThumbnails || root.matchSearch
         title: qsTr("Content")
         subtitle: qsTr("Thumbnails and search")
         icon: "folder-notch-open"
 
-        SettingRow {
+        SettingControls.Row {
             visible: root.matchThumbnails
             icon: "image"
             title: qsTr("Picture thumbnails")
@@ -116,11 +117,11 @@ ColumnLayout {
             }
         }
 
-        SettingDivider {
+        SettingControls.Divider {
             visible: root.matchThumbnails && root.matchSearch
         }
 
-        SettingRow {
+        SettingControls.Row {
             visible: root.matchSearch
             icon: "file-text"
             title: qsTr("Search inside file contents")

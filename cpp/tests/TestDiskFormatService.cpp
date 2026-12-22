@@ -1,7 +1,7 @@
 #include "../src/core/DiskFormatController.hpp"
 #include "../src/core/DriveController.hpp"
 #include "../src/core/OperationTracker.hpp"
-#include "../src/desktop/DiskFormatService.hpp"
+#include "../src/desktop/diskformat/Service.hpp"
 
 #include "qjsondocument.h"
 #include "qjsonobject.h"

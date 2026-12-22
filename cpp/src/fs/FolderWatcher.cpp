@@ -1,6 +1,6 @@
 #include "FolderWatcher.hpp"
 
-#include "../network/AdbDeviceWatcher.hpp"
+#include "../network/adb/DeviceWatcher.hpp"
 
 #include "qdbusconnection.h"
 #include "qloggingcategory.h"

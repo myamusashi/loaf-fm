@@ -1,9 +1,9 @@
 #include "Location.hpp"
 
 #include "../../core/Util.hpp"
-#include "../../network/AdbService.hpp"
+#include "../../network/adb/Service.hpp"
 #include "../../network/MtpService.hpp"
-#include "../../network/NetworkService.hpp"
+#include "../../network/Service.hpp"
 
 #include "qjsonarray.h"
 #include "qjsondocument.h"

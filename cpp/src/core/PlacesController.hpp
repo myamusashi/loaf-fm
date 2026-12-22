@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../network/NetworkService.hpp"
+#include "../network/Service.hpp"
 #include "GuiDispatcher.hpp"
 
 #include "qobject.h"

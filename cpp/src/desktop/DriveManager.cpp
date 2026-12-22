@@ -3,7 +3,7 @@
 #include "../core/Message.hpp"
 #include "../core/Util.hpp"
 #include "../fs/file/OperationRunner.hpp"
-#include "../network/AdbService.hpp"
+#include "../network/adb/Service.hpp"
 #include "../network/GvfsMtpService.hpp"
 #include "../network/MtpService.hpp"
 #include "DiskImageService.hpp"

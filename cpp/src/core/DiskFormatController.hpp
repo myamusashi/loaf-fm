@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../desktop/DiskFormatService.hpp"
+#include "../desktop/diskformat/Service.hpp"
 #include "GuiDispatcher.hpp"
 
 #include "qobject.h"

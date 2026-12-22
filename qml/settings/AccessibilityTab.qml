@@ -4,6 +4,7 @@ import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
 import Loaf.Components.Loaf as Loaf
+import Loaf.Settings.Controls as SettingControls
 
 ColumnLayout {
     id: root
@@ -11,7 +12,7 @@ ColumnLayout {
     property string searchQuery: ""
 
     function matches(keywords) {
-        return SettingsSearch.matches(searchQuery, keywords);
+        return Search.matches(searchQuery, keywords);
     }
 
     readonly property bool matchHighContrast: matches("high contrast contrast visibility accessibility wcag theme legibility")
@@ -26,13 +27,13 @@ ColumnLayout {
     spacing: 16
 
     // Vision
-    SettingCard {
+    SettingControls.Card {
         visible: root.matchHighContrast || root.matchTooltips
         title: qsTr("Vision")
         subtitle: qsTr("Contrast and hover labels")
         icon: "eye"
 
-        SettingRow {
+        SettingControls.Row {
             visible: root.matchHighContrast
             icon: "circle-half"
             title: qsTr("High contrast")
@@ -45,11 +46,11 @@ ColumnLayout {
             }
         }
 
-        SettingDivider {
+        SettingControls.Divider {
             visible: root.matchHighContrast && root.matchTooltips
         }
 
-        SettingRow {
+        SettingControls.Row {
             visible: root.matchTooltips
             icon: "chat-teardrop-text"
             title: qsTr("Show tooltips")
@@ -65,13 +66,13 @@ ColumnLayout {
     }
 
     // Motion
-    SettingCard {
+    SettingControls.Card {
         visible: root.matchMotion || root.matchShapes
         title: qsTr("Motion")
         subtitle: qsTr("Animations and moving background effects")
         icon: "sparkle"
 
-        SettingRow {
+        SettingControls.Row {
             visible: root.matchMotion
             icon: "sparkle"
             title: qsTr("Reduce motion")
@@ -84,11 +85,11 @@ ColumnLayout {
             }
         }
 
-        SettingDivider {
+        SettingControls.Divider {
             visible: root.matchMotion && root.matchShapes
         }
 
-        SettingRow {
+        SettingControls.Row {
             visible: root.matchShapes
             icon: "shapes"
             title: qsTr("Background decorative shapes")
@@ -103,13 +104,13 @@ ColumnLayout {
     }
 
     // Performance
-    SettingCard {
+    SettingControls.Card {
         visible: root.matchLowPower
         title: qsTr("Performance")
         subtitle: qsTr("Trade visual effects for speed on older hardware")
         icon: "lightning"
 
-        SettingRow {
+        SettingControls.Row {
             visible: root.matchLowPower
             icon: "battery-charging"
             title: qsTr("Low-power mode")

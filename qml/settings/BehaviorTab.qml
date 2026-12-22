@@ -4,6 +4,7 @@ import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
 import Loaf.Components.Loaf as Loaf
+import Loaf.Settings.Controls as SettingControls
 
 ColumnLayout {
     id: root
@@ -11,7 +12,7 @@ ColumnLayout {
     property string searchQuery: ""
 
     function matches(keywords) {
-        return SettingsSearch.matches(searchQuery, keywords);
+        return Search.matches(searchQuery, keywords);
     }
 
     readonly property bool matchOpenDirs: matches("open folders directories navigation split view new tab current view")
@@ -31,13 +32,13 @@ ColumnLayout {
     spacing: 16
 
     // Opening: what a click or Enter does
-    SettingCard {
+    SettingControls.Card {
         visible: root.matchOpenDirs || root.matchClickToOpen || root.matchArchives || root.matchQuickLook || root.matchNewWindow
         title: qsTr("Opening")
         subtitle: qsTr("How folders, files and archives open")
         icon: "folder-open"
 
-        SettingRow {
+        SettingControls.Row {
             visible: root.matchOpenDirs
             icon: "folder-open"
             title: qsTr("Open folders in")
@@ -72,11 +73,11 @@ ColumnLayout {
             }
         }
 
-        SettingDivider {
+        SettingControls.Divider {
             visible: root.matchOpenDirs && root.matchClickToOpen
         }
 
-        SettingRow {
+        SettingControls.Row {
             visible: root.matchClickToOpen
             icon: "cursor-click"
             title: qsTr("Click to open")
@@ -104,11 +105,11 @@ ColumnLayout {
             }
         }
 
-        SettingDivider {
+        SettingControls.Divider {
             visible: (root.matchOpenDirs || root.matchClickToOpen) && root.matchArchives
         }
 
-        SettingRow {
+        SettingControls.Row {
             visible: root.matchArchives
             icon: "archive"
             title: qsTr("Open archives on Enter")
@@ -142,11 +143,11 @@ ColumnLayout {
             }
         }
 
-        SettingDivider {
+        SettingControls.Divider {
             visible: (root.matchOpenDirs || root.matchClickToOpen || root.matchArchives) && root.matchQuickLook
         }
 
-        SettingRow {
+        SettingControls.Row {
             visible: root.matchQuickLook
             icon: "eye"
             title: qsTr("Quick Look")
@@ -175,11 +176,11 @@ ColumnLayout {
             }
         }
 
-        SettingDivider {
+        SettingControls.Divider {
             visible: (root.matchOpenDirs || root.matchClickToOpen || root.matchArchives || root.matchQuickLook) && root.matchNewWindow
         }
 
-        SettingRow {
+        SettingControls.Row {
             visible: root.matchNewWindow
             icon: "app-window"
             title: qsTr("Open in new window")
@@ -194,13 +195,13 @@ ColumnLayout {
     }
 
     // Mouse: pointer and wheel behavior
-    SettingCard {
+    SettingControls.Card {
         visible: root.matchDrag || root.matchScrollStrength || root.matchRename
         title: qsTr("Mouse & Scrolling")
         subtitle: qsTr("Drag, scroll and click-to-rename")
         icon: "cursor-click"
 
-        SettingRow {
+        SettingControls.Row {
             visible: root.matchDrag
             icon: "cursor-click"
             title: qsTr("Left-click drag action")
@@ -227,11 +228,11 @@ ColumnLayout {
             }
         }
 
-        SettingDivider {
+        SettingControls.Divider {
             visible: root.matchDrag && root.matchScrollStrength
         }
 
-        SettingRow {
+        SettingControls.Row {
             visible: root.matchScrollStrength
             icon: "sliders-horizontal"
             title: qsTr("Scroll strength")
@@ -252,11 +253,11 @@ ColumnLayout {
             }
         }
 
-        SettingDivider {
+        SettingControls.Divider {
             visible: (root.matchDrag || root.matchScrollStrength) && root.matchRename
         }
 
-        SettingRow {
+        SettingControls.Row {
             visible: root.matchRename
             icon: "pencil-simple-line"
             title: qsTr("Click selected item to rename")
@@ -272,13 +273,13 @@ ColumnLayout {
     }
 
     // Startup
-    SettingCard {
+    SettingControls.Card {
         visible: root.matchSession
         title: qsTr("Startup")
         subtitle: qsTr("What Loaf restores when it launches")
         icon: "clock-counter-clockwise"
 
-        SettingRow {
+        SettingControls.Row {
             visible: root.matchSession
             icon: "clock-counter-clockwise"
             title: qsTr("Restore session on launch")
@@ -293,13 +294,13 @@ ColumnLayout {
     }
 
     // Integrated Terminal
-    SettingCard {
+    SettingControls.Card {
         visible: root.matchTerminal
         title: qsTr("Integrated Terminal")
         subtitle: qsTr("Directory sync, dock position, cursor and scrollback")
         icon: "terminal-window"
 
-        SettingRow {
+        SettingControls.Row {
             icon: "arrows-left-right"
             title: qsTr("Directory sync")
             subtitle: qsTr("Keep the shell and active folder in sync automatically")
@@ -331,9 +332,9 @@ ColumnLayout {
             }
         }
 
-        SettingDivider {}
+        SettingControls.Divider {}
 
-        SettingRow {
+        SettingControls.Row {
             icon: "rows"
             title: qsTr("Dock position")
 
@@ -358,9 +359,9 @@ ColumnLayout {
             }
         }
 
-        SettingDivider {}
+        SettingControls.Divider {}
 
-        SettingRow {
+        SettingControls.Row {
             icon: "cursor-text"
             title: qsTr("Cursor style")
 
@@ -387,9 +388,9 @@ ColumnLayout {
             }
         }
 
-        SettingDivider {}
+        SettingControls.Divider {}
 
-        SettingRow {
+        SettingControls.Row {
             icon: "sliders-horizontal"
             title: qsTr("Terminal font size")
             subtitle: qsTr("Uses the monospace font from Text settings")
@@ -409,9 +410,9 @@ ColumnLayout {
             }
         }
 
-        SettingDivider {}
+        SettingControls.Divider {}
 
-        SettingRow {
+        SettingControls.Row {
             icon: "sliders-horizontal"
             title: qsTr("Scrollback memory limit")
 
@@ -430,9 +431,9 @@ ColumnLayout {
             }
         }
 
-        SettingDivider {}
+        SettingControls.Divider {}
 
-        SettingRow {
+        SettingControls.Row {
             icon: "cursor-text"
             title: qsTr("Blinking cursor")
 
@@ -444,9 +445,9 @@ ColumnLayout {
             }
         }
 
-        SettingDivider {}
+        SettingControls.Divider {}
 
-        SettingRow {
+        SettingControls.Row {
             icon: "clipboard-text"
             title: qsTr("Allow OSC 52 clipboard writes")
             subtitle: qsTr("Let terminal apps copy to the system clipboard")
@@ -459,9 +460,9 @@ ColumnLayout {
             }
         }
 
-        SettingDivider {}
+        SettingControls.Divider {}
 
-        SettingRow {
+        SettingControls.Row {
             icon: "terminal"
             title: qsTr("Custom shell")
             subtitle: qsTr("Leave empty to use your login shell (nu, bash, zsh, fish)")

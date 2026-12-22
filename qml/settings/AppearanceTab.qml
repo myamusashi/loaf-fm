@@ -4,6 +4,7 @@ import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
 import Loaf.Components.Loaf as Loaf
+import Loaf.Settings.Controls as SettingControls
 
 ColumnLayout {
     id: root
@@ -11,7 +12,7 @@ ColumnLayout {
     property string searchQuery: ""
 
     function matches(keywords) {
-        return SettingsSearch.matches(searchQuery, keywords);
+        return Search.matches(searchQuery, keywords);
     }
 
     readonly property bool matchTheme: matches(qsTr("theme appearance light dark auto mode color scheme"))
@@ -66,13 +67,13 @@ ColumnLayout {
     spacing: 16
 
     // Theme: light/dark and the accent palette
-    SettingCard {
+    SettingControls.Card {
         visible: root.matchTheme || root.matchPalette
         title: qsTr("Theme")
         subtitle: qsTr("Color scheme and accent palette")
         icon: "palette"
 
-        SettingRow {
+        SettingControls.Row {
             id: schemeRow
             visible: root.matchTheme
             icon: "circle-half"
@@ -104,11 +105,11 @@ ColumnLayout {
             }
         }
 
-        SettingDivider {
+        SettingControls.Divider {
             visible: schemeRow.visible && root.matchPalette
         }
 
-        SettingRow {
+        SettingControls.Row {
             id: paletteRow
             visible: root.matchPalette
             icon: "paint-brush"
@@ -211,13 +212,13 @@ ColumnLayout {
     }
 
     // Surfaces: window translucency and outlines
-    SettingCard {
+    SettingControls.Card {
         visible: root.matchOpacity || root.matchOutlines || root.matchCorners
         title: qsTr("Surfaces")
         subtitle: qsTr("Window translucency, outline borders and corner radius")
         icon: "drop"
 
-        SettingRow {
+        SettingControls.Row {
             visible: root.matchOpacity
             icon: "drop"
             title: qsTr("Background opacity")
@@ -238,11 +239,11 @@ ColumnLayout {
             }
         }
 
-        SettingDivider {
+        SettingControls.Divider {
             visible: root.matchOpacity
         }
 
-        SettingRow {
+        SettingControls.Row {
             visible: root.matchOpacity
             icon: "square-half"
             title: qsTr("Panel backing opacity")
@@ -263,11 +264,11 @@ ColumnLayout {
             }
         }
 
-        SettingDivider {
+        SettingControls.Divider {
             visible: root.matchOpacity && root.matchOutlines
         }
 
-        SettingRow {
+        SettingControls.Row {
             visible: root.matchOutlines
             icon: "frame-corners"
             title: qsTr("Outlines")
@@ -289,11 +290,11 @@ ColumnLayout {
             }
         }
 
-        SettingDivider {
+        SettingControls.Divider {
             visible: (root.matchOpacity || root.matchOutlines) && root.matchCorners
         }
 
-        SettingRow {
+        SettingControls.Row {
             visible: root.matchCorners
             icon: "corners-out"
             title: qsTr("Corner radius")
@@ -315,13 +316,13 @@ ColumnLayout {
     }
 
     // Icons
-    SettingCard {
+    SettingControls.Card {
         visible: (theme.showExperimentalIcons && root.matchIconStyle) || (theme.iconSource === "phosphor" && root.matchIconWeight) || root.matchIconColor
         title: qsTr("Icons")
         subtitle: qsTr("Choose icon style, stroke weight, colorize scope and tint color")
         icon: "shapes"
 
-        SettingRow {
+        SettingControls.Row {
             visible: theme.showExperimentalIcons && root.matchIconStyle
             icon: "app-window"
             title: qsTr("Icon set")
@@ -360,7 +361,7 @@ ColumnLayout {
             }
         }
 
-        SettingRow {
+        SettingControls.Row {
             visible: theme.showExperimentalIcons && theme.iconSource === "custom" && root.matchIconStyle
             icon: "folder-simple"
             title: qsTr("Icon theme")
@@ -382,12 +383,12 @@ ColumnLayout {
             }
         }
 
-        SettingDivider {
+        SettingControls.Divider {
             visible: theme.showExperimentalIcons && root.matchIconStyle && theme.iconSource === "phosphor" && root.matchIconWeight
         }
 
         // Icon weight only shows when Phosphor is active (system icons do not have variable weight)
-        SettingRow {
+        SettingControls.Row {
             visible: theme.iconSource === "phosphor" && root.matchIconWeight
             icon: "text-b"
             title: qsTr("Icon weight")
@@ -439,7 +440,7 @@ ColumnLayout {
             }
         }
 
-        SettingRow {
+        SettingControls.Row {
             visible: root.matchIconColor
             icon: "drop-half"
             title: qsTr("Colorize icons")
@@ -480,12 +481,12 @@ ColumnLayout {
             }
         }
 
-        SettingDivider {
+        SettingControls.Divider {
             visible: root.matchIconColor && theme.iconColorMode !== "none"
         }
 
         // Pick the actual tint swatch; only meaningful when colorizing is on.
-        SettingRow {
+        SettingControls.Row {
             visible: root.matchIconColor && theme.iconColorMode !== "none"
             icon: "drop"
             title: qsTr("Icon color")
@@ -578,13 +579,13 @@ ColumnLayout {
     }
 
     // Top bar
-    SettingCard {
+    SettingControls.Card {
         visible: root.matchTopBar
         title: qsTr("Top Bar")
         subtitle: qsTr("Toolbar buttons and path display")
         icon: "browser"
 
-        SettingRow {
+        SettingControls.Row {
             icon: "arrow-u-up-left"
             title: qsTr("Back and forward buttons")
 
@@ -620,9 +621,9 @@ ColumnLayout {
             }
         }
 
-        SettingDivider {}
+        SettingControls.Divider {}
 
-        SettingRow {
+        SettingControls.Row {
             icon: "tabs"
             title: qsTr("New tab button")
 
@@ -634,9 +635,9 @@ ColumnLayout {
             }
         }
 
-        SettingDivider {}
+        SettingControls.Divider {}
 
-        SettingRow {
+        SettingControls.Row {
             icon: "app-window"
             title: qsTr("New window button")
 
@@ -648,9 +649,9 @@ ColumnLayout {
             }
         }
 
-        SettingDivider {}
+        SettingControls.Divider {}
 
-        SettingRow {
+        SettingControls.Row {
             icon: "bread"
             title: qsTr("Path bar display")
 
@@ -681,13 +682,13 @@ ColumnLayout {
     }
 
     // Sidebar & menus
-    SettingCard {
+    SettingControls.Card {
         visible: root.matchMenus
         title: qsTr("Sidebar & Menus")
         subtitle: qsTr("Sidebar contents and context menus")
         icon: "sliders"
 
-        SettingRow {
+        SettingControls.Row {
             visible: root.matchMenus
             icon: "list-bullets"
             title: qsTr("Context menu layout")
@@ -739,11 +740,11 @@ ColumnLayout {
             }
         }
 
-        SettingDivider {
+        SettingControls.Divider {
             visible: root.matchMenus
         }
 
-        SettingRow {
+        SettingControls.Row {
             visible: root.matchMenus
             icon: "sidebar-simple"
             title: qsTr("Navigation sidebar")
@@ -756,11 +757,11 @@ ColumnLayout {
             }
         }
 
-        SettingDivider {
+        SettingControls.Divider {
             visible: root.matchMenus
         }
 
-        SettingRow {
+        SettingControls.Row {
             visible: root.matchMenus
             icon: "hard-drive"
             title: qsTr("Show internal drives")

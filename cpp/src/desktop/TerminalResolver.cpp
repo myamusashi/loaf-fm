@@ -3,8 +3,8 @@
 #include "../core/Message.hpp"
 #include "../core/SettingsStore.hpp"
 #include "../core/Util.hpp"
-#include "DesktopAppRegistry.hpp"
-#include "DesktopLauncher.hpp"
+#include "AppRegistry.hpp"
+#include "Launcher.hpp"
 #include "IconResolver.hpp"
 
 #include "qjsonarray.h"

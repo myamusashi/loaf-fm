@@ -4,6 +4,7 @@ import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
 import Loaf.Components.Loaf as Loaf
+import Loaf.Settings.Controls as SettingControls
 
 ColumnLayout {
     id: root
@@ -302,13 +303,13 @@ ColumnLayout {
         }
     }
 
-    SettingCard {
+    SettingControls.Card {
         visible: !searchQuery || searchQuery.trim().length === 0 || root.matchCount > 0
         title: qsTr("Keyboard Shortcuts")
         subtitle: qsTr("Click any shortcut to record a new key combination (Esc to cancel, Backspace to reset)")
         icon: "keyboard"
 
-        SettingRow {
+        SettingControls.Row {
             icon: "arrow-counter-clockwise"
             title: qsTr("Reset all shortcuts")
             subtitle: qsTr("Restore every keyboard shortcut back to Loaf defaults")
@@ -327,7 +328,7 @@ ColumnLayout {
 
     Repeater {
         model: root.groups
-        delegate: SettingCard {
+        delegate: SettingControls.Card {
             required property var modelData
             visible: root.groupHasMatches(modelData)
             title: modelData.title
@@ -344,11 +345,11 @@ ColumnLayout {
                     spacing: 0
                     visible: root.matchesItem(modelData)
 
-                    SettingDivider {
+                    SettingControls.Divider {
                         visible: index > 0
                     }
 
-                    SettingRow {
+                    SettingControls.Row {
                         title: modelData.label
                         subtitle: modelData.desc
 

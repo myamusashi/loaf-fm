@@ -5,6 +5,7 @@ import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
 import Loaf.Components.Loaf as Loaf
+import Loaf.Settings.Controls as SettingControls
 
 ColumnLayout {
     id: root
@@ -14,7 +15,7 @@ ColumnLayout {
     signal removeNetworkDriveRequested(string id, string label)
 
     function matches(keywords) {
-        return SettingsSearch.matches(searchQuery, keywords);
+        return Search.matches(searchQuery, keywords);
     }
 
     readonly property bool matchSaved: matches("saved drives network shares storage connect mount remote host server edit rename remove sftp ftp ftps webdav smb")
@@ -124,13 +125,13 @@ ColumnLayout {
     }
 
     // Saved drives
-    SettingCard {
+    SettingControls.Card {
         visible: root.matchSaved
         title: qsTr("Saved Drives")
         subtitle: qsTr("Network shares and remote storage you have added")
         icon: "hard-drives"
 
-        SettingRow {
+        SettingControls.Row {
             icon: "plus-circle"
             title: root.profiles.length === 0 ? qsTr("No saved drives yet") : qsTr("Add a drive")
             subtitle: qsTr("SMB, SFTP, FTP, WebDAV, or Rclone cloud storage")
@@ -151,9 +152,9 @@ ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 0
 
-                SettingDivider {}
+                SettingControls.Divider {}
 
-                SettingRow {
+                SettingControls.Row {
                     icon: modelData.icon || "hard-drives"
                     title: modelData.label || qsTr("Network Drive")
                     subtitle: root.driveSubtitle(modelData)
@@ -201,13 +202,13 @@ ColumnLayout {
     }
 
     // Rclone remotes auto-discovered from rclone.conf
-    SettingCard {
+    SettingControls.Card {
         visible: root.matchRclone
         title: qsTr("Rclone Cloud Remotes")
         subtitle: qsTr("Remotes configured in rclone.conf mounted via FUSE")
         icon: "cloud"
 
-        SettingRow {
+        SettingControls.Row {
             icon: "cloud"
             title: !root.rcloneAvailable ? qsTr("rclone not installed") : (root.rcloneScanning ? qsTr("Scanning rclone remotes…") : (root.rcloneRemotes.length === 0 ? qsTr("No rclone remotes found") : qsTr("%n remote(s) configured", "", root.rcloneRemotes.length)))
             subtitle: !root.rcloneAvailable ? qsTr("Install rclone and fusermount3 on PATH, then run `rclone config`") : (root.rcloneRemotes.length === 0 ? qsTr("Run `rclone config` in a terminal to add cloud storage remotes") : qsTr("Add a remote to Saved Drives or connect directly"))
@@ -231,9 +232,9 @@ ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 0
 
-                SettingDivider {}
+                SettingControls.Divider {}
 
-                SettingRow {
+                SettingControls.Row {
                     icon: "cloud"
                     title: modelData.name || ""
                     subtitle: modelData.type ? qsTr("Rclone %1 remote").arg(modelData.type) : qsTr("Rclone remote")
@@ -266,13 +267,13 @@ ColumnLayout {
     }
 
     // Discovery
-    SettingCard {
+    SettingControls.Card {
         visible: root.matchDiscovery
         title: qsTr("Auto Discovery")
         subtitle: qsTr("Find shared drives on your local network")
         icon: "broadcast"
 
-        SettingRow {
+        SettingControls.Row {
             icon: "broadcast"
             title: qsTr("Scan the local network")
             subtitle: !root.discoveryEnabled ? qsTr("Off. Turn on to look for NAS and shared folders on your LAN") : (root.scanning ? qsTr("Scanning…") : (root.discovered.length === 0 ? qsTr("Nothing found. Check that file sharing is on, then scan again") : qsTr("%n device(s) found", "", root.discovered.length)))
@@ -320,9 +321,9 @@ ColumnLayout {
                 spacing: 0
                 opacity: entry.ignored ? 0.55 : 1.0
 
-                SettingDivider {}
+                SettingControls.Divider {}
 
-                SettingRow {
+                SettingControls.Row {
                     icon: entry.ignored ? "eye-slash" : "network"
                     title: entry.name || entry.server || qsTr("Network Device")
                     subtitle: root.serverSubtitle(entry)

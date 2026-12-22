@@ -2,8 +2,8 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Loaf.Theme
-import Loaf.FilePane
-import Loaf.Settings
+import Loaf.FilePane as FilePane
+import Loaf.Settings as Settings
 import Loaf.App.Pc as Pc
 
 // Main content stage hosting single/split FilePanes, lazy SettingsView, and lazy PCView.
@@ -77,7 +77,7 @@ Item {
                 }
             }
 
-            FilePane {
+            FilePane.View {
                 id: pane0
                 anchors.fill: parent
                 anchors.margins: 14
@@ -149,7 +149,7 @@ Item {
                     }
                 }
 
-                sourceComponent: FilePane {
+                sourceComponent: FilePane.View {
                     id: pane1
                     closing: !pane1Loader.wantPane
                     isActive: stage.activePane === pane1
@@ -184,7 +184,7 @@ Item {
             anchors.fill: parent
             anchors.margins: 22
             active: stage.settingsOpened
-            sourceComponent: SettingsView {
+            sourceComponent: Settings.View {
                 id: settingsView
                 searchQuery: stage.settingsSearchQuery
                 Component.onCompleted: activeTab = stage.settingsTab

@@ -1,5 +1,5 @@
-#include "terminal/TerminalController.hpp"
-#include "terminal/TerminalSync.hpp"
+#include "terminal/Controller.hpp"
+#include "terminal/Sync.hpp"
 
 #include "qdir.h"
 #include "qfileinfo.h"

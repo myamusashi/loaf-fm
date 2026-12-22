@@ -4,6 +4,7 @@ import Loaf.Core
 import Loaf.Theme
 import Loaf.Components
 import Loaf.Components.Loaf as Loaf
+import Loaf.Settings.Controls as SettingControls
 
 ColumnLayout {
     id: root
@@ -11,7 +12,7 @@ ColumnLayout {
     property string searchQuery: ""
 
     function matches(keywords) {
-        return SettingsSearch.matches(searchQuery, keywords);
+        return Search.matches(searchQuery, keywords);
     }
 
     readonly property bool matchIcons: matches("experimental icon styles adwaita desktop system theme vector")
@@ -23,13 +24,13 @@ ColumnLayout {
     Layout.fillWidth: true
     spacing: 16
 
-    SettingCard {
+    SettingControls.Card {
         visible: root.matchIcons || root.matchArchives || root.matchShareLink
         title: qsTr("Experimental Features")
         subtitle: qsTr("Cutting-edge capabilities, advanced formats, and preview tools")
         icon: "sparkle"
 
-        SettingRow {
+        SettingControls.Row {
             visible: root.matchIcons
             icon: "shapes"
             title: qsTr("Extended icon styles")
@@ -42,11 +43,11 @@ ColumnLayout {
             }
         }
 
-        SettingDivider {
+        SettingControls.Divider {
             visible: root.matchIcons && (root.matchArchives || root.matchShareLink)
         }
 
-        SettingRow {
+        SettingControls.Row {
             visible: root.matchArchives
             icon: "archive"
             title: qsTr("Advanced archive formats")
@@ -59,11 +60,11 @@ ColumnLayout {
             }
         }
 
-        SettingDivider {
+        SettingControls.Divider {
             visible: root.matchArchives && root.matchShareLink
         }
 
-        SettingRow {
+        SettingControls.Row {
             visible: root.matchShareLink
             icon: "broadcast"
             title: qsTr("P2P share via link")

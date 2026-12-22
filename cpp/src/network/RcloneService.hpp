@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../core/Error.hpp"
-#include "NetworkService.hpp"
+#include "Service.hpp"
 
 #include <filesystem>
 #include <functional>
