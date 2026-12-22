@@ -65,6 +65,15 @@ namespace loaf {
         Q_PROPERTY(int fontWeight READ fontWeight WRITE setFontWeight NOTIFY fontWeightChanged)
         Q_PROPERTY(bool highContrast READ highContrast WRITE setHighContrast NOTIFY highContrastChanged)
         Q_PROPERTY(int cornerRadius READ cornerRadius WRITE setCornerRadius NOTIFY cornerRadiusChanged)
+        Q_PROPERTY(QString terminalSyncMode READ terminalSyncMode WRITE setTerminalSyncMode NOTIFY terminalSyncModeChanged)
+        Q_PROPERTY(QString terminalDockPosition READ terminalDockPosition WRITE setTerminalDockPosition NOTIFY terminalDockPositionChanged)
+        Q_PROPERTY(int terminalPanelSize READ terminalPanelSize WRITE setTerminalPanelSize NOTIFY terminalPanelSizeChanged)
+        Q_PROPERTY(int terminalFontSize READ terminalFontSize WRITE setTerminalFontSize NOTIFY terminalFontSizeChanged)
+        Q_PROPERTY(QString terminalShell READ terminalShell WRITE setTerminalShell NOTIFY terminalShellChanged)
+        Q_PROPERTY(int terminalScrollbackMb READ terminalScrollbackMb WRITE setTerminalScrollbackMb NOTIFY terminalScrollbackMbChanged)
+        Q_PROPERTY(QString terminalCursorStyle READ terminalCursorStyle WRITE setTerminalCursorStyle NOTIFY terminalCursorStyleChanged)
+        Q_PROPERTY(bool terminalCursorBlink READ terminalCursorBlink WRITE setTerminalCursorBlink NOTIFY terminalCursorBlinkChanged)
+        Q_PROPERTY(bool terminalAllowOsc52Write READ terminalAllowOsc52Write WRITE setTerminalAllowOsc52Write NOTIFY terminalAllowOsc52WriteChanged)
         Q_PROPERTY(bool loaded READ loaded NOTIFY loadedChanged)
 
       public:
@@ -338,7 +347,52 @@ namespace loaf {
         [[nodiscard]] int cornerRadius() const {
             return mCornerRadius;
         }
-        void               setCornerRadius(int value);
+        void                  setCornerRadius(int value);
+
+        [[nodiscard]] QString terminalSyncMode() const {
+            return mTerminalSyncMode;
+        }
+        void                  setTerminalSyncMode(const QString& value);
+
+        [[nodiscard]] QString terminalDockPosition() const {
+            return mTerminalDockPosition;
+        }
+        void              setTerminalDockPosition(const QString& value);
+
+        [[nodiscard]] int terminalPanelSize() const {
+            return mTerminalPanelSize;
+        }
+        void              setTerminalPanelSize(int value);
+
+        [[nodiscard]] int terminalFontSize() const {
+            return mTerminalFontSize;
+        }
+        void                  setTerminalFontSize(int value);
+
+        [[nodiscard]] QString terminalShell() const {
+            return mTerminalShell;
+        }
+        void              setTerminalShell(const QString& value);
+
+        [[nodiscard]] int terminalScrollbackMb() const {
+            return mTerminalScrollbackMb;
+        }
+        void                  setTerminalScrollbackMb(int value);
+
+        [[nodiscard]] QString terminalCursorStyle() const {
+            return mTerminalCursorStyle;
+        }
+        void               setTerminalCursorStyle(const QString& value);
+
+        [[nodiscard]] bool terminalCursorBlink() const {
+            return mTerminalCursorBlink;
+        }
+        void               setTerminalCursorBlink(bool value);
+
+        [[nodiscard]] bool terminalAllowOsc52Write() const {
+            return mTerminalAllowOsc52Write;
+        }
+        void               setTerminalAllowOsc52Write(bool value);
 
         [[nodiscard]] bool loaded() const {
             return mLoaded;
@@ -403,6 +457,15 @@ namespace loaf {
         void fontWeightChanged();
         void highContrastChanged();
         void cornerRadiusChanged();
+        void terminalSyncModeChanged();
+        void terminalDockPositionChanged();
+        void terminalPanelSizeChanged();
+        void terminalFontSizeChanged();
+        void terminalShellChanged();
+        void terminalScrollbackMbChanged();
+        void terminalCursorStyleChanged();
+        void terminalCursorBlinkChanged();
+        void terminalAllowOsc52WriteChanged();
         void loadedChanged();
 
       private:
@@ -459,11 +522,20 @@ namespace loaf {
         QString     mFontChoice           = QStringLiteral("system");
         QString     mCustomFontFamily;
         QString     mMonoFontFamily;
-        QString     mDensity      = QStringLiteral("comfortable");
-        int         mFontWeight   = 400;
-        bool        mHighContrast = false;
-        int         mCornerRadius = 12;
-        bool        mLoaded       = false;
+        QString     mDensity              = QStringLiteral("comfortable");
+        int         mFontWeight           = 400;
+        bool        mHighContrast         = false;
+        int         mCornerRadius         = 12;
+        QString     mTerminalSyncMode     = QStringLiteral("two_way");
+        QString     mTerminalDockPosition = QStringLiteral("bottom");
+        int         mTerminalPanelSize    = 280;
+        int         mTerminalFontSize     = 11;
+        QString     mTerminalShell;
+        int         mTerminalScrollbackMb    = 10;
+        QString     mTerminalCursorStyle     = QStringLiteral("bar");
+        bool        mTerminalCursorBlink     = true;
+        bool        mTerminalAllowOsc52Write = true;
+        bool        mLoaded                  = false;
     };
 
 } // namespace loaf

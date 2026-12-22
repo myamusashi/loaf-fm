@@ -467,10 +467,16 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/terminal/GhosttyTerminalExtras.cpp
     cpp/src/terminal/PtySession.hpp
     cpp/src/terminal/PtySession.cpp
+    cpp/src/terminal/TerminalController.hpp
+    cpp/src/terminal/TerminalController.cpp
+    cpp/src/terminal/TerminalPainter.hpp
+    cpp/src/terminal/TerminalPainter.cpp
     cpp/src/terminal/TerminalPalette.hpp
     cpp/src/terminal/TerminalPalette.cpp
     cpp/src/terminal/TerminalSync.hpp
     cpp/src/terminal/TerminalSync.cpp
+    cpp/src/terminal/TerminalViewItem.hpp
+    cpp/src/terminal/TerminalViewItem.cpp
     cpp/src/ui/ThemePalette.hpp
     cpp/src/ui/ThemePalette.cpp
     cpp/src/ui/ViewPrefsController.hpp

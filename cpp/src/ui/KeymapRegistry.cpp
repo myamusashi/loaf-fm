@@ -22,7 +22,7 @@ namespace loaf {
             QLatin1StringView seq;
         };
 
-        constexpr std::array<SDefaultKeybind, 40> kDefaultKeybindings = {{
+        constexpr std::array<SDefaultKeybind, 41> kDefaultKeybindings = {{
             {QLatin1StringView("undo"), QLatin1StringView("Ctrl+Z")},
             {QLatin1StringView("redo"), QLatin1StringView("Ctrl+Shift+Z")},
             {QLatin1StringView("copy"), QLatin1StringView("Ctrl+C")},
@@ -53,6 +53,7 @@ namespace loaf {
             {QLatin1StringView("newWindow"), QLatin1StringView("Ctrl+N")},
             {QLatin1StringView("newFolder"), QLatin1StringView("Ctrl+Shift+N")},
             {QLatin1StringView("toggleSplit"), QLatin1StringView("F3")},
+            {QLatin1StringView("toggleTerminal"), QLatin1StringView("F4")},
             {QLatin1StringView("toggleSidebar"), QLatin1StringView("F9")},
             {QLatin1StringView("zoomIn"), QLatin1StringView("Ctrl+=")},
             {QLatin1StringView("zoomOut"), QLatin1StringView("Ctrl+-")},

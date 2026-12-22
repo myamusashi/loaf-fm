@@ -6,6 +6,8 @@
 #include "graphics/DiskUsageChartItem.hpp"
 #include "graphics/qr/CodeItem.hpp"
 #include "graphics/SelectionOverlayItem.hpp"
+#include "terminal/TerminalController.hpp"
+#include "terminal/TerminalViewItem.hpp"
 #include "ui/AppPreferences.hpp"
 #include "ui/BatchRenameModel.hpp"
 #include "ui/ContextMenuController.hpp"
@@ -175,6 +177,18 @@ namespace loaf {
         Q_GADGET
         QML_FOREIGN(CDiskUsageChartItem)
         QML_NAMED_ELEMENT(DiskUsageChartItem)
+    };
+
+    struct STerminalControllerForeign {
+        Q_GADGET
+        QML_FOREIGN(terminal::CTerminalController)
+        QML_NAMED_ELEMENT(TerminalController)
+    };
+
+    struct STerminalViewItemForeign {
+        Q_GADGET
+        QML_FOREIGN(terminal::CTerminalViewItem)
+        QML_NAMED_ELEMENT(TerminalViewItem)
     };
 
 } // namespace loaf

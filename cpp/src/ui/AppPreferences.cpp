@@ -507,61 +507,152 @@ namespace loaf {
         emit cornerRadiusChanged();
     }
 
+    void CAppPreferences::setTerminalSyncMode(const QString& value) {
+        if (!isAllowed(value, {QLatin1StringView("two_way"), QLatin1StringView("loaf_to_terminal"), QLatin1StringView("manual")}))
+            return;
+        if (mTerminalSyncMode == value)
+            return;
+        mTerminalSyncMode = value;
+        persist("terminalSyncMode", mTerminalSyncMode);
+        emit terminalSyncModeChanged();
+    }
+
+    void CAppPreferences::setTerminalDockPosition(const QString& value) {
+        if (!isAllowed(value, {QLatin1StringView("bottom"), QLatin1StringView("right")}))
+            return;
+        if (mTerminalDockPosition == value)
+            return;
+        mTerminalDockPosition = value;
+        persist("terminalDockPosition", mTerminalDockPosition);
+        emit terminalDockPositionChanged();
+    }
+
+    void CAppPreferences::setTerminalPanelSize(int value) {
+        const int clamped = std::clamp(value, 160, 720);
+        if (mTerminalPanelSize == clamped)
+            return;
+        mTerminalPanelSize = clamped;
+        persist("terminalPanelSize", QString::number(mTerminalPanelSize));
+        emit terminalPanelSizeChanged();
+    }
+
+    void CAppPreferences::setTerminalFontSize(int value) {
+        const int clamped = std::clamp(value, 8, 32);
+        if (mTerminalFontSize == clamped)
+            return;
+        mTerminalFontSize = clamped;
+        persist("terminalFontSize", QString::number(mTerminalFontSize));
+        emit terminalFontSizeChanged();
+    }
+
+    void CAppPreferences::setTerminalShell(const QString& value) {
+        const QString trimmed = value.trimmed();
+        if (mTerminalShell == trimmed)
+            return;
+        mTerminalShell = trimmed;
+        persist("terminalShell", mTerminalShell);
+        emit terminalShellChanged();
+    }
+
+    void CAppPreferences::setTerminalScrollbackMb(int value) {
+        const int clamped = std::clamp(value, 1, 64);
+        if (mTerminalScrollbackMb == clamped)
+            return;
+        mTerminalScrollbackMb = clamped;
+        persist("terminalScrollbackMb", QString::number(mTerminalScrollbackMb));
+        emit terminalScrollbackMbChanged();
+    }
+
+    void CAppPreferences::setTerminalCursorStyle(const QString& value) {
+        if (!isAllowed(value, {QLatin1StringView("bar"), QLatin1StringView("block"), QLatin1StringView("underline")}))
+            return;
+        if (mTerminalCursorStyle == value)
+            return;
+        mTerminalCursorStyle = value;
+        persist("terminalCursorStyle", mTerminalCursorStyle);
+        emit terminalCursorStyleChanged();
+    }
+
+    void CAppPreferences::setTerminalCursorBlink(bool value) {
+        if (mTerminalCursorBlink == value)
+            return;
+        mTerminalCursorBlink = value;
+        persistBool("terminalCursorBlink", mTerminalCursorBlink);
+        emit terminalCursorBlinkChanged();
+    }
+
+    void CAppPreferences::setTerminalAllowOsc52Write(bool value) {
+        if (mTerminalAllowOsc52Write == value)
+            return;
+        mTerminalAllowOsc52Write = value;
+        persistBool("terminalAllowOsc52Write", mTerminalAllowOsc52Write);
+        emit terminalAllowOsc52WriteChanged();
+    }
+
     void CAppPreferences::load() {
-        mLoaded                 = false;
-        mThemeMode              = QStringLiteral("auto");
-        mLanguage               = QString{};
-        mBackgroundOpacity      = 1.0;
-        mPanelOpacity           = 0.65;
-        mAccentName             = QStringLiteral("wallpaper");
-        mWallpaperPaletteSource = QStringLiteral("auto");
-        mIconSource             = QStringLiteral("phosphor");
-        mCustomIconTheme        = QString{};
-        mPhosphorWeight         = QStringLiteral("regular");
-        mDragAction             = QStringLiteral("select");
-        mShowThumbnails         = true;
-        mThumbnailShape         = QStringLiteral("square");
-        mShowExperimentalIcons  = false;
-        mShowAdvancedArchives   = false;
-        mShareViaLinkEnabled    = false;
-        mSmbAutoDiscovery       = true;
-        mShareProvider          = QStringLiteral("local");
-        mShareCompressFolders   = true;
-        mShareCompressFiles     = false;
-        mShareCompressFormat    = QStringLiteral("zip");
-        mSharePassword          = QString{};
-        mShareExpirationHours   = 24;
-        mShareThrottleKbps      = 0;
-        mContextMenuMode        = QStringLiteral("full");
-        mDisabledMenuItems      = QVariantMap{};
-        mHideTrashWhenEmpty     = true;
-        mToolbarOperations      = QStringLiteral("auto");
-        mShowNewTabButton       = true;
-        mShowNewWindowButton    = true;
-        mPathBarMode            = QStringLiteral("chips");
-        mOpenFolderMode         = QStringLiteral("current");
-        mArchiveOpenAction      = QStringLiteral("browse");
-        mClickToOpen            = QStringLiteral("double");
-        mScrollStrength         = 33;
-        mIconColorMode          = QStringLiteral("folders");
-        mIconColor              = QStringLiteral("primary");
-        mShowTooltips           = true;
-        mShowOutlines           = true;
-        mOutlineIntensity       = 100;
-        mShowBackgroundShapes   = true;
-        mLowPowerSetting        = QStringLiteral("auto");
-        mReduceMotionSetting    = false;
-        mZoomIndex              = 2;
-        mFontScaleSetting       = 1.0;
-        mClickToRename          = false;
-        mSearchContents         = false;
-        mFontChoice             = QStringLiteral("system");
-        mCustomFontFamily       = QString{};
-        mMonoFontFamily         = QString{};
-        mDensity                = QStringLiteral("comfortable");
-        mFontWeight             = 400;
-        mHighContrast           = false;
-        mCornerRadius           = 12;
+        mLoaded                  = false;
+        mThemeMode               = QStringLiteral("auto");
+        mLanguage                = QString{};
+        mBackgroundOpacity       = 1.0;
+        mPanelOpacity            = 0.65;
+        mAccentName              = QStringLiteral("wallpaper");
+        mWallpaperPaletteSource  = QStringLiteral("auto");
+        mIconSource              = QStringLiteral("phosphor");
+        mCustomIconTheme         = QString{};
+        mPhosphorWeight          = QStringLiteral("regular");
+        mDragAction              = QStringLiteral("select");
+        mShowThumbnails          = true;
+        mThumbnailShape          = QStringLiteral("square");
+        mShowExperimentalIcons   = false;
+        mShowAdvancedArchives    = false;
+        mShareViaLinkEnabled     = false;
+        mSmbAutoDiscovery        = true;
+        mShareProvider           = QStringLiteral("local");
+        mShareCompressFolders    = true;
+        mShareCompressFiles      = false;
+        mShareCompressFormat     = QStringLiteral("zip");
+        mSharePassword           = QString{};
+        mShareExpirationHours    = 24;
+        mShareThrottleKbps       = 0;
+        mContextMenuMode         = QStringLiteral("full");
+        mDisabledMenuItems       = QVariantMap{};
+        mHideTrashWhenEmpty      = true;
+        mToolbarOperations       = QStringLiteral("auto");
+        mShowNewTabButton        = true;
+        mShowNewWindowButton     = true;
+        mPathBarMode             = QStringLiteral("chips");
+        mOpenFolderMode          = QStringLiteral("current");
+        mArchiveOpenAction       = QStringLiteral("browse");
+        mClickToOpen             = QStringLiteral("double");
+        mScrollStrength          = 33;
+        mIconColorMode           = QStringLiteral("folders");
+        mIconColor               = QStringLiteral("primary");
+        mShowTooltips            = true;
+        mShowOutlines            = true;
+        mOutlineIntensity        = 100;
+        mShowBackgroundShapes    = true;
+        mLowPowerSetting         = QStringLiteral("auto");
+        mReduceMotionSetting     = false;
+        mZoomIndex               = 2;
+        mFontScaleSetting        = 1.0;
+        mClickToRename           = false;
+        mSearchContents          = false;
+        mFontChoice              = QStringLiteral("system");
+        mCustomFontFamily        = QString{};
+        mMonoFontFamily          = QString{};
+        mDensity                 = QStringLiteral("comfortable");
+        mFontWeight              = 400;
+        mHighContrast            = false;
+        mCornerRadius            = 12;
+        mTerminalSyncMode        = QStringLiteral("two_way");
+        mTerminalDockPosition    = QStringLiteral("bottom");
+        mTerminalPanelSize       = 280;
+        mTerminalFontSize        = 11;
+        mTerminalShell           = QString{};
+        mTerminalScrollbackMb    = 10;
+        mTerminalCursorStyle     = QStringLiteral("bar");
+        mTerminalCursorBlink     = true;
+        mTerminalAllowOsc52Write = true;
 
         QString value;
         bool    ok = false;
@@ -814,6 +905,42 @@ namespace loaf {
         else
             mScrollStrength = 33;
 
+        value = readRawSetting("terminalSyncMode");
+        if (isAllowed(value, {QLatin1StringView("two_way"), QLatin1StringView("loaf_to_terminal"), QLatin1StringView("manual")}))
+            mTerminalSyncMode = value;
+
+        value = readRawSetting("terminalDockPosition");
+        if (isAllowed(value, {QLatin1StringView("bottom"), QLatin1StringView("right")}))
+            mTerminalDockPosition = value;
+
+        value = readRawSetting("terminalPanelSize");
+        if (!value.isEmpty())
+            mTerminalPanelSize = std::clamp(parseIntDefault(value, 280), 160, 720);
+
+        value = readRawSetting("terminalFontSize");
+        if (!value.isEmpty())
+            mTerminalFontSize = std::clamp(parseIntDefault(value, 11), 8, 32);
+
+        value = readRawSetting("terminalShell");
+        if (!value.isEmpty())
+            mTerminalShell = value.trimmed();
+
+        value = readRawSetting("terminalScrollbackMb");
+        if (!value.isEmpty())
+            mTerminalScrollbackMb = std::clamp(parseIntDefault(value, 10), 1, 64);
+
+        value = readRawSetting("terminalCursorStyle");
+        if (isAllowed(value, {QLatin1StringView("bar"), QLatin1StringView("block"), QLatin1StringView("underline")}))
+            mTerminalCursorStyle = value;
+
+        value = readRawSetting("terminalCursorBlink");
+        if (!value.isEmpty())
+            mTerminalCursorBlink = (value != QLatin1StringView("false"));
+
+        value = readRawSetting("terminalAllowOsc52Write");
+        if (!value.isEmpty())
+            mTerminalAllowOsc52Write = (value != QLatin1StringView("false"));
+
         mLoaded = true;
         emit themeModeChanged();
         emit languageChanged();
@@ -869,6 +996,15 @@ namespace loaf {
         emit fontWeightChanged();
         emit highContrastChanged();
         emit cornerRadiusChanged();
+        emit terminalSyncModeChanged();
+        emit terminalDockPositionChanged();
+        emit terminalPanelSizeChanged();
+        emit terminalFontSizeChanged();
+        emit terminalShellChanged();
+        emit terminalScrollbackMbChanged();
+        emit terminalCursorStyleChanged();
+        emit terminalCursorBlinkChanged();
+        emit terminalAllowOsc52WriteChanged();
         emit loadedChanged();
     }
 
