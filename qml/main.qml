@@ -1549,6 +1549,14 @@ ApplicationWindow {
         onPassword_required: function (json) {
             window.openPassword(JSON.parse(json));
         }
+        onHost_key_confirm_required: function (json) {
+            var req = JSON.parse(json);
+            var hostLabel = req.server || req.label || qsTr("remote server");
+            var details = req.message && req.message.length > 0 ? req.message : qsTr("The SSH host key for %1 is unknown. Do you want to trust this host and continue connecting?").arg(hostLabel);
+            window.askConfirm(qsTr("Trust SSH Host Key?"), details, qsTr("Trust & Connect"), function () {
+                core.connect_network_trust_host_key(req.id, req.password || "", !!req.remember);
+            });
+        }
         onSmb_mounted: function (profileId, path) {
             window.showFiles();
             searchInput.text = "";

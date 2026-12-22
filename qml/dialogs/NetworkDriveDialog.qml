@@ -5,20 +5,44 @@ import Loaf.Theme
 import Loaf.Components
 import Loaf.Components.Loaf as Loaf
 
-// Add or edit a saved SMB or WebDAV network drive profile.
+// Add or edit a saved SMB, WebDAV, SFTP, FTP/FTPS, or Rclone network drive profile.
 Loaf.Dialog {
     id: networkDialog
-    dialogWidth: 460
+    dialogWidth: 480
 
     property string editingId: ""
     property string editingProtocol: "smb"
-    readonly property bool addingSmb: editingId.length === 0 && editingProtocol === "smb"
+    property string editingVfsCacheMode: "writes"
+    readonly property bool isSmb: editingProtocol === "smb"
+    readonly property bool isWebdav: editingProtocol === "webdav"
+    readonly property bool isSftp: editingProtocol === "sftp"
+    readonly property bool isFtp: editingProtocol === "ftp"
+    readonly property bool isRclone: editingProtocol === "rclone"
+    readonly property bool addingNew: editingId.length === 0
+    readonly property var rcloneRemotes: {
+        if (typeof core !== "undefined" && core && core.rclone_remotes_json) {
+            try {
+                return JSON.parse(core.rclone_remotes_json || "[]");
+            } catch (e) {
+                return [];
+            }
+        }
+        return [];
+    }
+    readonly property var rcloneRemoteOptions: rcloneRemotes.map(function (r) {
+        return {
+            value: r.name,
+            label: r.type ? (r.name + "  (" + r.type + ")") : r.name,
+            icon: "cloud"
+        };
+    })
     title: editingId.length > 0 ? qsTr("Edit Network Drive") : qsTr("Add Network Drive")
 
     function openFor(profile) {
         var p = profile || {};
         editingId = p.profile_id || p.id || "";
         editingProtocol = p.protocol || "smb";
+        editingVfsCacheMode = p.vfs_cache_mode || "writes";
         networkProtocolSelect.value = editingProtocol;
         networkNameField.text = theme.resolveRustMessage(p.name || p.label || "");
         networkServerField.text = p.server || "";
@@ -26,26 +50,78 @@ Loaf.Dialog {
         networkUserField.text = p.username || "";
         networkDomainField.text = p.domain || "";
         networkPortField.text = (p.port && p.port > 0) ? p.port.toString() : "";
-        networkSslSwitch.checked = (p.ssl !== undefined) ? p.ssl : true;
+        networkSslSwitch.checked = (p.ssl !== undefined) ? p.ssl : (editingProtocol === "webdav");
+        if (editingProtocol === "rclone" && typeof core !== "undefined" && core)
+            core.refresh_rclone_remotes();
         open();
     }
 
-    Loaf.Segmented {
+    function protocolDescription() {
+        if (isWebdav)
+            return qsTr("Connect to a WebDAV cloud storage (Nextcloud, ownCloud, Apache) with your credentials.");
+        if (isSftp)
+            return qsTr("Connect over SSH (SFTP). Your SSH keys and ssh-agent are used automatically; leave username empty to use your SSH config.");
+        if (isFtp)
+            return qsTr("Connect to an FTP or FTPS server. Leave username empty for anonymous access.");
+        if (isRclone) {
+            if (typeof core !== "undefined" && core && !core.rclone_available)
+                return qsTr("rclone was not found on PATH. Install rclone and configure remotes with `rclone config`.");
+            return qsTr("Mount any cloud storage configured in rclone.conf (Google Drive, OneDrive, S3, Dropbox, etc.) via FUSE.");
+        }
+        return qsTr("Connect to a Windows, Samba or NAS share. Leave username empty for guest or passwordless shares.");
+    }
+
+    function defaultPortPlaceholder() {
+        if (isWebdav)
+            return networkSslSwitch.checked ? "443" : "80";
+        if (isSftp)
+            return "22";
+        if (isFtp)
+            return "21";
+        return "445";
+    }
+
+    Loaf.Select {
         id: networkProtocolSelect
         Layout.fillWidth: true
+        accessibleName: qsTr("Protocol")
         options: [
             {
                 value: "smb",
-                label: qsTr("SMB / CIFS")
+                label: qsTr("SMB / CIFS"),
+                icon: "network"
+            },
+            {
+                value: "sftp",
+                label: qsTr("SFTP (SSH)"),
+                icon: "folder-simple-lock"
+            },
+            {
+                value: "ftp",
+                label: qsTr("FTP / FTPS"),
+                icon: "swap"
             },
             {
                 value: "webdav",
-                label: qsTr("WebDAV")
+                label: qsTr("WebDAV"),
+                icon: "globe"
+            },
+            {
+                value: "rclone",
+                label: qsTr("Rclone"),
+                icon: "cloud"
             }
         ]
         value: networkDialog.editingProtocol
         onSelected: function (v) {
+            var prev = networkDialog.editingProtocol;
             networkDialog.editingProtocol = v;
+            if (v === "webdav" && prev !== "webdav")
+                networkSslSwitch.checked = true;
+            else if (v === "ftp" && prev !== "ftp")
+                networkSslSwitch.checked = false;
+            if (v === "rclone" && typeof core !== "undefined" && core)
+                core.refresh_rclone_remotes();
         }
     }
 
@@ -54,7 +130,7 @@ Loaf.Dialog {
         wrapMode: Text.Wrap
         color: theme.textMuted
         font.pixelSize: theme.fs(12)
-        text: networkDialog.editingProtocol === "webdav" ? qsTr("Connect to a WebDAV cloud storage (Nextcloud, ownCloud, Apache) with your credentials.") : qsTr("Connect to a Windows, Samba or NAS share. Leave username empty for guest or passwordless shares.")
+        text: networkDialog.protocolDescription()
     }
 
     Text {
@@ -66,7 +142,46 @@ Loaf.Dialog {
         id: networkNameField
         Layout.fillWidth: true
         color: theme.textMain
-        placeholderText: networkDialog.editingProtocol === "webdav" ? qsTr("My Cloud") : qsTr("Studio NAS")
+        placeholderText: networkDialog.isRclone ? qsTr("Google Drive") : (networkDialog.isSftp ? qsTr("Production Server") : (networkDialog.isFtp ? qsTr("FTP Archive") : (networkDialog.isWebdav ? qsTr("My Cloud") : qsTr("Studio NAS"))))
+    }
+
+    // Rclone remote picker + manual fallback
+    ColumnLayout {
+        visible: networkDialog.isRclone
+        Layout.fillWidth: true
+        spacing: 6
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+            Text {
+                text: qsTr("Rclone remote")
+                color: theme.textMuted
+                font.pixelSize: theme.fs(12)
+                Layout.fillWidth: true
+            }
+            Loaf.Button {
+                icon: "arrows-clockwise"
+                variant: "ghost"
+                Accessible.name: qsTr("Refresh rclone remotes")
+                tooltipText: qsTr("Refresh remotes")
+                onClicked: if (typeof core !== "undefined" && core)
+                    core.refresh_rclone_remotes()
+            }
+        }
+
+        Loaf.Select {
+            visible: networkDialog.rcloneRemoteOptions.length > 0
+            Layout.fillWidth: true
+            placeholder: qsTr("Choose a configured remote…")
+            options: networkDialog.rcloneRemoteOptions
+            value: networkServerField.text.trim()
+            onSelected: function (remoteName) {
+                networkServerField.text = remoteName;
+                if (networkNameField.text.trim().length === 0)
+                    networkNameField.text = remoteName;
+            }
+        }
     }
 
     RowLayout {
@@ -76,7 +191,7 @@ Loaf.Dialog {
             Layout.fillWidth: true
             spacing: 6
             Text {
-                text: qsTr("Server / Host")
+                text: networkDialog.isRclone ? qsTr("Remote name (from rclone.conf)") : qsTr("Server / Host")
                 color: theme.textMuted
                 font.pixelSize: theme.fs(12)
             }
@@ -84,10 +199,11 @@ Loaf.Dialog {
                 id: networkServerField
                 Layout.fillWidth: true
                 color: theme.textMain
-                placeholderText: networkDialog.editingProtocol === "webdav" ? "cloud.example.com" : "192.168.1.20"
+                placeholderText: networkDialog.isRclone ? "gdrive" : (networkDialog.isWebdav ? "cloud.example.com" : (networkDialog.isSftp ? "server.example.com" : (networkDialog.isFtp ? "ftp.example.com" : "192.168.1.20")))
             }
         }
         ColumnLayout {
+            visible: !networkDialog.isRclone
             Layout.preferredWidth: 90
             spacing: 6
             Text {
@@ -99,13 +215,13 @@ Loaf.Dialog {
                 id: networkPortField
                 Layout.fillWidth: true
                 color: theme.textMain
-                placeholderText: networkDialog.editingProtocol === "webdav" ? (networkSslSwitch.checked ? "443" : "80") : "445"
+                placeholderText: networkDialog.defaultPortPlaceholder()
             }
         }
     }
 
     Text {
-        text: networkDialog.editingProtocol === "webdav" ? qsTr("Remote path") : qsTr("Share name")
+        text: networkDialog.isSmb ? qsTr("Share name") : (networkDialog.isRclone ? qsTr("Remote subpath (optional)") : qsTr("Remote path (optional)"))
         color: theme.textMuted
         font.pixelSize: theme.fs(12)
     }
@@ -113,15 +229,15 @@ Loaf.Dialog {
         id: networkShareField
         Layout.fillWidth: true
         color: theme.textMain
-        placeholderText: networkDialog.editingProtocol === "webdav" ? "/remote.php/webdav" : "media"
+        placeholderText: networkDialog.isWebdav ? "/remote.php/webdav" : (networkDialog.isSftp ? "/home/alice" : (networkDialog.isFtp ? "/pub" : (networkDialog.isRclone ? "Documents/Backups" : "media")))
     }
 
     RowLayout {
-        visible: networkDialog.editingProtocol === "webdav"
+        visible: networkDialog.isWebdav || networkDialog.isFtp
         Layout.fillWidth: true
         spacing: 12
         Text {
-            text: qsTr("Use HTTPS (SSL)")
+            text: networkDialog.isFtp ? qsTr("Use FTPS (TLS/SSL)") : qsTr("Use HTTPS (SSL)")
             color: theme.textMain
             font.pixelSize: theme.fs(13)
             Layout.fillWidth: true
@@ -132,7 +248,44 @@ Loaf.Dialog {
         }
     }
 
+    ColumnLayout {
+        visible: networkDialog.isRclone
+        Layout.fillWidth: true
+        spacing: 6
+        Text {
+            text: qsTr("VFS cache mode")
+            color: theme.textMuted
+            font.pixelSize: theme.fs(12)
+        }
+        Loaf.Select {
+            Layout.fillWidth: true
+            options: [
+                {
+                    value: "writes",
+                    label: qsTr("Writes (recommended)")
+                },
+                {
+                    value: "full",
+                    label: qsTr("Full (best compatibility, caches reads & writes)")
+                },
+                {
+                    value: "minimal",
+                    label: qsTr("Minimal")
+                },
+                {
+                    value: "off",
+                    label: qsTr("Off")
+                }
+            ]
+            value: networkDialog.editingVfsCacheMode
+            onSelected: function (mode) {
+                networkDialog.editingVfsCacheMode = mode;
+            }
+        }
+    }
+
     RowLayout {
+        visible: !networkDialog.isRclone
         Layout.fillWidth: true
         spacing: 12
         ColumnLayout {
@@ -151,7 +304,7 @@ Loaf.Dialog {
             }
         }
         ColumnLayout {
-            visible: networkDialog.editingProtocol === "smb"
+            visible: networkDialog.isSmb
             Layout.fillWidth: true
             spacing: 6
             Text {
@@ -179,18 +332,23 @@ Loaf.Dialog {
             onClicked: networkDialog.close()
         }
         Loaf.Button {
-            text: networkDialog.editingId.length > 0 ? qsTr("Save") : (networkDialog.addingSmb ? qsTr("Add and Connect") : qsTr("Add"))
+            text: networkDialog.editingId.length > 0 ? qsTr("Save") : qsTr("Add and Connect")
             variant: "filled"
-            enabled: networkServerField.text.trim().length > 0 && (networkDialog.editingProtocol === "webdav" || networkShareField.text.trim().length > 0)
+            enabled: networkServerField.text.trim().length > 0 && (!networkDialog.isSmb || networkShareField.text.trim().length > 0)
             onClicked: {
-                var connectAfterSaving = networkDialog.addingSmb;
-                var portNum = parseInt(networkPortField.text.trim(), 10);
-                if (isNaN(portNum) || portNum <= 0 || portNum > 65535)
-                    portNum = 0;
+                var connectAfterSaving = networkDialog.addingNew;
                 var proto = networkDialog.editingProtocol;
-                var id = core.save_network_profile(networkDialog.editingId, proto, networkNameField.text, networkServerField.text, networkShareField.text, networkUserField.text, networkDomainField.text, portNum, networkSslSwitch.checked);
+                var id = "";
+                if (proto === "rclone") {
+                    id = core.save_rclone_profile(networkDialog.editingId, networkNameField.text, networkServerField.text, networkShareField.text, networkDialog.editingVfsCacheMode);
+                } else {
+                    var portNum = parseInt(networkPortField.text.trim(), 10);
+                    if (isNaN(portNum) || portNum <= 0 || portNum > 65535)
+                        portNum = 0;
+                    id = core.save_network_profile(networkDialog.editingId, proto, networkNameField.text, networkServerField.text, networkShareField.text, networkUserField.text, networkDomainField.text, portNum, networkSslSwitch.checked);
+                }
                 if (id.length === 0) {
-                    window.toast("error", qsTr("Server address is required"));
+                    window.toast("error", networkDialog.isRclone ? qsTr("Remote name is required") : qsTr("Server address is required"));
                     return;
                 }
                 networkDialog.editingId = id;

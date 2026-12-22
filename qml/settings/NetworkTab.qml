@@ -17,9 +17,28 @@ ColumnLayout {
         return SettingsSearch.matches(searchQuery, keywords);
     }
 
-    readonly property bool matchSaved: matches("saved drives network shares storage connect mount remote host server edit rename remove")
+    readonly property bool matchSaved: matches("saved drives network shares storage connect mount remote host server edit rename remove sftp ftp ftps webdav smb")
+    readonly property bool matchRclone: matches("rclone cloud google drive onedrive dropbox s3 fuse remotes mount")
     readonly property bool matchDiscovery: matches("auto discovery scan network servers find detect lan avahi mdns bonjour netbios ws-discovery")
-    readonly property int matchCount: (searchQuery && searchQuery.trim().length > 0) ? ((matchSaved ? 1 : 0) + (matchDiscovery ? 1 : 0)) : 0
+    readonly property int matchCount: (searchQuery && searchQuery.trim().length > 0) ? ((matchSaved ? 1 : 0) + (matchRclone ? 1 : 0) + (matchDiscovery ? 1 : 0)) : 0
+
+    readonly property var rcloneRemotes: {
+        if (typeof core !== "undefined" && core && core.rclone_remotes_json) {
+            try {
+                return JSON.parse(core.rclone_remotes_json || "[]");
+            } catch (e) {
+                return [];
+            }
+        }
+        return [];
+    }
+    readonly property bool rcloneAvailable: typeof core !== "undefined" && core && core.rclone_available === true
+    readonly property bool rcloneScanning: typeof core !== "undefined" && core && core.rclone_scanning === true
+
+    Component.onCompleted: {
+        if (typeof core !== "undefined" && core)
+            core.refresh_rclone_remotes();
+    }
 
     readonly property var profiles: {
         if (typeof core !== "undefined" && core && (core.network_profiles_json || core.smb_profiles_json)) {
@@ -83,6 +102,8 @@ ColumnLayout {
     spacing: 16
 
     function driveUri(d) {
+        if (d.uri && d.uri.length > 0)
+            return d.uri;
         var srv = d.server || "";
         if (d.port && d.port > 0)
             srv += ":" + d.port;
@@ -95,7 +116,7 @@ ColumnLayout {
 
     function driveSubtitle(d) {
         var parts = [driveUri(d)];
-        if (d.connected && d.protocol === "smb" && Number(d.total_bytes) > 0)
+        if (d.connected && Number(d.total_bytes) > 0)
             parts.push(qsTr("%1 free of %2").arg(d.free_str || "").arg(d.total_str || ""));
         else if (!d.connected)
             parts.push(qsTr("Offline"));
@@ -112,7 +133,7 @@ ColumnLayout {
         SettingRow {
             icon: "plus-circle"
             title: root.profiles.length === 0 ? qsTr("No saved drives yet") : qsTr("Add a drive")
-            subtitle: qsTr("SMB, SFTP, WebDAV or cloud storage")
+            subtitle: qsTr("SMB, SFTP, FTP, WebDAV, or Rclone cloud storage")
 
             Loaf.Button {
                 text: qsTr("Add Drive")
@@ -172,6 +193,71 @@ ColumnLayout {
                                 core.disconnect_network(modelData.id);
                             else
                                 core.connect_network(modelData.id, "", false);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Rclone remotes auto-discovered from rclone.conf
+    SettingCard {
+        visible: root.matchRclone
+        title: qsTr("Rclone Cloud Remotes")
+        subtitle: qsTr("Remotes configured in rclone.conf mounted via FUSE")
+        icon: "cloud"
+
+        SettingRow {
+            icon: "cloud"
+            title: !root.rcloneAvailable ? qsTr("rclone not installed") : (root.rcloneScanning ? qsTr("Scanning rclone remotes…") : (root.rcloneRemotes.length === 0 ? qsTr("No rclone remotes found") : qsTr("%n remote(s) configured", "", root.rcloneRemotes.length)))
+            subtitle: !root.rcloneAvailable ? qsTr("Install rclone and fusermount3 on PATH, then run `rclone config`") : (root.rcloneRemotes.length === 0 ? qsTr("Run `rclone config` in a terminal to add cloud storage remotes") : qsTr("Add a remote to Saved Drives or connect directly"))
+
+            Loaf.Button {
+                icon: "arrows-clockwise"
+                variant: "ghost"
+                enabled: !root.rcloneScanning
+                Accessible.name: qsTr("Refresh rclone remotes")
+                tooltipText: qsTr("Refresh remotes")
+                onClicked: if (typeof core !== "undefined" && core)
+                    core.refresh_rclone_remotes()
+            }
+        }
+
+        Repeater {
+            model: root.rcloneAvailable ? root.rcloneRemotes : []
+
+            delegate: ColumnLayout {
+                required property var modelData
+                Layout.fillWidth: true
+                spacing: 0
+
+                SettingDivider {}
+
+                SettingRow {
+                    icon: "cloud"
+                    title: modelData.name || ""
+                    subtitle: modelData.type ? qsTr("Rclone %1 remote").arg(modelData.type) : qsTr("Rclone remote")
+
+                    Loaf.Button {
+                        text: qsTr("Add")
+                        icon: "plus"
+                        variant: "tonal"
+                        onClicked: {
+                            if (typeof core !== "undefined" && core)
+                                core.add_rclone_remote(modelData.name, modelData.type || "");
+                        }
+                    }
+
+                    Loaf.Button {
+                        text: qsTr("Connect")
+                        icon: "plug"
+                        variant: "filled"
+                        onClicked: {
+                            if (typeof core !== "undefined" && core) {
+                                var id = core.add_rclone_remote(modelData.name, modelData.type || "");
+                                if (id && id.length > 0)
+                                    core.connect_network(id, "", false);
+                            }
                         }
                     }
                 }
@@ -294,7 +380,10 @@ ColumnLayout {
                 return;
             var d = targetDrive;
             if (typeof core !== "undefined" && core) {
-                core.save_network_profile(d.id, d.protocol || "smb", newName.trim(), d.server || "", d.share || "", d.username || "", d.domain || "", d.port || 0, d.ssl !== undefined ? d.ssl : true);
+                if (d.protocol === "rclone")
+                    core.save_rclone_profile(d.id, newName.trim(), d.server || "", d.share || "", d.vfs_cache_mode || "writes");
+                else
+                    core.save_network_profile(d.id, d.protocol || "smb", newName.trim(), d.server || "", d.share || "", d.username || "", d.domain || "", d.port || 0, d.ssl !== undefined ? d.ssl : true);
             }
             if (typeof window !== "undefined" && window.toast)
                 window.toast("info", qsTr("Drive renamed"));

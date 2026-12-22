@@ -31,6 +31,7 @@ Loaf.Dialog {
     }
 
     readonly property bool isNetwork: request.kind === "network" || request.kind === "smb"
+    readonly property bool supportsGuest: request.kind === "smb" || request.protocol === "ftp"
     readonly property bool needsRepeat: request.kind === "compress"
     readonly property bool mismatch: needsRepeat && pwRepeat.text.length > 0 && pwRepeat.text !== pwField.text
     readonly property bool canAccept: isNetwork || (pwField.text.length > 0 && (!needsRepeat || pwRepeat.text === pwField.text))
@@ -54,7 +55,7 @@ Loaf.Dialog {
 
     function acceptGuest() {
         var r = request;
-        if (r.kind !== "smb")
+        if (!supportsGuest)
             return;
         submitting = true;
         close();
@@ -69,6 +70,8 @@ Loaf.Dialog {
             return qsTr("Enter the passphrase for %1").arg(r.device || "");
         if (r.kind === "network" || r.kind === "smb") {
             var user = r.username ? r.username + "@" : "";
+            if (r.protocol === "sftp")
+                return qsTr("Enter the password or SSH key passphrase for %1").arg(user + (r.server || ""));
             return qsTr("Enter the password for %1").arg(user + (r.server || ""));
         }
         if (r.kind === "compress")
@@ -114,8 +117,8 @@ Loaf.Dialog {
     RowLayout {
         Layout.fillWidth: true
         Loaf.Button {
-            visible: passwordModal.request.kind === "smb"
-            text: qsTr("Connect as Guest")
+            visible: passwordModal.supportsGuest
+            text: passwordModal.request.protocol === "ftp" ? qsTr("Connect Anonymously") : qsTr("Connect as Guest")
             variant: "tonal"
             onClicked: passwordModal.acceptGuest()
         }
