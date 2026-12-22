@@ -6,6 +6,7 @@
 #include "qjsonarray.h"
 #include "qjsondocument.h"
 #include "qjsonobject.h"
+#include "qurl.h"
 
 #include <algorithm>
 #include <cmath>
@@ -93,6 +94,48 @@ namespace loaf {
         }
         const QStringList parts = loc.split(QLatin1Char('/'), Qt::SkipEmptyParts);
         return parts.isEmpty() ? QStringLiteral("/") : parts.last();
+    }
+
+    QString CSessionController::resolveSavedDestination(const QString& stateJson, const QString& homeDir) const {
+        if (stateJson.isEmpty())
+            return {};
+        const QJsonDocument doc = QJsonDocument::fromJson(stateJson.toUtf8());
+        if (!doc.isObject())
+            return {};
+        const QJsonValue locVal = doc.object().value(QStringLiteral("location"));
+        if (!locVal.isString())
+            return {};
+        QString loc = locVal.toString();
+        if (loc.isEmpty())
+            return {};
+
+        if (loc.startsWith(QLatin1StringView("mtp:"))) {
+            QString rest = loc.mid(4);
+            if (rest.startsWith(QLatin1StringView("//loaf/"))) {
+                rest = rest.mid(7);
+            } else if (rest.startsWith(QLatin1StringView("//"))) {
+                rest = rest.mid(2);
+                if (rest.startsWith(QLatin1StringView("loaf/")))
+                    rest = rest.mid(5);
+            } else if (rest.startsWith(QLatin1Char('/'))) {
+                rest = rest.mid(1);
+            }
+            const QStringList mtpParts = rest.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+            return mtpParts.size() >= 2 ? loc : QString{};
+        }
+
+        if (loc.startsWith(QLatin1StringView("file://"))) {
+            const QString rawFile = loc.mid(7);
+            loc                   = QUrl::fromPercentEncoding(rawFile.toUtf8());
+        } else if (loc == QLatin1StringView("~")) {
+            loc = homeDir;
+        } else if (loc.startsWith(QLatin1StringView("~/"))) {
+            loc = homeDir + loc.mid(1);
+        }
+
+        if (loc.startsWith(QLatin1Char('/')) && !isVirtualLocation(loc) && QFileInfo(loc).isDir())
+            return loc;
+        return {};
     }
 
     QVariantMap CSessionController::loadSession(const QString& homeDir, const QString& pcTitle, const QString& settingsTitle, bool isAdmin) const {

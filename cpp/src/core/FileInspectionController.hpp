@@ -19,6 +19,7 @@ namespace loaf {
 
         [[nodiscard]] QVariantMap probePath(const QString& path) const;
         [[nodiscard]] QString     itemInfo(const QString& path) const;
+        [[nodiscard]] QString     guessQuickLookKind(const QString& path) const;
         [[nodiscard]] QString     quickLook(const QString& path) const;
         void                      startQuickLook(const QString& path);
         void                      startQuickLookLink(const QString& sourcePath, const QString& target);

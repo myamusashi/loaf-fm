@@ -481,4 +481,23 @@ namespace loaf {
         return std::string(target);
     }
 
+    std::string_view CQuickLookProvider::guessKind(std::string_view path) {
+        const std::size_t slash = path.rfind('/');
+        const std::size_t dot   = path.rfind('.');
+        if (dot == std::string_view::npos || dot + 1 >= path.size() || (slash != std::string_view::npos && dot < slash))
+            return "unknown";
+        const std::string                                 ext        = toLowerCopy(path.substr(dot + 1));
+        static constexpr std::array<std::string_view, 12> kAudioExts = {"mp3", "flac", "ogg", "oga", "wav", "m4a", "m4b", "aac", "opus", "wma", "aiff", "ape"};
+        static constexpr std::array<std::string_view, 13> kVideoExts = {"mp4", "webm", "mkv", "mov", "avi", "flv", "wmv", "m4v", "mpg", "mpeg", "ogv", "3gp", "ts"};
+        if (std::ranges::find(kAudioExts, ext) != kAudioExts.end())
+            return "audio";
+        if (std::ranges::find(kVideoExts, ext) != kVideoExts.end())
+            return "video";
+        if (ext == "gif")
+            return "gif";
+        if (ext == "pdf" || ext == "epub")
+            return "document";
+        return "unknown";
+    }
+
 } // namespace loaf

@@ -16,8 +16,7 @@ Loaf.Popup {
     onClosed: {
         suppressReposition = false;
         openAnim.stop();
-        if (mediaLoader.item && typeof mediaLoader.item.stopMedia === "function")
-            mediaLoader.item.stopMedia();
+        bodyHost.stopMedia();
         window.removeQuickLook(quickLook);
     }
 
@@ -287,135 +286,19 @@ Loaf.Popup {
         }
     }
 
-    function guessKind(p) {
-        var dot = p.lastIndexOf(".");
-        if (dot < 0 || dot + 1 >= p.length)
-            return "unknown";
-        var ext = p.substring(dot + 1).toLowerCase();
-        if (["mp3", "flac", "ogg", "oga", "wav", "m4a", "m4b", "aac", "opus", "wma", "aiff", "ape"].indexOf(ext) >= 0)
-            return "audio";
-        if (["mp4", "webm", "mkv", "mov", "avi", "flv", "wmv", "m4v", "mpg", "mpeg", "ogv", "3gp", "ts"].indexOf(ext) >= 0)
-            return "video";
-        if (ext === "gif")
-            return "gif";
-        if (ext === "pdf" || ext === "epub")
-            return "document";
-        return "unknown";
-    }
-
     contentPadding: 8
     width: Math.min((Window.window ? Window.window.width : 1200) - 200, 820)
     height: Math.min((Window.window ? Window.window.height : 800) - 200, 580)
 
-    component ResizeEdge: Item {
-        id: edge
-        property bool fromLeft: false
-        property bool fromRight: false
-        property bool fromTop: false
-        property bool fromBottom: false
-        readonly property int resizeCursor: (fromLeft || fromRight) && (fromTop || fromBottom) ? (((fromLeft && fromTop) || (fromRight && fromBottom)) ? Qt.SizeFDiagCursor : Qt.SizeBDiagCursor) : ((fromLeft || fromRight) ? Qt.SizeHorCursor : Qt.SizeVerCursor)
-
-        DragHandler {
-            target: null
-            acceptedButtons: Qt.LeftButton
-            enabled: !quickLook.fixedMode
-            onActiveChanged: {
-                if (active) {
-                    quickLook.raiseToFront();
-                    quickLook.beginResize(edge.fromLeft, edge.fromRight, edge.fromTop, edge.fromBottom, translation.x, translation.y);
-                }
-            }
-            onTranslationChanged: {
-                if (active)
-                    quickLook.resizeFromEdges(edge.fromLeft, edge.fromRight, edge.fromTop, edge.fromBottom, translation.x, translation.y);
-            }
+    background: FloatingFrame {
+        appTheme: theme
+        fixedMode: quickLook.fixedMode
+        onResizeStarted: function (fromLeft, fromRight, fromTop, fromBottom, dx, dy) {
+            quickLook.raiseToFront();
+            quickLook.beginResize(fromLeft, fromRight, fromTop, fromBottom, dx, dy);
         }
-        HoverHandler {
-            cursorShape: quickLook.fixedMode ? Qt.ArrowCursor : edge.resizeCursor
-        }
-    }
-
-    background: Item {
-        id: bgRoot
-        Rectangle {
-            anchors.fill: parent
-            anchors.topMargin: 3
-            anchors.bottomMargin: -3
-            radius: theme.radiusL
-            color: theme.shadow
-        }
-        Rectangle {
-            anchors.fill: parent
-            radius: theme.radiusL
-            color: theme.menuSurface
-            border.color: theme.outlineAlpha(theme.borderSubtle)
-            border.width: 1
-        }
-
-        Repeater {
-            model: [
-                {
-                    l: false,
-                    r: false,
-                    t: true,
-                    b: false
-                },
-                {
-                    l: false,
-                    r: false,
-                    t: false,
-                    b: true
-                },
-                {
-                    l: true,
-                    r: false,
-                    t: false,
-                    b: false
-                },
-                {
-                    l: false,
-                    r: true,
-                    t: false,
-                    b: false
-                },
-                {
-                    l: true,
-                    r: false,
-                    t: true,
-                    b: false
-                },
-                {
-                    l: false,
-                    r: true,
-                    t: true,
-                    b: false
-                },
-                {
-                    l: true,
-                    r: false,
-                    t: false,
-                    b: true
-                },
-                {
-                    l: false,
-                    r: true,
-                    t: false,
-                    b: true
-                }
-            ]
-            delegate: ResizeEdge {
-                required property var modelData
-                visible: !quickLook.fixedMode
-                fromLeft: modelData.l
-                fromRight: modelData.r
-                fromTop: modelData.t
-                fromBottom: modelData.b
-                readonly property bool corner: (fromLeft || fromRight) && (fromTop || fromBottom)
-                x: fromRight ? (bgRoot.width - width) : (fromLeft ? 0 : 12)
-                y: fromBottom ? (bgRoot.height - height) : (fromTop ? 0 : 12)
-                width: corner ? 14 : ((fromLeft || fromRight) ? 12 : Math.max(0, bgRoot.width - 24))
-                height: corner ? 14 : ((fromTop || fromBottom) ? 12 : Math.max(0, bgRoot.height - 24))
-            }
+        onResizeMoved: function (fromLeft, fromRight, fromTop, fromBottom, dx, dy) {
+            quickLook.resizeFromEdges(fromLeft, fromRight, fromTop, fromBottom, dx, dy);
         }
     }
 
@@ -497,8 +380,7 @@ Loaf.Popup {
     }
 
     function loadPath(path) {
-        if (mediaLoader.item && typeof mediaLoader.item.stopMedia === "function")
-            mediaLoader.item.stopMedia();
+        bodyHost.stopMedia();
         sourcePath = path;
         previewHtml = "";
         previewProperties = [];
@@ -528,7 +410,7 @@ Loaf.Popup {
         }
         loadPath(path);
 
-        var kind = guessKind(path);
+        var kind = core.guess_quick_look_kind(path);
         var needsSizeCalc = (kind === "audio" || kind === "document" || kind === "video" || kind === "gif");
         var sized = needsSizeCalc ? computeTargetSize(kind, kind === "audio" ? 1 : (kind === "document" ? 0.707 : (16 / 9)), 1) : {
             w: width > 0 ? width : implicitWidth,
@@ -642,245 +524,52 @@ Loaf.Popup {
         previewProperties = formatted.properties || [];
     }
 
-    ColumnLayout {
+    PreviewBodyHost {
+        id: bodyHost
         width: quickLook.width - 2 * quickLook.contentPadding
-        spacing: 6
-
-        TapHandler {
-            acceptedButtons: Qt.LeftButton | Qt.RightButton
-            onPressedChanged: if (pressed)
-                quickLook.raiseToFront()
+        appTheme: theme
+        info: quickLook.info
+        fixedMode: quickLook.fixedMode
+        popupVisible: quickLook.visible
+        popupHeight: quickLook.height
+        previewHtml: quickLook.previewHtml
+        previewProperties: quickLook.previewProperties
+        documentPageMode: quickLook.documentPageMode
+        mediaAspect: quickLook.mediaAspect
+        isCode: quickLook.isCode
+        isMarkdown: quickLook.isMarkdown
+        isPlayableMedia: quickLook.isPlayableMedia
+        isFolder: quickLook.isFolder
+        isDocument: quickLook.isDocument
+        isImageKind: quickLook.isImageKind
+        isTextKind: quickLook.isTextKind
+        headerIconName: quickLook.mediaIcon()
+        fallbackIconName: quickLook.fallbackIcon()
+        onRaiseRequested: quickLook.raiseToFront()
+        onMoveStarted: function (dx, dy) {
+            quickLook.raiseToFront();
+            quickLook.moveStartX = quickLook.x - dx;
+            quickLook.moveStartY = quickLook.y - dy;
         }
-
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 10
-
-            Loaf.Icon {
-                name: quickLook.mediaIcon()
-                size: 22
-                color: theme.primary
-            }
-
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 1
-
-                Text {
-                    Layout.fillWidth: true
-                    text: quickLook.info.name || ""
-                    color: theme.textMain
-                    font.pixelSize: theme.fs(14)
-                    font.bold: true
-                    elide: Text.ElideMiddle
-                }
-                Text {
-                    Layout.fillWidth: true
-                    text: (quickLook.info.size_str || "-") + "  ·  " + theme.relativeTime(quickLook.info.modified || 0) + "  ·  " + (quickLook.info.path || "")
-                    color: theme.textMuted
-                    font.pixelSize: theme.fs(11)
-                    elide: Text.ElideMiddle
-                }
-
-                DragHandler {
-                    target: null
-                    acceptedButtons: Qt.LeftButton
-                    enabled: !quickLook.fixedMode
-                    onActiveChanged: {
-                        if (active) {
-                            quickLook.raiseToFront();
-                            quickLook.moveStartX = quickLook.x - translation.x;
-                            quickLook.moveStartY = quickLook.y - translation.y;
-                        }
-                    }
-                    onTranslationChanged: {
-                        if (active)
-                            quickLook.moveTo(quickLook.moveStartX + translation.x, quickLook.moveStartY + translation.y);
-                    }
-                }
-                HoverHandler {
-                    cursorShape: quickLook.fixedMode ? Qt.ArrowCursor : Qt.SizeAllCursor
-                }
-            }
-
-            Loaf.Segmented {
-                visible: quickLook.isDocument
-                Layout.alignment: Qt.AlignVCenter
-                Layout.preferredWidth: 96
-                Layout.maximumWidth: 96
-                Layout.preferredHeight: 32
-                implicitHeight: 32
-                segmentWidth: 47
-                iconOnly: true
-                options: [
-                    {
-                        value: 1,
-                        label: qsTr("Single page"),
-                        icon: "file-text"
-                    },
-                    {
-                        value: 2,
-                        label: qsTr("Two pages"),
-                        icon: "book-open"
-                    }
-                ]
-                value: quickLook.documentPageMode
-                onSelected: function (v) {
-                    quickLook.documentPageMode = v;
-                }
-            }
-
-            Item {
-                Layout.preferredWidth: 28
-                Layout.preferredHeight: 28
-                Rectangle {
-                    anchors.fill: parent
-                    radius: width / 2
-                    color: closeMouse.containsMouse ? theme.hoverOverlay : "transparent"
-                }
-                Loaf.Icon {
-                    anchors.centerIn: parent
-                    name: "x"
-                    size: 14
-                    color: theme.textMuted
-                }
-                MouseArea {
-                    id: closeMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: quickLook.close()
-                }
-            }
+        onMoveMoved: function (dx, dy) {
+            quickLook.moveTo(quickLook.moveStartX + dx, quickLook.moveStartY + dy);
         }
-
-        Rectangle {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 1
-            color: theme.outlineAlpha(theme.separator)
+        onDocumentPageModeSelected: function (v) {
+            quickLook.documentPageMode = v;
         }
-
-        Loader {
-            id: bodyLoader
-            visible: !quickLook.isPlayableMedia
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            sourceComponent: quickLook.isPlayableMedia ? null : (quickLook.isTextKind ? textViewComp : (quickLook.isDocument ? documentViewComp : (quickLook.isFolder ? folderViewComp : (quickLook.isImageKind ? imageViewComp : fallbackViewComp))))
+        onCloseRequested: quickLook.close()
+        onAspectDetected: function (aspect) {
+            quickLook.updateMediaAspect(aspect);
         }
-
-        Loader {
-            id: mediaLoader
-            visible: quickLook.isPlayableMedia
-            active: quickLook.isPlayableMedia
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            onActiveChanged: {
-                if (active) {
-                    setSource(Qt.resolvedUrl("MediaView.qml"), {
-                        appTheme: theme,
-                        info: quickLook.info,
-                        popupVisible: quickLook.visible,
-                        popupHeight: quickLook.height,
-                        mediaAspect: quickLook.mediaAspect
-                    });
-                } else {
-                    source = "";
-                }
-            }
-            Binding {
-                target: mediaLoader.item
-                property: "info"
-                value: quickLook.info
-                when: mediaLoader.status === Loader.Ready
-            }
-            Binding {
-                target: mediaLoader.item
-                property: "popupVisible"
-                value: quickLook.visible
-                when: mediaLoader.status === Loader.Ready
-            }
-            Binding {
-                target: mediaLoader.item
-                property: "popupHeight"
-                value: quickLook.height
-                when: mediaLoader.status === Loader.Ready
-            }
-            Binding {
-                target: mediaLoader.item
-                property: "mediaAspect"
-                value: quickLook.mediaAspect
-                when: mediaLoader.status === Loader.Ready
-            }
-            Connections {
-                target: mediaLoader.item
-                ignoreUnknownSignals: true
-                function onAspectDetected(aspect) {
-                    quickLook.updateMediaAspect(aspect);
-                }
-            }
+        onPageAspectDetected: function (aspect) {
+            quickLook.docPageAspect = aspect;
+            quickLook.fitDocumentWindow();
         }
-
-        Component {
-            id: imageViewComp
-            ImageView {
-                appTheme: theme
-                info: quickLook.info
-            }
+        onLinkRequested: function (link) {
+            quickLook.openLink(link);
         }
-
-        Component {
-            id: textViewComp
-            TextView {
-                appTheme: theme
-                previewHtml: quickLook.previewHtml
-                previewProperties: quickLook.previewProperties
-                codeLike: (quickLook.isCode || quickLook.info.kind === "archive") && !quickLook.isMarkdown
-                isMarkdown: quickLook.isMarkdown
-                onLinkRequested: function (link) {
-                    quickLook.openLink(link);
-                }
-            }
-        }
-
-        Component {
-            id: documentViewComp
-            DocumentView {
-                appTheme: theme
-                docId: String(quickLook.info.thumb_id || "")
-                pageCount: Number(quickLook.info.page_count || 0)
-                pageMode: quickLook.documentPageMode
-                onPageAspectDetected: function (aspect) {
-                    quickLook.docPageAspect = aspect;
-                    quickLook.fitDocumentWindow();
-                }
-            }
-        }
-
-        Component {
-            id: folderViewComp
-            FolderView {
-                appTheme: theme
-                entries: quickLook.info.entries || []
-                onEntryActivated: function (entryPath) {
-                    if (entryPath && entryPath.length > 0)
-                        quickLook.showFor(entryPath, 0);
-                }
-            }
-        }
-
-        Component {
-            id: fallbackViewComp
-            FallbackView {
-                iconName: quickLook.fallbackIcon()
-                noteText: quickLook.info.note || ""
-            }
-        }
-
-        Text {
-            visible: quickLook.info.truncated === true
-            text: qsTr("Preview truncated: showing the first part of the file")
-            color: theme.textMuted
-            font.pixelSize: theme.fs(11)
+        onFolderEntryActivated: function (entryPath) {
+            quickLook.showFor(entryPath, 0);
         }
     }
 }

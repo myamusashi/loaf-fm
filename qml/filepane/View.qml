@@ -117,46 +117,7 @@ Item {
     }
 
     function openHeaderColumnMenu(mx, my) {
-        var items = [];
-        var allCols = columnsController.allOptionalColumns;
-        var visKeys = columnsController.visibleColumnKeys;
-        for (var i = 0; i < allCols.length; ++i) {
-            var c = allCols[i];
-            if (!c.quick && visKeys.indexOf(c.key) === -1)
-                continue;
-            (function (col) {
-                    var on = visKeys.indexOf(col.key) !== -1;
-                    items.push({
-                        text: col.label,
-                        icon: on ? "check" : "",
-                        checked: on,
-                        action: function () {
-                            pane.toggleColumn(col.key);
-                        }
-                    });
-                })(c);
-        }
-        items.push({
-            text: qsTr("More…"),
-            icon: "sliders-horizontal",
-            separatorBefore: true,
-            action: function () {
-                columnPickerDialogLoader.openWith("open", []);
-            }
-        });
-        items.push({
-            text: qsTr("Reset Default Columns"),
-            icon: "arrow-counter-clockwise",
-            action: function () {
-                pane.resetColumns();
-            }
-        });
-        headerColumnMenuLoader.cancelUnload();
-        headerColumnMenuLoader.active = true;
-        if (headerColumnMenuLoader.item) {
-            headerColumnMenuLoader.item.model = items;
-            headerColumnMenuLoader.item.openAt(mx, my);
-        }
+        headerColumnMenuHost.openAt(mx, my);
     }
 
     function isGroupedGrid() {
@@ -584,7 +545,7 @@ Item {
                 y: 0
             }
 
-            SelectionOverlay {
+            SelectionCanvas {
                 id: selectionCanvas
                 appTheme: theme
                 viewPane: pane
@@ -617,60 +578,15 @@ Item {
                 }
             }
 
-            Loader {
+            PaneViewLoader {
                 id: gridViewLoader
-                readonly property bool wantActive: !pane.isList() && !pane.isGroupedGrid()
-                readonly property bool wantModel: !pane.closing && (wantActive || visible)
-
-                anchors.fill: parent
-                z: 1
-                visible: opacity > 0.01
-                opacity: wantActive ? 1.0 : 0.0
-                scale: wantActive ? 1.0 : 0.97
-                enabled: visible
-                active: false
-
-                Component.onCompleted: {
-                    if (wantModel)
-                        active = true;
-                }
-                onWantModelChanged: {
-                    if (wantModel) {
-                        gridViewUnload.stop();
-                        active = true;
-                    } else if (active) {
-                        gridViewUnload.restart();
-                    }
-                }
-                onLoaded: {
+                appTheme: theme
+                wantActive: !pane.isList() && !pane.isGroupedGrid()
+                closing: pane.closing
+                onViewLoaded: {
                     if (pane.selectedCount > 0)
                         selectionCanvas.scheduleRepaint();
                 }
-
-                Behavior on opacity {
-                    enabled: theme.animate
-                    NumberAnimation {
-                        duration: 190
-                        easing.type: Easing.OutCubic
-                    }
-                }
-                Behavior on scale {
-                    enabled: theme.animate
-                    SpringAnimation {
-                        spring: theme.springFast
-                        damping: theme.springFastDamping
-                    }
-                }
-
-                Timer {
-                    id: gridViewUnload
-                    interval: 80
-                    onTriggered: {
-                        if (!gridViewLoader.wantModel)
-                            gridViewLoader.active = false;
-                    }
-                }
-
                 sourceComponent: Component {
                     FileGrid.View {
                         appTheme: theme
@@ -685,45 +601,16 @@ Item {
                 }
             }
 
-            Loader {
+            PaneViewLoader {
                 id: groupedListViewLoader
-                readonly property bool wantActive: pane.isGroupedGrid()
-                readonly property bool wantModel: !pane.closing && (wantActive || visible)
-
-                anchors.fill: parent
-                z: 1
-                visible: opacity > 0.01
-                opacity: wantActive ? 1.0 : 0.0
-                scale: wantActive ? 1.0 : 0.97
-                enabled: visible
-                active: false
-
-                Component.onCompleted: {
-                    if (wantModel)
-                        active = true;
-                }
-                onWantModelChanged: {
-                    if (wantModel) {
-                        groupedListViewUnload.stop();
-                        active = true;
-                    } else if (active) {
-                        groupedListViewUnload.restart();
-                    }
-                }
-                onLoaded: {
+                appTheme: theme
+                wantActive: pane.isGroupedGrid()
+                closing: pane.closing
+                animateTransition: false
+                onViewLoaded: {
                     if (pane.selectedCount > 0)
                         selectionCanvas.scheduleRepaint();
                 }
-
-                Timer {
-                    id: groupedListViewUnload
-                    interval: 80
-                    onTriggered: {
-                        if (!groupedListViewLoader.wantModel)
-                            groupedListViewLoader.active = false;
-                    }
-                }
-
                 sourceComponent: Component {
                     GroupedGridView {
                         appTheme: theme
@@ -740,60 +627,15 @@ Item {
                 }
             }
 
-            Loader {
+            PaneViewLoader {
                 id: listViewLoader
-                readonly property bool wantActive: pane.isList()
-                readonly property bool wantModel: !pane.closing && (wantActive || visible)
-
-                anchors.fill: parent
-                z: 1
-                visible: opacity > 0.01
-                opacity: wantActive ? 1.0 : 0.0
-                scale: wantActive ? 1.0 : 0.97
-                enabled: visible
-                active: false
-
-                Component.onCompleted: {
-                    if (wantModel)
-                        active = true;
-                }
-                onWantModelChanged: {
-                    if (wantModel) {
-                        listViewUnload.stop();
-                        active = true;
-                    } else if (active) {
-                        listViewUnload.restart();
-                    }
-                }
-                onLoaded: {
+                appTheme: theme
+                wantActive: pane.isList()
+                closing: pane.closing
+                onViewLoaded: {
                     if (pane.selectedCount > 0)
                         selectionCanvas.scheduleRepaint();
                 }
-
-                Behavior on opacity {
-                    enabled: theme.animate
-                    NumberAnimation {
-                        duration: 190
-                        easing.type: Easing.OutCubic
-                    }
-                }
-                Behavior on scale {
-                    enabled: theme.animate
-                    SpringAnimation {
-                        spring: theme.springFast
-                        damping: theme.springFastDamping
-                    }
-                }
-
-                Timer {
-                    id: listViewUnload
-                    interval: 80
-                    onTriggered: {
-                        if (!listViewLoader.wantModel)
-                            listViewLoader.active = false;
-                    }
-                }
-
                 sourceComponent: Component {
                     FileList.View {
                         appTheme: theme
@@ -816,16 +658,14 @@ Item {
         }
     }
 
-    LazyOverlayLoader {
-        id: headerColumnMenuLoader
-        sourceComponent: Component {
-            Loaf.Menu {
-                id: headerColumnMenu
-                parent: Overlay.overlay
-                model: []
-                menuMinWidth: 210
-            }
+    HeaderColumnMenu {
+        id: headerColumnMenuHost
+        columnsController: columnsController
+        onToggleColumnRequested: function (key) {
+            pane.toggleColumn(key);
         }
+        onMoreColumnsRequested: columnPickerDialogLoader.openWith("open", [])
+        onResetColumnsRequested: pane.resetColumns()
     }
 
     LazyOverlayLoader {

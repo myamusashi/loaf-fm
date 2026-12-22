@@ -522,6 +522,10 @@ namespace loaf {
         return mFileInspection->itemInfo(path);
     }
 
+    QString CLoafCore::guess_quick_look_kind(const QString& path) const {
+        return mFileInspection->guessQuickLookKind(path);
+    }
+
     QString CLoafCore::quick_look(const QString& path) const {
         return mFileInspection->quickLook(path);
     }

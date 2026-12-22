@@ -19,6 +19,7 @@ namespace loaf {
         [[nodiscard]] Q_INVOKABLE QVariantMap loadSession(const QString& homeDir, const QString& pcTitle, const QString& settingsTitle, bool isAdmin) const;
         [[nodiscard]] Q_INVOKABLE QString     sanitizeState(const QString& stateJson, const QString& homeDir) const;
         [[nodiscard]] Q_INVOKABLE QString     titleFromState(const QString& stateJson, const QString& homeDir) const;
+        [[nodiscard]] Q_INVOKABLE QString     resolveSavedDestination(const QString& stateJson, const QString& homeDir) const;
         [[nodiscard]] Q_INVOKABLE QVariantMap parseLocationInput(const QString& rawInput, const QStringList& settingsSlugs) const;
     };
 

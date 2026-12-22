@@ -513,6 +513,20 @@ namespace loaf {
             QCOMPARE(fmt->elideFileName(longName, font, 0.0, 1, false), longName);
         }
 
+        void sessionResolveSavedDestination() {
+            CSessionController session;
+            const QString      existingDir = mTempConfig.path();
+            const QString      dirState    = QStringLiteral("{\"location\":\"%1\"}").arg(existingDir);
+            QCOMPARE(session.resolveSavedDestination(dirState, existingDir), existingDir);
+            QCOMPARE(session.resolveSavedDestination(QStringLiteral("{\"location\":\"~\"}"), existingDir), existingDir);
+            QCOMPARE(session.resolveSavedDestination(QStringLiteral("{\"location\":\"file://%1\"}").arg(existingDir), existingDir), existingDir);
+            QCOMPARE(session.resolveSavedDestination(QStringLiteral("{\"location\":\"trash:///\"}"), existingDir), QString());
+            QCOMPARE(session.resolveSavedDestination(QStringLiteral("{\"location\":\"mtp://loaf/deadbeef/Internal\"}"), existingDir),
+                     QStringLiteral("mtp://loaf/deadbeef/Internal"));
+            QCOMPARE(session.resolveSavedDestination(QStringLiteral("{\"location\":\"mtp://loaf/deadbeef/\"}"), existingDir), QString());
+            QCOMPARE(session.resolveSavedDestination(QStringLiteral("{\"location\":\"/definitely-missing-loaf-dir-xyz\"}"), existingDir), QString());
+        }
+
       private:
         QTemporaryDir mTempConfig;
     };

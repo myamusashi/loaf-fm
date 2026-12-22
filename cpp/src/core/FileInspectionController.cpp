@@ -36,6 +36,11 @@ namespace loaf {
         return QString::fromUtf8(QJsonDocument(CFileInfoProvider::itemInfo(std::filesystem::path(path.toStdString()))).toJson(QJsonDocument::Compact));
     }
 
+    QString CFileInspectionController::guessQuickLookKind(const QString& path) const {
+        const std::string_view kind = CQuickLookProvider::guessKind(path.toStdString());
+        return QString::fromLatin1(kind.data(), static_cast<qsizetype>(kind.size()));
+    }
+
     QString CFileInspectionController::quickLook(const QString& path) const {
         const SQuickLook ql = CQuickLookProvider::quickLook(std::filesystem::path(path.toStdString()));
         QJsonObject      o;

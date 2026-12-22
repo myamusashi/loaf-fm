@@ -185,6 +185,7 @@ namespace loaf {
         Q_INVOKABLE void        start_set_permissions(const QString& path, int mode, bool recursive);
         Q_INVOKABLE QVariantMap probe_path(const QString& path) const;
         Q_INVOKABLE QString     get_item_info(const QString& path) const;
+        Q_INVOKABLE QString     guess_quick_look_kind(const QString& path) const;
         Q_INVOKABLE QString     quick_look(const QString& path) const;
         Q_INVOKABLE void        start_quick_look(const QString& path);
         Q_INVOKABLE void        start_quick_look_link(const QString& sourcePath, const QString& target);

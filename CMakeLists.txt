@@ -783,7 +783,9 @@ qt_add_qml_module(loaf_qml_filepane
         qml/filepane/EmptyState.qml
         qml/filepane/GroupedGridView.qml
         qml/filepane/Header.qml
-        qml/filepane/SelectionOverlay.qml
+        qml/filepane/HeaderColumnMenu.qml
+        qml/filepane/PaneViewLoader.qml
+        qml/filepane/SelectionCanvas.qml
         qml/filepane/View.qml
 )
 
@@ -809,15 +811,31 @@ qt_add_qml_module(loaf_qml_dialogs
         qml/dialogs/SymlinkDialog.qml
 )
 
+qt_add_library(loaf_qml_dialogs_customize_sidebar STATIC)
+target_link_libraries(loaf_qml_dialogs_customize_sidebar PUBLIC loaf_qml_components PRIVATE loaf_compile_options)
+loaf_pch(loaf_qml_dialogs_customize_sidebar SET qml)
+qt_add_qml_module(loaf_qml_dialogs_customize_sidebar
+    URI Loaf.Dialogs.Customize.Sidebar
+    VERSION 1.0
+    RESOURCE_PREFIX /qt/qml
+    OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/Loaf/Dialogs/Customize/Sidebar"
+    DEPENDENCIES Loaf.Core Loaf.Theme Loaf.Components.Loaf Loaf.Components
+    QML_FILES
+        qml/dialogs/customize/sidebar/CustomTabsTab.qml
+        qml/dialogs/customize/sidebar/DrivesTab.qml
+        qml/dialogs/customize/sidebar/NetworkTab.qml
+        qml/dialogs/customize/sidebar/PlacesTab.qml
+)
+
 qt_add_library(loaf_qml_dialogs_customize STATIC)
-target_link_libraries(loaf_qml_dialogs_customize PUBLIC loaf_qml_components PRIVATE loaf_compile_options)
+target_link_libraries(loaf_qml_dialogs_customize PUBLIC loaf_qml_components loaf_qml_dialogs_customize_sidebar PRIVATE loaf_compile_options)
 loaf_pch(loaf_qml_dialogs_customize SET qml)
 qt_add_qml_module(loaf_qml_dialogs_customize
     URI Loaf.Dialogs.Customize
     VERSION 1.0
     RESOURCE_PREFIX /qt/qml
     OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/Loaf/Dialogs/Customize"
-    DEPENDENCIES Loaf.Core Loaf.Theme Loaf.Components.Loaf Loaf.Components
+    DEPENDENCIES Loaf.Core Loaf.Theme Loaf.Components.Loaf Loaf.Components Loaf.Dialogs.Customize.Sidebar
     QML_FILES
         qml/dialogs/customize/ContextMenuDialog.qml
         qml/dialogs/customize/SidebarDialog.qml
@@ -892,11 +910,13 @@ qt_add_qml_module(loaf_qml_dialogs_quicklook
     QML_FILES
         qml/dialogs/quicklook/DocumentView.qml
         qml/dialogs/quicklook/FallbackView.qml
+        qml/dialogs/quicklook/FloatingFrame.qml
         qml/dialogs/quicklook/FolderView.qml
         qml/dialogs/quicklook/ImageView.qml
         qml/dialogs/quicklook/MediaControls.qml
         qml/dialogs/quicklook/MediaView.qml
         qml/dialogs/quicklook/Preview.qml
+        qml/dialogs/quicklook/PreviewBodyHost.qml
         qml/dialogs/quicklook/PropertiesCard.qml
         qml/dialogs/quicklook/TextView.qml
 )
@@ -1006,9 +1026,28 @@ qt_add_qml_module(loaf_qml_app_picker
     DEPENDENCIES Loaf.Core Loaf.Theme Loaf.Components.Loaf Loaf.Components Loaf.FilePane Loaf.App.Sidebar
     QML_FILES
         qml/app/picker/Footer.qml
+        qml/app/picker/Host.qml
         qml/app/picker/OverwriteDialog.qml
         qml/app/picker/SearchBox.qml
         qml/app/picker/Window.qml
+)
+
+qt_add_library(loaf_qml_app_menus STATIC)
+target_link_libraries(loaf_qml_app_menus PUBLIC loaf_qml_components PRIVATE loaf_compile_options)
+loaf_pch(loaf_qml_app_menus SET qml)
+qt_add_qml_module(loaf_qml_app_menus
+    URI Loaf.App.Menus
+    VERSION 1.0
+    RESOURCE_PREFIX /qt/qml
+    OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/Loaf/App/Menus"
+    DEPENDENCIES Loaf.Core Loaf.Theme Loaf.Components.Loaf Loaf.Components
+    QML_FILES
+        qml/app/menus/CrumbMenu.qml
+        qml/app/menus/DriveMenu.qml
+        qml/app/menus/FileContextMenuBuilder.qml
+        qml/app/menus/PlaceMenu.qml
+        qml/app/menus/RmbDropMenu.qml
+        qml/app/menus/SidebarMenu.qml
 )
 
 qt_add_library(loaf_qml_app STATIC)
@@ -1024,6 +1063,7 @@ target_link_libraries(loaf_qml_app
         loaf_qml_settings
         loaf_qml_app_pc
         loaf_qml_app_search
+        loaf_qml_app_menus
     PRIVATE
         loaf_compile_options
 )
@@ -1050,17 +1090,22 @@ qt_add_qml_module(loaf_qml_app
         Loaf.Settings
         Loaf.App.Pc
         Loaf.App.Search
+        Loaf.App.Menus
         M3Shapes
     QML_FILES
         qml/app/ContextMenuHost.qml
         qml/app/DragCoordinator.qml
+        qml/app/DriveCoordinator.qml
+        qml/app/FileActionCoordinator.qml
         qml/app/GlobalShortcuts.qml
         qml/app/OperationsPanel.qml
         qml/app/OverlayHost.qml
+        qml/app/TabSessionCoordinator.qml
         qml/app/TabStrip.qml
         qml/app/Toast.qml
         qml/app/TopToolbar.qml
         qml/app/ViewOptionsMenu.qml
+        qml/app/ViewPrefsCoordinator.qml
         qml/app/WorkspaceStage.qml
 )
 
@@ -1085,6 +1130,7 @@ qt_add_qml_module(loaf_qml_app_terminal
         Loaf.Theme
         Loaf.Components.Loaf
     QML_FILES
+        qml/app/terminal/DockHost.qml
         qml/app/terminal/Header.qml
         qml/app/terminal/Panel.qml
         qml/app/terminal/SearchBar.qml
@@ -1119,6 +1165,7 @@ qt_add_qml_module(loaf_backend
         Loaf.FilePane.List
         Loaf.FilePane
         Loaf.Dialogs
+        Loaf.Dialogs.Customize.Sidebar
         Loaf.Dialogs.Customize
         Loaf.Dialogs.UsbFlash
         Loaf.Dialogs.DiskFormat
@@ -1131,6 +1178,7 @@ qt_add_qml_module(loaf_backend
         Loaf.App.Sidebar
         Loaf.App.Picker
         Loaf.App.Terminal
+        Loaf.App.Menus
         Loaf.App
         M3Shapes
     QML_FILES
@@ -1158,6 +1206,7 @@ foreach(LOAF_QML_MOD IN ITEMS
     loaf_qml_filepane_list
     loaf_qml_filepane
     loaf_qml_dialogs
+    loaf_qml_dialogs_customize_sidebar
     loaf_qml_dialogs_customize
     loaf_qml_dialogs_usbflash
     loaf_qml_dialogs_diskformat
@@ -1170,6 +1219,7 @@ foreach(LOAF_QML_MOD IN ITEMS
     loaf_qml_app_sidebar
     loaf_qml_app_picker
     loaf_qml_app_terminal
+    loaf_qml_app_menus
     loaf_qml_app
     loaf_backend
 )
@@ -1215,6 +1265,8 @@ target_link_libraries(loaf
         loaf_qml_filepaneplugin
         loaf_qml_dialogs
         loaf_qml_dialogsplugin
+        loaf_qml_dialogs_customize_sidebar
+        loaf_qml_dialogs_customize_sidebarplugin
         loaf_qml_dialogs_customize
         loaf_qml_dialogs_customizeplugin
         loaf_qml_dialogs_usbflash
@@ -1239,6 +1291,8 @@ target_link_libraries(loaf
         loaf_qml_app_pickerplugin
         loaf_qml_app_terminal
         loaf_qml_app_terminalplugin
+        loaf_qml_app_menus
+        loaf_qml_app_menusplugin
         loaf_qml_app
         loaf_qml_appplugin
         m3shapes_lib

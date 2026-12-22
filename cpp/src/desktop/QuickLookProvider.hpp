@@ -51,6 +51,7 @@ namespace loaf {
 
         [[nodiscard]] static std::string_view previewLanguage(std::string_view ext);
         [[nodiscard]] static std::string_view previewLanguageName(std::string_view name, std::string_view ext);
+        [[nodiscard]] static std::string_view guessKind(std::string_view path);
         [[nodiscard]] static SReadHeadResult  readHead(const std::filesystem::path& path);
         [[nodiscard]] static SQuickLook       quickLook(const std::filesystem::path& path);
         [[nodiscard]] static std::string      resolveNoteLink(const std::filesystem::path& sourcePath, std::string_view target);
