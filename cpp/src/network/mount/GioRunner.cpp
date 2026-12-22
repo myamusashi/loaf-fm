@@ -2,7 +2,7 @@
 
 #include "../../core/Message.hpp"
 #include "../../utils/StringUtil.hpp"
-#include "../Keyring.hpp"
+#include "../keyring/Service.hpp"
 
 #include "qcoreapplication.h"
 #include "qelapsedtimer.h"

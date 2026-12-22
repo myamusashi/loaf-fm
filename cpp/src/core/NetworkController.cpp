@@ -1,6 +1,6 @@
 #include "NetworkController.hpp"
 
-#include "../desktop/DriveManager.hpp"
+#include "../desktop/drive/Manager.hpp"
 #include "../network/RcloneService.hpp"
 #include "../network/SmbDiscovery.hpp"
 #include "Message.hpp"

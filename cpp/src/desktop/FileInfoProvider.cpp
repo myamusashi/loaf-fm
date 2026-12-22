@@ -7,7 +7,7 @@
 #include "../fs/diskusage/Scanner.hpp"
 #include "../fs/file/Classifier.hpp"
 #include "CustomIconStore.hpp"
-#include "DriveManager.hpp"
+#include "drive/Manager.hpp"
 
 #include "qimagereader.h"
 #include "qmimedatabase.h"

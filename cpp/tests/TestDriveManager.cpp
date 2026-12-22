@@ -1,6 +1,6 @@
 #include "../src/core/Message.hpp"
 #include "../src/desktop/DiskImageService.hpp"
-#include "../src/desktop/DriveManager.hpp"
+#include "../src/desktop/drive/Manager.hpp"
 
 #include "qtest.h"
 

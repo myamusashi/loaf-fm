@@ -3,7 +3,7 @@
 #include "../core/Message.hpp"
 #include "../core/Util.hpp"
 #include "../fs/file/Classifier.hpp"
-#include "DriveManager.hpp"
+#include "drive/Manager.hpp"
 
 #include "qcoreapplication.h"
 #include "qpointer.h"

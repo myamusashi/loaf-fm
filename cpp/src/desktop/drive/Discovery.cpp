@@ -1,13 +1,13 @@
-#include "DriveManager.hpp"
+#include "Manager.hpp"
 
-#include "../core/Message.hpp"
-#include "../core/Util.hpp"
-#include "../utils/UriUtil.hpp"
-#include "../fs/file/OperationRunner.hpp"
-#include "../network/adb/Service.hpp"
-#include "../network/mtp/GvfsService.hpp"
-#include "../network/mtp/KmtpClient.hpp"
-#include "DiskImageService.hpp"
+#include "../../core/Message.hpp"
+#include "../../core/Util.hpp"
+#include "../../network/adb/Service.hpp"
+#include "../../network/mtp/GvfsService.hpp"
+#include "../../network/mtp/KmtpClient.hpp"
+#include "../../utils/UriUtil.hpp"
+#include "../DiskImageService.hpp"
+#include "../udisks/TargetUtil.hpp"
 
 #include "qjsonarray.h"
 #include "qjsondocument.h"
@@ -114,65 +114,6 @@ namespace loaf {
             if (!decoded || *decoded != expectedUdi)
                 return std::nullopt;
             return std::format("mtp://loaf/{}/", rest);
-        }
-
-        bool isExternalBus(std::string_view bus) {
-            const std::string lower = toLowerCopy(bus);
-            return lower == "usb" || lower == "mmc" || lower == "sdio" || lower == "firewire" || lower == "ieee1394" || lower == "1394" || lower == "memstick";
-        }
-
-        struct SEjectStepState {
-            std::string                                  disk;
-            std::vector<std::string>                     unmountTargets;
-            std::vector<std::string>                     lockTargets;
-            std::size_t                                  unmountIdx = 0;
-            std::size_t                                  lockIdx    = 0;
-            std::move_only_function<void(TResult<void>)> onFinished;
-        };
-
-        void advanceEject(std::shared_ptr<SEjectStepState> state) {
-            if (!state)
-                return;
-            if (state->unmountIdx < state->unmountTargets.size()) {
-                std::string dev = state->unmountTargets[state->unmountIdx++];
-                CDriveManager::startUnmount(std::move(dev), [state = std::move(state)](TResult<void> res) mutable {
-                    if (!res.has_value()) {
-                        if (state->onFinished)
-                            state->onFinished(std::unexpected(res.error()));
-                        return;
-                    }
-                    advanceEject(std::move(state));
-                });
-                return;
-            }
-            if (state->lockIdx < state->lockTargets.size()) {
-                std::string dev = state->lockTargets[state->lockIdx++];
-                CDriveManager::startLock(std::move(dev), [state = std::move(state)](TResult<void> res) mutable {
-                    if (!res.has_value()) {
-                        if (state->onFinished)
-                            state->onFinished(std::unexpected(res.error()));
-                        return;
-                    }
-                    advanceEject(std::move(state));
-                });
-                return;
-            }
-            if (state->disk.starts_with("/dev/loop")) {
-                std::string disk = state->disk;
-                CUdisksClient::startLoopDelete(std::move(disk), [state = std::move(state)](TResult<void> res) mutable {
-                    if (state->onFinished)
-                        state->onFinished(std::move(res));
-                });
-                return;
-            }
-            runBulk([state = std::move(state)]() mutable {
-                CFileOperationRunner::syncFilesystem("/");
-                std::string disk = state->disk;
-                CUdisksClient::startPowerOff(std::move(disk), [state = std::move(state)](TResult<void> res) mutable {
-                    if (state->onFinished)
-                        state->onFinished(std::move(res));
-                });
-            });
         }
 
         void appendMtpDrives(std::vector<SDrive>& drives, const std::vector<SGvfsMtpDevice>& gvfsMtpDevices, const std::vector<SMtpDevice>& kmtpDevices) {
@@ -413,7 +354,8 @@ namespace loaf {
             const std::string backingFile = !blk.loopBackingFile.empty() ? blk.loopBackingFile : diskBlock->loopBackingFile;
             const std::string backingName = backingFile.empty() ? std::string{} : std::filesystem::path(backingFile).filename().string();
             const std::string model       = isUserLoop ? backingName : (drive != nullptr ? trimCopy(drive->model) : std::string{});
-            const bool    external = isUserLoop || (drive != nullptr && (drive->removable || drive->mediaRemovable || isExternalBus(drive->connectionBus))) || removable(diskName);
+            const bool        external =
+                isUserLoop || (drive != nullptr && (drive->removable || drive->mediaRemovable || udisks::isRemovableBus(drive->connectionBus))) || removable(diskName);
 
             const bool    mounted = !mount.empty();
             std::uint64_t total   = blk.size;
@@ -585,96 +527,6 @@ namespace loaf {
             }
             finishAsyncDriveListIfReady(state);
         });
-    }
-
-    std::string CDriveManager::udisksObjectPath(std::string_view device) {
-        return CUdisksClient::blockObjectPath(device);
-    }
-
-    TResult<std::string> CDriveManager::mount(std::string_view device) {
-        if (CGvfsMtpService::isGvfsMtpUri(device))
-            return CGvfsMtpService::mount(device);
-        return CUdisksClient::mount(device);
-    }
-
-    TResult<void> CDriveManager::unmount(std::string_view device) {
-        if (CGvfsMtpService::isGvfsMtpUri(device))
-            return CGvfsMtpService::unmount(device);
-        return CUdisksClient::unmount(device);
-    }
-
-    TResult<void> CDriveManager::eject(std::string_view disk, const std::vector<SDrive>& drives) {
-        for (const SDrive& d : drives) {
-            if (d.disk == disk && d.isMounted) {
-                if (auto res = unmount(d.device); !res)
-                    return std::unexpected(res.error());
-            }
-        }
-        for (const SDrive& d : drives) {
-            if (d.disk == disk && d.isEncrypted) {
-                if (auto res = lock(d.cryptDevice); !res)
-                    return std::unexpected(res.error());
-            }
-        }
-        if (disk.starts_with("/dev/loop"))
-            return CUdisksClient::loopDelete(disk);
-        CFileOperationRunner::syncFilesystem("/");
-        return CUdisksClient::powerOff(disk);
-    }
-
-    TResult<std::string> CDriveManager::unlock(std::string_view device, std::string_view passphrase) {
-        return CUdisksClient::unlock(device, passphrase);
-    }
-
-    TResult<void> CDriveManager::lock(std::string_view device) {
-        return CUdisksClient::lock(device);
-    }
-
-    TResult<void> CDriveManager::setLabel(std::string_view device, std::string_view label) {
-        return CUdisksClient::setLabel(device, label);
-    }
-
-    void CDriveManager::startMount(std::string device, std::move_only_function<void(TResult<std::string>)> onFinished) {
-        if (CGvfsMtpService::isGvfsMtpUri(device)) {
-            CGvfsMtpService::startMount(std::move(device), std::move(onFinished));
-            return;
-        }
-        CUdisksClient::startMount(std::move(device), std::move(onFinished));
-    }
-
-    void CDriveManager::startUnmount(std::string device, std::move_only_function<void(TResult<void>)> onFinished) {
-        if (CGvfsMtpService::isGvfsMtpUri(device)) {
-            CGvfsMtpService::startUnmount(std::move(device), std::move(onFinished));
-            return;
-        }
-        CUdisksClient::startUnmount(std::move(device), std::move(onFinished));
-    }
-
-    void CDriveManager::startEject(std::string disk, std::vector<SDrive> drives, std::move_only_function<void(TResult<void>)> onFinished) {
-        auto state        = std::make_shared<SEjectStepState>();
-        state->disk       = std::move(disk);
-        state->onFinished = std::move(onFinished);
-        for (const SDrive& d : drives) {
-            if (d.disk == state->disk && d.isMounted)
-                state->unmountTargets.push_back(d.device);
-        }
-        for (const SDrive& d : drives) {
-            if (d.disk == state->disk && d.isEncrypted)
-                state->lockTargets.push_back(d.cryptDevice);
-        }
-        advanceEject(std::move(state));
-    }
-
-    void CDriveManager::startUnlock(std::string device, std::string passphrase, std::move_only_function<void(TResult<std::string>)> onFinished) {
-        CUdisksClient::startUnlock(std::move(device), std::move(passphrase), std::move(onFinished));
-    }
-
-    void CDriveManager::startLock(std::string device, std::move_only_function<void(TResult<void>)> onFinished) {
-        CUdisksClient::startLock(std::move(device), std::move(onFinished));
-    }
-
-    void CDriveManager::startSetLabel(std::string device, std::string label, std::move_only_function<void(TResult<void>)> onFinished) {
-        CUdisksClient::startSetLabel(std::move(device), std::move(label), std::move(onFinished));
     }
 
 } // namespace loaf

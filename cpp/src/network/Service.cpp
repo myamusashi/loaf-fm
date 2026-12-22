@@ -3,7 +3,7 @@
 #include "../core/AsyncProcess.hpp"
 #include "../core/Message.hpp"
 #include "../core/Util.hpp"
-#include "Keyring.hpp"
+#include "keyring/Service.hpp"
 #include "RcloneService.hpp"
 #include "mount/GioRunner.hpp"
 

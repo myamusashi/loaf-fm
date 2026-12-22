@@ -1,7 +1,7 @@
 #pragma once
 
-#include "../core/Error.hpp"
-#include "udisks/Client.hpp"
+#include "../../core/Error.hpp"
+#include "../udisks/Client.hpp"
 
 #include <cstdint>
 #include <functional>

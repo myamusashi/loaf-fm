@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../desktop/DriveManager.hpp"
+#include "../desktop/drive/Manager.hpp"
 #include "../utils/GuiDispatcher.hpp"
 
 #include "qobject.h"

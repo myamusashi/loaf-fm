@@ -302,6 +302,8 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/fs/file/Classifier.cpp
     cpp/src/fs/file/Filter.hpp
     cpp/src/fs/file/Filter.cpp
+    cpp/src/fs/file/DateBucketing.hpp
+    cpp/src/fs/file/DateBucketing.cpp
     cpp/src/fs/file/Sorter.hpp
     cpp/src/fs/file/Sorter.cpp
     cpp/src/fs/ListDiff.hpp
@@ -389,6 +391,8 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/desktop/thumbnail/PngCodec.cpp
     cpp/src/desktop/thumbnail/Provider.hpp
     cpp/src/desktop/thumbnail/Provider.cpp
+    cpp/src/desktop/thumbnail/Worker.hpp
+    cpp/src/desktop/thumbnail/Worker.cpp
     cpp/src/desktop/CustomIconStore.hpp
     cpp/src/desktop/CustomIconStore.cpp
     cpp/src/desktop/IconResolver.hpp
@@ -399,6 +403,7 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/desktop/xdg/UserDirs.cpp
     cpp/src/desktop/AppRegistry.hpp
     cpp/src/desktop/AppRegistry.cpp
+    cpp/src/desktop/MimeAppsStore.cpp
     cpp/src/desktop/Launcher.hpp
     cpp/src/desktop/Launcher.cpp
     cpp/src/desktop/TerminalResolver.hpp
@@ -424,8 +429,9 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/desktop/diskformat/Service.hpp
     cpp/src/desktop/diskformat/Targets.cpp
     cpp/src/desktop/diskformat/Service.cpp
-    cpp/src/desktop/DriveManager.hpp
-    cpp/src/desktop/DriveManager.cpp
+    cpp/src/desktop/drive/Manager.hpp
+    cpp/src/desktop/drive/Manager.cpp
+    cpp/src/desktop/drive/Discovery.cpp
     cpp/src/desktop/FileInfoProvider.hpp
     cpp/src/desktop/FileInfoProvider.cpp
     cpp/src/desktop/MetadataExtractor.hpp
@@ -440,8 +446,10 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/desktop/portal/DbusCodec.cpp
     cpp/src/desktop/portal/Service.hpp
     cpp/src/desktop/portal/Service.cpp
-    cpp/src/network/Keyring.hpp
-    cpp/src/network/Keyring.cpp
+    cpp/src/network/keyring/Codec.hpp
+    cpp/src/network/keyring/Codec.cpp
+    cpp/src/network/keyring/Service.hpp
+    cpp/src/network/keyring/Service.cpp
     cpp/src/network/RcloneService.hpp
     cpp/src/network/RcloneService.cpp
     cpp/src/network/Service.hpp
@@ -455,6 +463,7 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/network/SmbDiscovery.hpp
     cpp/src/network/SmbDiscovery.cpp
     cpp/src/network/adb/Service.hpp
+    cpp/src/network/adb/Parser.cpp
     cpp/src/network/adb/Service.cpp
     cpp/src/network/adb/DeviceWatcher.hpp
     cpp/src/network/adb/DeviceWatcher.cpp
@@ -530,6 +539,7 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/terminal/Sync.cpp
     cpp/src/terminal/ViewItem.hpp
     cpp/src/terminal/ViewItem.cpp
+    cpp/src/terminal/ViewInput.cpp
     cpp/src/ui/ThemePalette.hpp
     cpp/src/ui/ThemePalette.cpp
     cpp/src/ui/ViewPrefsController.hpp

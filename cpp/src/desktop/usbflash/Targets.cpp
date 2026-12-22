@@ -2,7 +2,7 @@
 
 #include "../../core/Message.hpp"
 #include "../../core/Util.hpp"
-#include "../DriveManager.hpp"
+#include "../drive/Manager.hpp"
 #include "../udisks/TargetUtil.hpp"
 
 #include "qstandardpaths.h"

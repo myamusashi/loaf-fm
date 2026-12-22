@@ -1,6 +1,6 @@
 #include "../src/core/Util.hpp"
 #include "../src/network/AvahiSmbBrowser.hpp"
-#include "../src/network/Keyring.hpp"
+#include "../src/network/keyring/Service.hpp"
 #include "../src/network/Service.hpp"
 #include "../src/network/ShareService.hpp"
 #include "../src/network/SmbDiscovery.hpp"
