@@ -457,6 +457,20 @@ target_sources(loaf_core_lib PRIVATE
     cpp/src/ui/sidebar/Model.cpp
     cpp/src/ui/sidebar/Preferences.hpp
     cpp/src/ui/sidebar/Preferences.cpp
+    cpp/src/terminal/GhosttyHandle.hpp
+    cpp/src/terminal/GhosttyKeyMap.hpp
+    cpp/src/terminal/GhosttyKeyMap.cpp
+    cpp/src/terminal/GhosttyPngDecoder.hpp
+    cpp/src/terminal/GhosttyPngDecoder.cpp
+    cpp/src/terminal/GhosttyTerminal.hpp
+    cpp/src/terminal/GhosttyTerminal.cpp
+    cpp/src/terminal/GhosttyTerminalExtras.cpp
+    cpp/src/terminal/PtySession.hpp
+    cpp/src/terminal/PtySession.cpp
+    cpp/src/terminal/TerminalPalette.hpp
+    cpp/src/terminal/TerminalPalette.cpp
+    cpp/src/terminal/TerminalSync.hpp
+    cpp/src/terminal/TerminalSync.cpp
     cpp/src/ui/ThemePalette.hpp
     cpp/src/ui/ThemePalette.cpp
     cpp/src/ui/ViewPrefsController.hpp
@@ -1130,6 +1144,7 @@ install(TARGETS loaf RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
 install(FILES packaging/assets/loaf.desktop DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
 install(FILES packaging/assets/loaf.portal DESTINATION "${CMAKE_INSTALL_DATADIR}/xdg-desktop-portal/portals")
 install(DIRECTORY packaging/assets/icons/hicolor DESTINATION "${CMAKE_INSTALL_DATADIR}/icons")
+install(DIRECTORY assets/shell-integration DESTINATION "${CMAKE_INSTALL_DATADIR}/loaf")
 
 install(CODE "
     if(IS_ABSOLUTE \"${CMAKE_INSTALL_BINDIR}\")

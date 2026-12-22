@@ -1,4 +1,5 @@
 #include "core/AdminSnapshot.hpp"
+#include "terminal/GhosttyPngDecoder.hpp"
 #include "core/SettingsStore.hpp"
 #include "core/Startup.hpp"
 #include "core/Util.hpp"
@@ -66,6 +67,7 @@ int main(int argc, char* argv[]) {
     loaf::sanitizeDisplayEnv();
 
     QGuiApplication app(argc, argv);
+    loaf::terminal::registerGhosttyPngDecoder();
     QPixmapCache::setCacheLimit(4096);
     loaf::CNativeBridge::setApplicationLanguage(QString::fromStdString(language));
 
