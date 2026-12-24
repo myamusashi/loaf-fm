@@ -1,13 +1,24 @@
 #include "../src/fs/pane/Location.hpp"
+#include "../src/network/adb/FileOps.hpp"
 #include "../src/network/adb/Service.hpp"
 #include "../src/ui/sidebar/Model.hpp"
 
+#include "qdir.h"
+#include "qfile.h"
 #include "qjsonarray.h"
 #include "qjsondocument.h"
 #include "qjsonobject.h"
+#include "qtemporarydir.h"
 #include "qtest.h"
 
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <future>
+#include <memory>
+#include <mutex>
 #include <string>
+#include <vector>
 
 using namespace loaf;
 
@@ -21,6 +32,7 @@ class CAdbServiceTest : public QObject {
     void parsesAdbDevicesOutput();
     void parsesLsOutputFormats();
     void parsesDfAndTransferProgress();
+    void exposesPushAndPullTransferPercentageViaPty();
     void integratesWithPaneLocationAndSidebar();
 };
 
@@ -138,7 +150,101 @@ void CAdbServiceTest::parsesDfAndTransferProgress() {
 
     QCOMPARE(CAdbService::parseTransferProgress("[ 42%] /sdcard/video.mp4"), std::optional<double>(0.42));
     QCOMPARE(CAdbService::parseTransferProgress("[ 10%] a\r[100%] b"), std::optional<double>(1.0));
+    QCOMPARE(CAdbService::parseTransferProgress("\r\x1b[K[5%] /sdcard/a"), std::optional<double>(0.05));
+    QCOMPARE(CAdbService::parseTransferProgress("\r\x1b[K[ 42%] /sdcard/dir/file.bin: 75%"), std::optional<double>(0.42));
+    QVERIFY(!CAdbService::parseTransferProgress("[  ?%] /sdcard/a").has_value());
     QVERIFY(!CAdbService::parseTransferProgress("1 file pulled, 0 skipped.").has_value());
+}
+
+void CAdbServiceTest::exposesPushAndPullTransferPercentageViaPty() {
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+
+    const QString binDir  = tmp.path() + QStringLiteral("/bin");
+    const QString destDir = tmp.path() + QStringLiteral("/dest");
+    const QString srcFile = tmp.path() + QStringLiteral("/sample.bin");
+    QVERIFY(QDir().mkpath(binDir));
+    QVERIFY(QDir().mkpath(destDir));
+    {
+        QFile f(srcFile);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("hello");
+    }
+
+    const QString fakeAdb = binDir + QStringLiteral("/adb");
+    {
+        QFile f(fakeAdb);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("#!/bin/sh\n"
+                "cmd=\"$3\"\n"
+                "if [ \"$cmd\" = \"shell\" ]; then\n"
+                "  exit 1\n"
+                "fi\n"
+                "if ! [ -t 1 ] || ! [ -t 2 ] || [ -z \"${TERM:-}\" ] || [ \"$TERM\" = \"dumb\" ]; then\n"
+                "  printf 'not a smart tty\\n' >&2\n"
+                "  exit 2\n"
+                "fi\n"
+                "case \"$*\" in\n"
+                "  *fail.bin*)\n"
+                "    printf '\\r\\033[K[ 12%%] /sdcard/fail.bin\\r\\033[Kadb: error: no space left\\n' >&2\n"
+                "    exit 1\n"
+                "    ;;\n"
+                "esac\n"
+                "printf '\\r\\033[K[ 2' >&2\n"
+                "sleep 0.05\n"
+                "printf '5%%] /sdcard/sample.bin' >&2\n"
+                "sleep 0.05\n"
+                "printf '\\r\\033[K[ 75%%] /sdcard/sample.bin' >&2\n"
+                "sleep 0.05\n"
+                "printf '\\r\\033[K[100%%] /sdcard/sample.bin\\n' >&2\n"
+                "exit 0\n");
+        QVERIFY(f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+    }
+
+    const QByteArray oldPath = qgetenv("PATH");
+    struct SPathGuard {
+        QByteArray saved;
+        ~SPathGuard() {
+            qputenv("PATH", saved);
+        }
+    } guard{oldPath};
+    qputenv("PATH", binDir.toUtf8() + ":" + oldPath);
+
+    auto runTransfer = [](std::vector<std::string> sources, std::string dest, std::vector<int>& percentsOut) {
+        std::mutex                        mu;
+        std::promise<SAdbTransferOutcome> done;
+        auto                              fut    = done.get_future();
+        auto                              cancel = std::make_shared<std::atomic<bool>>(false);
+        CAdbFileOps::startTransfer(
+            std::move(sources), std::move(dest), "copy", "replace", cancel,
+            [&](double prog, const QString&) {
+                std::lock_guard lock(mu);
+                percentsOut.push_back(static_cast<int>(std::lround(prog * 100.0)));
+            },
+            [&](SAdbTransferOutcome outcome) { done.set_value(std::move(outcome)); });
+        return fut.get();
+    };
+
+    std::vector<int> pushPercents;
+    const auto       pushOutcome = runTransfer({srcFile.toStdString()}, "adb://R58M123456A/sdcard", pushPercents);
+    QVERIFY2(pushOutcome.ok, pushOutcome.error.c_str());
+    QVERIFY(std::ranges::find(pushPercents, 25) != pushPercents.end());
+    QVERIFY(std::ranges::find(pushPercents, 75) != pushPercents.end());
+    QVERIFY(std::ranges::find(pushPercents, 100) != pushPercents.end());
+
+    std::vector<int> pullPercents;
+    const auto       pullOutcome = runTransfer({"adb://R58M123456A/sdcard/sample.bin"}, destDir.toStdString(), pullPercents);
+    QVERIFY2(pullOutcome.ok, pullOutcome.error.c_str());
+    QVERIFY(std::ranges::find(pullPercents, 25) != pullPercents.end());
+    QVERIFY(std::ranges::find(pullPercents, 75) != pullPercents.end());
+    QVERIFY(std::ranges::find(pullPercents, 100) != pullPercents.end());
+
+    std::vector<int> failPercents;
+    const auto       failOutcome = runTransfer({"adb://R58M123456A/sdcard/fail.bin"}, destDir.toStdString(), failPercents);
+    QVERIFY(!failOutcome.ok);
+    QVERIFY(failOutcome.error.find("adb: error: no space left") != std::string::npos);
+    QVERIFY(failOutcome.error.find("\x1b[") == std::string::npos);
+    QVERIFY(failOutcome.error.find("[ 12%]") == std::string::npos);
 }
 
 void CAdbServiceTest::integratesWithPaneLocationAndSidebar() {

@@ -383,14 +383,19 @@ namespace loaf {
         std::size_t           pos = 0;
         while ((pos = chunk.find('[', pos)) != std::string_view::npos) {
             const std::size_t pctPos = chunk.find("%]", pos + 1);
-            if (pctPos == std::string_view::npos || pctPos - pos > 6) {
+            if (pctPos == std::string_view::npos)
+                break;
+            if (pctPos - pos > 6) {
                 ++pos;
                 continue;
             }
             const std::string_view num = trimView(chunk.substr(pos + 1, pctPos - pos - 1));
-            if (const auto val = parseU64(num); val && *val <= 100)
+            if (const auto val = parseU64(num); val && *val <= 100) {
                 lastPct = static_cast<double>(*val) / 100.0;
-            pos = pctPos + 2;
+                pos     = pctPos + 2;
+            } else {
+                ++pos;
+            }
         }
         return lastPct;
     }

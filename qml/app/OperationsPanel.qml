@@ -23,6 +23,26 @@ Item {
     property bool expanded: false
     // Don't flash the pill for operations that finish in a blink.
     property bool shown: false
+
+    function formatPercent(op) {
+        if (!op)
+            return "";
+        if (op.percent !== undefined && op.percent >= 0)
+            return op.percent + "%";
+        if (op.progress !== undefined && op.progress >= 0)
+            return Math.round(Math.max(0, Math.min(1, op.progress)) * 100) + "%";
+        return "";
+    }
+
+    function formatPillMeta(op) {
+        var parts = [];
+        var pct = formatPercent(op);
+        if (pct.length > 0)
+            parts.push(pct);
+        if (op && op.speed && op.speed.length > 0)
+            parts.push(op.speed);
+        return parts.join(" · ");
+    }
     onOpsChanged: {
         if (ops.length > 0)
             showDelay.start();
@@ -98,7 +118,7 @@ Item {
             Layout.maximumWidth: 240
         }
         Text {
-            text: panel.ops.length === 1 ? panel.ops[0].speed || "" : ""
+            text: panel.ops.length === 1 ? panel.formatPillMeta(panel.ops[0]) : ""
             visible: text.length > 0
             color: theme.textMuted
             font.family: theme.fontFamily
@@ -158,6 +178,13 @@ Item {
                         font.pixelSize: theme.fs(12)
                         elide: Text.ElideMiddle
                         Layout.fillWidth: true
+                    }
+                    Text {
+                        text: panel.formatPercent(modelData)
+                        visible: text.length > 0
+                        color: theme.textMuted
+                        font.family: theme.monoFont
+                        font.pixelSize: theme.fs(11)
                     }
                     Loaf.Button {
                         icon: "x"

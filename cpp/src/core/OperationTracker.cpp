@@ -8,6 +8,7 @@
 #include "qjsonobject.h"
 
 #include <algorithm>
+#include <cmath>
 #include <vector>
 
 namespace loaf {
@@ -104,10 +105,12 @@ namespace loaf {
             std::lock_guard lock(mMutex);
             nowBusy = !mActiveOps.empty();
             for (const auto& op : mActiveOps) {
+                const int   percent = op.progress >= 0.0 ? static_cast<int>(std::lround(std::clamp(op.progress, 0.0, 1.0) * 100.0)) : -1;
                 QJsonObject o;
                 o.insert(QStringLiteral("id"), static_cast<qint64>(op.id));
                 o.insert(QStringLiteral("title"), op.title);
                 o.insert(QStringLiteral("progress"), op.progress);
+                o.insert(QStringLiteral("percent"), percent);
                 o.insert(QStringLiteral("speed"), op.speed);
                 arr.append(o);
             }

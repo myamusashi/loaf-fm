@@ -278,10 +278,15 @@ namespace loaf {
         QCOMPARE(opsSpy.count(), 1);
         QVERIFY(cancelFlag != nullptr && !cancelFlag->load());
 
+        const QJsonArray initArr = QJsonDocument::fromJson(tracker.operationsJson().toUtf8()).array();
+        QCOMPARE(initArr.size(), 1);
+        QCOMPARE(initArr.at(0).toObject().value(QStringLiteral("percent")).toInt(), -1);
+
         tracker.update(id, 0.5, QStringLiteral("10 MB/s"));
         const QJsonArray arr = QJsonDocument::fromJson(tracker.operationsJson().toUtf8()).array();
         QCOMPARE(arr.size(), 1);
         QCOMPARE(arr.at(0).toObject().value(QStringLiteral("progress")).toDouble(), 0.5);
+        QCOMPARE(arr.at(0).toObject().value(QStringLiteral("percent")).toInt(), 50);
         QCOMPARE(arr.at(0).toObject().value(QStringLiteral("speed")).toString(), QStringLiteral("10 MB/s"));
 
         tracker.cancel(id);
