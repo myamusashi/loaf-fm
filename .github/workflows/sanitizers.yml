@@ -1,0 +1,111 @@
+name: "CI / Sanitizers (ASan, LSan, UBSan, Miri)"
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+  schedule:
+    - cron: "0 3 * * 0"
+  workflow_dispatch:
+
+concurrency:
+  group: sanitizers-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Keep pinned nightly date and LLVM major aligned with `devShells.asan` in flake.nix.
+  SANITIZER_RUST_NIGHTLY: nightly-2026-12-01
+  EXPECTED_LLVM_MAJOR: "23"
+
+jobs:
+  asan-lsan-ubsan:
+    name: ASan + LSan + C++ UBSan
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install pinned Rust nightly
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.SANITIZER_RUST_NIGHTLY }}
+          components: rust-src, llvm-tools-preview
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: sanitizers-asan-llvm${{ env.EXPECTED_LLVM_MAJOR }}-ubuntu24.04
+
+      - name: Install Qt6, LLVM/Clang, and test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential cmake ninja-build pkg-config \
+            lsb-release wget software-properties-common gnupg \
+            qt6-base-dev qt6-declarative-dev qt6-multimedia-dev qt6-l10n-tools libqt6quick6 \
+            qml6-module-qtqml qml6-module-qtqml-workerscript qml6-module-qtquick \
+            qml6-module-qt5compat-graphicaleffects \
+            qml6-module-qtmultimedia \
+            qml6-module-qtquick-controls qml6-module-qtquick-layouts \
+            qml6-module-qtquick-templates qml6-module-qtquick-shapes \
+            qml6-module-qtquick-window qml6-module-qtquick-dialogs \
+            qml6-module-qttest \
+            python3-dbus python3-gi dbus \
+            libgl1-mesa-dev libgl1-mesa-dri libxkbcommon-dev libvulkan-dev xvfb \
+            p7zip-full zip unzip shared-mime-info
+          echo "LRELEASE=/usr/lib/qt6/bin/lrelease" >> "$GITHUB_ENV"
+
+          RUSTC_LLVM_MAJOR="$(rustc -vV | awk '/LLVM version:/ {split($3, a, "."); print a[1]}')"
+          if [ "$RUSTC_LLVM_MAJOR" != "$EXPECTED_LLVM_MAJOR" ]; then
+            echo "error: pinned $SANITIZER_RUST_NIGHTLY uses LLVM $RUSTC_LLVM_MAJOR (expected $EXPECTED_LLVM_MAJOR)" >&2
+            exit 1
+          fi
+
+          wget -qO /tmp/llvm.sh https://apt.llvm.org/llvm.sh
+          chmod +x /tmp/llvm.sh
+          sudo /tmp/llvm.sh "$EXPECTED_LLVM_MAJOR"
+          sudo apt-get install -y "lld-${EXPECTED_LLVM_MAJOR}"
+
+      # Build uninstrumented QMLTermWidget before sanitizer flags are active.
+      - name: Build QMLTermWidget for the embedded terminal
+        run: bash packaging/build-qmltermwidget.sh
+
+      - name: Run ASan + LSan + C++ UBSan suite
+        env:
+          CC: clang-${{ env.EXPECTED_LLVM_MAJOR }}
+          CXX: clang++-${{ env.EXPECTED_LLVM_MAJOR }}
+          ASAN_SYMBOLIZER_PATH: /usr/bin/llvm-symbolizer-${{ env.EXPECTED_LLVM_MAJOR }}
+        run: |
+          export QML2_IMPORT_PATH="$PWD/packaging/.qmltermwidget${QML2_IMPORT_PATH:+:$QML2_IMPORT_PATH}"
+          bash scripts/run_sanitizers.sh --mode full
+
+  miri:
+    name: Miri (pure-Rust UB checks)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install pinned Rust nightly with Miri
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.SANITIZER_RUST_NIGHTLY }}
+          components: rust-src, miri
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: sanitizers-miri-ubuntu24.04
+
+      - name: Install Qt6 build dependencies for build.rs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential cmake ninja-build pkg-config \
+            qt6-base-dev qt6-declarative-dev qt6-multimedia-dev qt6-l10n-tools \
+            shared-mime-info
+          echo "LRELEASE=/usr/lib/qt6/bin/lrelease" >> "$GITHUB_ENV"
+
+      - name: Run pure-Rust Miri tests
+        run: bash scripts/run_sanitizers.sh --mode miri
