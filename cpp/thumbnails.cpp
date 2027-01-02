@@ -35,7 +35,16 @@
 #include <unordered_map>
 #include <vector>
 
-#ifdef __GLIBC__
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(leak_sanitizer)
+#define LOAF_SANITIZED_ALLOCATOR 1
+#endif
+#endif
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_LEAK__)
+#define LOAF_SANITIZED_ALLOCATOR 1
+#endif
+
+#if defined(__GLIBC__) && !defined(LOAF_SANITIZED_ALLOCATOR)
 #include <malloc.h>
 #endif
 
@@ -308,7 +317,7 @@ std::int64_t monotonicMillis()
 
 void releaseUnusedHeap()
 {
-#ifdef __GLIBC__
+#if defined(__GLIBC__) && !defined(LOAF_SANITIZED_ALLOCATOR)
     (void)::malloc_trim(0);
 #endif
 }

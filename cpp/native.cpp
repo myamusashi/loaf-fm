@@ -15,7 +15,16 @@
 #include <unistd.h>
 #include <qqml.h>
 
-#ifdef __GLIBC__
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(leak_sanitizer)
+#define LOAF_SANITIZED_ALLOCATOR 1
+#endif
+#endif
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_LEAK__)
+#define LOAF_SANITIZED_ALLOCATOR 1
+#endif
+
+#if defined(__GLIBC__) && !defined(LOAF_SANITIZED_ALLOCATOR)
 #include <malloc.h>
 #endif
 
@@ -1723,7 +1732,7 @@ bool LoafNative::alphaBuffer() const
 
 void set_application_identity(rust::Str version, rust::Str window_class)
 {
-#ifdef __GLIBC__
+#if defined(__GLIBC__) && !defined(LOAF_SANITIZED_ALLOCATOR)
     // Bound glibc arena growth and route >=128 KiB buffers to mmap so
     // transient image/scan allocations return to the OS promptly on free().
     (void)::mallopt(M_ARENA_MAX, 2);
