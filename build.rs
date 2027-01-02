@@ -120,7 +120,9 @@ fn main() {
     // Nightly release and source-package builds set LOAF_CHANNEL=nightly.
     println!("cargo:rerun-if-env-changed=LOAF_CHANNEL");
     println!("cargo:rerun-if-env-changed=LOAF_BUILD_COMMIT");
-    println!("cargo:rerun-if-changed=.git/HEAD");
+    if std::path::Path::new(".git/HEAD").exists() {
+        println!("cargo:rerun-if-changed=.git/HEAD");
+    }
     let channel = std::env::var("LOAF_CHANNEL").unwrap_or_else(|_| "stable".to_string());
     println!("cargo:rustc-env=LOAF_CHANNEL={channel}");
     let commit = std::env::var("LOAF_BUILD_COMMIT")
@@ -136,6 +138,12 @@ fn main() {
         })
         .unwrap_or_else(|| "unknown".to_string());
     println!("cargo:rustc-env=LOAF_BUILD_COMMIT={commit}");
+
+    // Miri interprets Rust MIR directly without linking C++ or Qt; skip
+    // compiling QML/C++ assets so Miri builds finish in seconds.
+    if std::env::var_os("CARGO_CFG_MIRI").is_some() {
+        return;
+    }
 
     let builder = CxxQtBuilder::new_qml_module(
         QmlModule::new("app.loaf")
