@@ -4,9 +4,13 @@
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
     flake-utils.url = "github:numtide/flake-utils";
+    rust-overlay = {
+      url = "github:oxalica/rust-overlay";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
-  outputs = { self, nixpkgs, flake-utils }:
+  outputs = { self, nixpkgs, flake-utils, rust-overlay }:
     let
       # QMLTermWidget 2.0 for Qt 6, the terminal widget behind the F4 panel.
       # Upstream only ships a qmake project and a Qt 5 build in nixpkgs.
@@ -176,6 +180,64 @@
           LIBRARY_PATH = "${pkgs.lib.makeLibraryPath [ qtEnv pkgs.libGL ]}:$LIBRARY_PATH";
           XDG_DATA_DIRS = "${pkgs.shared-mime-info}/share:$XDG_DATA_DIRS";
         };
+
+        devShells.asan =
+          let
+            # Keep pinned nightly LLVM major aligned with llvmPackages_<N> below
+            # and with `.github/workflows/sanitizers.yml`.
+            rustPkgs = import nixpkgs {
+              inherit system;
+              overlays = [ rust-overlay.overlays.default ];
+            };
+            llvm = pkgs.llvmPackages_23;
+            rustNightly = rustPkgs.rust-bin.nightly."2026-12-01".default.override {
+              extensions = [ "rust-src" "llvm-tools-preview" "miri" ];
+            };
+          in
+          (pkgs.mkShell.override { stdenv = llvm.stdenv; }) {
+            # Disable NixOS default hardening (_FORTIFY_SOURCE breaks ASan interceptors;
+            # strictoverflow injects -fwrapv on Clang, silently disabling UBSan overflow checks).
+            hardeningDisable = [ "all" ];
+
+            nativeBuildInputs = [
+              rustNightly
+              llvm.lld
+              (pkgs.lib.getBin llvm.llvm)
+              pkgs.pkg-config
+              pkgs.cmake
+              pkgs.ninja
+              pkgs.qt6.qttools
+              pkgs.dbus
+              pkgs.python3
+            ];
+
+            buildInputs = [
+              qtEnv
+              pkgs.libGL
+              pkgs.p7zip
+              pkgs.zip
+              pkgs.shared-mime-info
+              qmltermwidget
+            ];
+
+            CC = "${llvm.clang}/bin/clang";
+            CXX = "${llvm.clang}/bin/clang++";
+            ASAN_SYMBOLIZER_PATH = "${pkgs.lib.getBin llvm.llvm}/bin/llvm-symbolizer";
+            QMAKE = "${qtEnv}/bin/qmake";
+            QT_PLUGIN_PATH = "${qtEnv}/lib/qt-6/plugins";
+            QML2_IMPORT_PATH = "${qmltermwidget}:${qtEnv}/lib/qt-6/qml";
+            LD_LIBRARY_PATH = "${pkgs.lib.makeLibraryPath [ qtEnv pkgs.libGL pkgs.stdenv.cc.cc.lib ]}:$LD_LIBRARY_PATH";
+            LIBRARY_PATH = "${pkgs.lib.makeLibraryPath [ qtEnv pkgs.libGL pkgs.stdenv.cc.cc.lib ]}:$LIBRARY_PATH";
+            XDG_DATA_DIRS = "${pkgs.shared-mime-info}/share:$XDG_DATA_DIRS";
+
+            shellHook = ''
+              export PATH="${llvm.clang}/bin:${llvm.lld}/bin:$PATH"
+              export QMAKE="${qtEnv}/bin/qmake"
+              export CC="${llvm.clang}/bin/clang"
+              export CXX="${llvm.clang}/bin/clang++"
+              export ASAN_SYMBOLIZER_PATH="${pkgs.lib.getBin llvm.llvm}/bin/llvm-symbolizer"
+            '';
+          };
       })
     ) // {
       overlays.default = final: prev: {

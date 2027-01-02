@@ -1,0 +1,34 @@
+# LeakSanitizer suppressions for confirmed third-party/system library
+# allocations outside Loaf's ownership.
+# Never suppress loaf, libQt6 broadly, or <unknown module>.
+# Verify rules stay minimal via LSAN_OPTIONS=print_suppressions=1.
+
+# Fontconfig / FreeType process-lifetime caches
+leak:libfontconfig
+leak:FcInit
+leak:FcConfigLoadAndParse
+leak:FT_Init_FreeType
+
+# D-Bus / GLib process-lifetime singletons
+leak:libdbus-1
+leak:dbus_bus_get
+leak:g_type_init
+leak:g_bus_get_sync
+
+# PipeWire / GStreamer plugin registries (Qt6Multimedia)
+leak:libpipewire
+leak:libspa
+leak:libgstreamer
+leak:gst_registry
+leak:gst_plugin_load
+
+# glibc dynamic loader TLS
+leak:_dl_allocate_tls
+leak:dl-tls.c
+leak:_dl_open
+
+# Narrow Qt 6 offscreen/font/theme singleton caches
+leak:QOffscreenIntegration
+leak:QPlatformTheme
+leak:QFontCache
+leak:QFontDatabase
